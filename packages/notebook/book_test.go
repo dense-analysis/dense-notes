@@ -79,6 +79,32 @@ func TestFailedWritePreservesState(t *testing.T) {
 	}
 }
 
+func TestRememberedNotebookWithoutBackupProvider(t *testing.T) {
+	s := Settings{Drive: "google-drive:fixture"}
+	b := testBook(t, s)
+	n := save(t, b, New())
+	key, err := b.DeviceKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer clear(key)
+	b.Close()
+	restarted, err := OpenRemembered(b.dir, key, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer restarted.Close()
+	deadline := time.Now().Add(5 * time.Second)
+	for !strings.Contains(restarted.Status().Drive, "unavailable") {
+		if time.Now().After(deadline) {
+			t.Fatal("missing backup provider did not report an error", restarted.Status())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	n.Text = "still editable"
+	save(t, restarted, n)
+}
+
 func TestAutomaticSyncDuringStalledBackup(t *testing.T) {
 	s, dir := sshRepository(t)
 	s.Drive = "google-drive:fixture"

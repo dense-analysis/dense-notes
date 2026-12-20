@@ -153,6 +153,9 @@ func (b *Book) backup(s Settings, upload Upload) error {
 	if !validDrive(s.Drive) {
 		return errors.New("choose a new Google Drive destination in Settings")
 	}
+	if upload == nil {
+		return errors.New("Google Drive backup is unavailable on this device")
+	}
 	b.mu.Lock()
 	v := b.vault
 	b.mu.Unlock()
