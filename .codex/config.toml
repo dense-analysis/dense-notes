@@ -1,1 +1,10 @@
+# Project-local Codex configuration.
+#
+# Command safety policy lives in .codex/rules/git-state.rules.
 web_search = "live"
+
+[[hooks.Stop]]
+[[hooks.Stop.hooks]]
+type = "command"
+command = "cat >> .codex/stop-trigger"
+timeout = 1
