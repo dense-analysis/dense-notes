@@ -34,9 +34,12 @@ Click or tap inside the word to change it while it stays formatted.
 
 Press Enter to insert a line at the cursor, even with more text below.
 Press it again to add a blank line. Click or tap an empty line to write
-there. Splitting a styled word keeps both parts formatted. An unfinished
-marker stays visible until it pairs with a closing marker. Inside fenced
-code and Mermaid blocks the same characters stay literal.
+there. Splitting a styled word keeps both parts formatted. Backspace at
+the start of the second half joins the word and keeps its formatting.
+On desktop, the up and down arrows follow the visible lines, including
+wrapped headings. An unfinished marker stays visible until it pairs with
+a closing marker. Inside fenced code and Mermaid blocks the same characters
+stay literal.
 
 Some Markdown readers turn a single newline into a space. Use a blank
 line to start a separate paragraph when sharing Markdown with other apps.
@@ -87,6 +90,9 @@ Drop image files on the note or open the note menu **…** and choose
 **Insert image**. On Android, drag from an app that supports sharing files
 across windows or use the system picker. Dense Notes saves an encrypted
 copy before adding the link. The original file stays where it was.
+If Android reopens the note while you choose a picture, Dense Notes checks
+that the saved insertion point still belongs to this version of the note.
+If the note changed, place the cursor again and choose the picture again.
 If the cursor is in a table or a fenced block, the picture goes after
 that block. With an unfinished fence, it goes before the opening line.
 

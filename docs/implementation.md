@@ -315,9 +315,11 @@ lock. It saves the selected versions first and moves other versions to
 Trash. Permanent deletion is a separate action in Trash.
 
 Resolution is a normal synced change. If another device edited a selected
-copy while offline, the two edits form a new comparison. If two users
-only disagreed on which versions to keep, the next comparison includes
-each chosen version once. Versions both discarded stay in Trash.
+copy while offline, the two edits form a new comparison. When several
+devices only disagree on which versions to keep, the next comparison
+includes each chosen version once. Versions everyone discarded stay in
+Trash. The merge recognizes edits already moved to a new conflict ID
+within the same group. Independent notes can still have identical text.
 
 The worker takes a snapshot before pushing. A user can continue editing
 during the transfer. Edits made after the snapshot schedule another pass.
@@ -328,6 +330,12 @@ during the transfer. Edits made after the snapshot schedule another pass.
 `notes/images/` tree. Immutable image blobs can be reused by ID. Each new
 image uses the branch vault. Before merging, the client authenticates the
 incoming images and writes missing ones under the device vault.
+
+Removing the last link and undoing the removal on another device can
+encrypt the original again. A client that missed the intervening commit
+checks the decrypted bytes against its authenticated local copy. If that
+copy is missing, it checks the previous Git or LFS object instead. Different
+contents under the same image ID stop the merge and leave local edits intact.
 
 The [GitHub LFS client](../packages/notebook/lfs.go) uses the same SSH
 identity and host checks for [LFS authorization][auth]. For GitHub only,

@@ -4,6 +4,44 @@ This page records which checks ran for each Dense Notes build and how
 to repeat the checks. See [Build Dense Notes](build.md) for the required
 tools and [How Dense Notes works](implementation.md) for the source history.
 
+## Three-device sync and editor review
+
+- The [SSH tests](../packages/notebook/git_convergence_test.go) had three
+  offline clients choose three different versions. Reconnecting produced
+  one comparison with three choices. A fourth version that everyone rejected
+  stayed in Trash. Further syncs made no extra commits. Matching edits
+  appeared once, continued edits replaced their earlier drafts and all
+  three distinct picture edits survived.
+- When an edit raced a move to Trash, both upload orders preserved the
+  retention date and offered the comparison from either version. Choosing
+  the trashed copy restored it on the other device.
+- The [image tests](../packages/notebook/git_images_test.go) reproduced
+  an offline client missing a removal and undo. Both ordinary Git and a
+  simulated LFS store accepted fresh encryption of the original picture
+  and rejected a replacement, including after loss of the local file.
+- Automatic unlock with a configured backup destination and no available
+  uploader reported the problem and allowed local edits.
+- [Desktop tests](../cmd/dense-notes/enter_test.go) covered arrow keys
+  between headings, checklists and styled lines. We checked Home and End
+  inside a wrapped heading. Backspace and Delete rejoined split styled
+  words with the original caret and Markdown. Inline tests also exercised
+  nested selections, Unicode and text after the join.
+- Go tests, vet, race checks and the Wayland AppImage check passed.
+  X11 and Wine passed the packaged SSH test. The credential store tests
+  passed with an isolated GNOME Keyring and under Wine. We stopped the
+  Linux process, reopened the app and wrote another encrypted note
+  without entering the password. Both macOS targets cross-compiled.
+- On Android 9, tapping the end of `First` after adding a paragraph
+  placed the caret at offset 11 in the previous build. The rebuilt APK
+  placed it at 5 and passed the Enter and SSH checks. We tested restoring
+  the image picker's saved position and rejecting stale revisions. We
+  did not force process death with the system picker open. Signature and
+  alignment checks passed. Lint reported nine warnings and no errors.
+- We replayed 13 patches from a clean archive of the starting commit.
+  The Go packages and tests compiled at every step. The final tree matched
+  the working files byte for byte and passed the full Go tests, vet and
+  internal link checks. We did not run the Git staging or commit loop.
+
 ## Follow-up review
 
 We reproduced these edge cases and added regression tests.

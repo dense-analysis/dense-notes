@@ -146,10 +146,13 @@ concurrent permanent deletion. You can keep writing offline.
    Dense Notes saves the choice locally and schedules sync. If a version
    changed during review, reopen the comparison before choosing again.
 
-If two devices choose different versions offline, the next sync brings
-their choices back for review. Versions both devices discarded stay in
-Trash. If a push was interrupted, sync again. Dense Notes checks which
-changes the server already accepted before applying later edits.
+If several devices choose different versions offline, sync brings their
+choices together for review. A version everyone discarded stays in Trash.
+If one device moves a note to Trash while another edits it, you can review
+both versions from either view until the usual Trash deadline.
+
+If a push was interrupted, sync again. Dense Notes checks which changes the
+server already accepted before applying later edits.
 
 Copies made by older clients with **(conflict copy)** in their titles lack
 a link to the original. Compare and move those copies to Trash manually.
