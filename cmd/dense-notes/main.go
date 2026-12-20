@@ -131,7 +131,7 @@ func newWindow(w fyne.Window, b *notebook.Book) *notesWindow {
 	editor := ui.noteEditor()
 	panes := container.NewHSplit(navigation, editor)
 	panes.Offset = .455
-	w.Resize(fyne.NewSize(1180, 760))
+	sizeStartupWindow(w)
 	w.SetContent(container.New(&paneLayout{}, panes))
 	w.SetOnDropped(ui.doc.dropImages)
 	ui.bindShortcuts()

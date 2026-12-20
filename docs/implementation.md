@@ -75,6 +75,20 @@ title, scrollable body and actions the same side margins. Android uses
 [spacing]: https://learn.microsoft.com/windows/apps/design/basics/content-basics
 [targets]: https://support.google.com/accessibility/android/answer/7101858
 
+[Desktop startup](../cmd/dense-notes/startup.go) targets 80% of the
+display work area in width and 84% in height, up to 2048 logical units
+wide. The usual 1180 by 760 fallback shrinks on smaller displays to leave
+room for panels and borders. The panes still enforce their minimum sizes.
+Once the notebook opens, resizing is up to the user.
+
+The desktop asks Fyne's existing GLFW backend for the monitor dimensions
+and accounts for display and UI scaling. On Wayland the compositor places
+the window. We request the notebook size before showing the centered
+unlock form to leave room on screen for the editor after unlock.
+The primary output is the initial estimate. After unlock, the surface
+scale helps identify the output. Wayland hides global window positions,
+so several monitors with the same scale can be ambiguous.
+
 [Window resizing](../cmd/dense-notes/resize.go) applies the latest pane
 size once per frame. Short single-line labels keep their measured text
 width while there is space. The widget still fills its assigned area

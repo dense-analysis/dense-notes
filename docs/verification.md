@@ -4,6 +4,16 @@ This page records which checks ran for each Dense Notes build and how
 to repeat the checks. See [Build Dense Notes](build.md) for the required
 tools and [How Dense Notes works](implementation.md) for the source history.
 
+## Desktop startup size
+
+[Startup tests](../cmd/dense-notes/startup_test.go) cover small, large and
+ultrawide work areas, existing larger windows, fullscreen, an unavailable
+monitor and moving to a smaller screen. We checked setup and unlock on
+X11 and nested Weston. On a 1920 by 1080 desktop the notebook opened at
+1536 by 908 pixels. On a 1280 by 720 desktop it opened at 1180 by 648.
+At 2× scale on Weston, both the form and the notebook fit a logical
+960 by 540 desktop. We did not test mixed monitors on physical hardware.
+
 ## Protected secrets and smaller builds
 
 We compared the binaries in `out/` before these changes with new builds

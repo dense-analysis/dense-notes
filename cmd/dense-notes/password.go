@@ -52,7 +52,7 @@ func requestPassword(w fyne.Window, method unlockMethod, previous error) {
 
 	if method == savedUnlock {
 		if !setup {
-			w.Resize(fyne.NewSize(510, 310))
+			sizeUnlockWindow(w, fyne.NewSize(510, 310))
 			openNotebook(w, "Opening notes…", savedUnlock, notebook.TryOpenRememberedDesktop,
 				func(err error) {
 					requestPassword(w, recoveryMethod(err), err)
@@ -77,6 +77,7 @@ func requestPassword(w fyne.Window, method unlockMethod, previous error) {
 	if method == pipeUnlock && !setup && previous == nil {
 		password, err := pipedPassword(os.Stdin)
 		if err == nil {
+			sizeUnlockWindow(w, fyne.NewSize(510, 310))
 			open(password)
 			return
 		}
@@ -248,6 +249,6 @@ func passwordForm(w fyne.Window, setup bool, previous error, submit func(*secret
 	}
 	confirm.OnSubmitted = func(string) { send.OnTapped() }
 	w.SetContent(container.NewCenter(minimum(396, 0, form)))
-	w.Resize(fyne.NewSize(510, height))
+	sizeUnlockWindow(w, fyne.NewSize(510, height))
 	w.Canvas().Focus(password)
 }
