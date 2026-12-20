@@ -23,6 +23,9 @@ var welcomePicture []byte
 //go:embed welcome-v1.md
 var previousWelcome string
 
+//go:embed welcome-v2.md
+var sliderWelcome string
+
 func initialWelcome() Note {
 	return Note{ID: welcomeID, Tags: []string{"Guide"}, Title: "Welcome to Dense Notes", Text: welcome, Updated: 1}
 }
@@ -33,7 +36,9 @@ func isPreviousWelcome(n Note) bool {
 	}
 	old := initialWelcome()
 	old.Text = previousWelcome
-	if n.Text != previousWelcome {
+	if n.Text == sliderWelcome {
+		old.Text = sliderWelcome
+	} else if n.Text != previousWelcome {
 		// The guide distributed before encryption had a different ending.
 		prefix, _, _ := strings.Cut(previousWelcome, "backups are optional.")
 		old.Text = prefix + "backups are optional. Your Markdown files are plain text.\n"

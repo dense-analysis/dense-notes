@@ -6,8 +6,10 @@ keep working here.
 
 ![Sunrise](images/9551c555-9ed6-4dec-a0f6-9c994ca4b672.png "width=85%")
 
-Open the picture to zoom and pan. Drag the slider to resize it. Drop in
-another picture or choose **Insert image** from the note menu.
+Drag a corner to resize the picture. Drag the picture to move it.
+On a touchscreen, press and hold first. Open the picture for a closer
+look. Pinch or hold Ctrl and scroll to zoom. Press Delete in the viewer
+to remove the picture from this note. Use **Insert image** to add one.
 
 ## Pack for two
 
@@ -16,7 +18,8 @@ another picture or choose **Insert image** from the note menu.
 - [ ] Pack _apples_ and ~~cake~~ sandwiches
 
 Tick a box to cross out a task. Press Enter after a task to add another.
-Press Enter on an empty item to leave the list.
+Press Enter on an empty item to leave the list. Watch the ring beside
+this note’s title fill up as you finish the tasks.
 
 ## Plan the route
 
@@ -36,7 +39,9 @@ flowchart LR
     C --> A
 ```
 
-Open the diagram to look around. Choose **Edit source** to change the route.
+Open the diagram to look around. Choose **Copy image** to paste it into
+a document, or **Edit source** to change the route. To copy the diagram
+as code, select it in **Markdown** mode.
 
 ### Try the editor
 
@@ -73,7 +78,8 @@ or a plain link like https://commonmark.org/.
   readable ZIP of all notes and their pictures. Keep that ZIP private.
 
 Use the same notebook password on every device. Save it in a password
-manager. Dense Notes cannot reset it. **Forget saved unlock** in Settings
-requires the password the next time you open this notebook.
+manager. Dense Notes opens the notebook automatically on this device
+when secure storage is available. Keep the password for new devices
+and recovery. Dense Notes cannot reset it.
 
 [^shore]: Bring a spare bag to collect litter on the way back.

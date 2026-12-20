@@ -85,11 +85,13 @@ func TestWelcomeShowcase(t *testing.T) {
 func TestWelcomeUpgrade(t *testing.T) {
 	old := initialWelcome()
 	old.Text = previousWelcome
-	for _, action := range []string{"untouched", "original", "edited", "pinned", "deleted", "collision"} {
+	for _, action := range []string{"untouched", "original", "slider", "edited", "pinned", "deleted", "collision"} {
 		t.Run(action, func(t *testing.T) {
 			b := testBook(t, Settings{})
 			n := old
 			switch action {
+			case "slider":
+				n.Text = sliderWelcome
 			case "original":
 				prefix, _, _ := strings.Cut(previousWelcome, " Use the same notebook")
 				n.Text = prefix + " Your Markdown files are plain text.\n"
@@ -125,7 +127,7 @@ func TestWelcomeUpgrade(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer app.Close()
-			if action == "untouched" || action == "original" {
+			if action == "untouched" || action == "original" || action == "slider" {
 				n = initialWelcome()
 				data, err := app.Image(welcomeImage)
 				if err != nil || !bytes.Equal(data, welcomePicture) {
