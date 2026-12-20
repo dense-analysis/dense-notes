@@ -1,0 +1,7 @@
+<resources>
+    <string name="new_note">New note</string>
+    <string name="saving">Saving…</string>
+    <string name="saved_locally">Saved locally</string>
+    <string name="saved_conflict_copy">Saved conflict copy</string>
+    <string name="not_saved">Not saved</string>
+</resources>

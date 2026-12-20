@@ -1,0 +1,76 @@
+name: Native clients
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Install Linux display and backup tools
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgl1-mesa-dev xorg-dev libwayland-dev libxkbcommon-dev xvfb xclip rclone
+      - name: Check native Go code
+        run: go test -count=1 ./...
+      - name: Launch Linux application and test SSH
+        if: runner.os == 'Linux'
+        run: xvfb-run -a make desktop-check
+      - name: Launch macOS application and test SSH
+        if: runner.os == 'macOS'
+        run: |
+          make macos
+          DENSE_TEST_DESKTOP="$PWD/out/Dense Notes.app/Contents/MacOS/dense-notes" go test -count=1 -v -run TestDesktopRoundTrip ./packages/notebook
+      - name: Build Windows application
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: go build -ldflags="-s -w -H windowsgui" -o out/dense-notes.exe ./cmd/dense-notes
+      - name: Provide software OpenGL on the Windows runner
+        if: runner.os == 'Windows'
+        uses: f3d-app/install-mesa-windows-action@b78081f8331c5d49d71b221ca13a25fd97dac165
+        with:
+          path: ${{ github.workspace }}/out
+      - name: Launch Windows application and test SSH
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:DENSE_TEST_DESKTOP = (Resolve-Path out/dense-notes.exe).Path
+          go test -count=1 -v -run TestDesktopRoundTrip ./packages/notebook
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Prepare Android native toolchain
+        run: |
+          sdkmanager "platforms;android-36" "build-tools;35.0.0" "build-tools;36.0.0" "ndk;28.2.13676358"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Exercise Android views, local persistence, backup failure and Git interoperability
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          script: make android-check

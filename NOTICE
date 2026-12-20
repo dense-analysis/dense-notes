@@ -1,0 +1,20 @@
+Dense Notes 0.1.0
+
+Copyright © 2026 Dense Notes contributors.
+Original Standard Notes material © Standard Notes and its contributors.
+Each third-party component remains the work of its respective authors.
+
+This independent fork of Standard Notes was modified on 20 December 2026.
+It retains icon artwork and adapts the Android project, navigation and
+sharing workflow. Dense Notes replaces the application runtime, editor,
+storage, synchronization and backup with native Go and Kotlin code.
+
+Upstream source
+https://github.com/standardnotes/app/tree/9cd8ddcf6aca08cca504310ad3b3aa144dc93079
+
+You may redistribute and modify Dense Notes under the GNU Affero General
+Public License, version 3. It comes without any warranty, to the extent
+permitted by law. See the accompanying license for the complete terms.
+
+The license document itself is copyright © 2007 Free Software Foundation,
+Inc. The Gradle wrapper retains its original Apache License 2.0 notices.

@@ -1,0 +1,210 @@
+package app.densenotes
+
+import android.Manifest
+import android.app.Activity
+import android.app.Instrumentation
+import android.content.ContentResolver
+import android.content.pm.ProviderInfo
+import android.database.Cursor
+import android.os.Build
+import android.os.Bundle
+import android.os.CancellationSignal
+import android.os.ParcelFileDescriptor
+import android.os.SystemClock
+import android.provider.DocumentsContract
+import android.provider.DocumentsProvider
+import android.util.Base64
+import android.view.ContextThemeWrapper
+import android.view.View
+import android.view.ViewGroup
+import android.widget.CheckBox
+import android.widget.TableLayout
+import mobile.Client
+import mobile.Mobile
+import mobile.Uploader
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.FileNotFoundException
+import java.nio.file.Files
+import java.util.zip.ZipFile
+
+// In-process only. No test documents provider is registered on the device.
+private const val AUTHORITY = "app.densenotes.test.documents"
+
+private class BackupProvider(private val destination: File) : DocumentsProvider() {
+    override fun onCreate() = true
+    override fun queryRoots(projection: Array<out String>?): Cursor = error("Unexpected read")
+    override fun queryDocument(documentId: String, projection: Array<out String>?): Cursor = error("Unexpected read")
+    override fun queryChildDocuments(parentDocumentId: String, projection: Array<out String>?, sortOrder: String?): Cursor =
+        error("Unexpected read")
+
+    override fun openDocument(documentId: String, mode: String, signal: CancellationSignal?): ParcelFileDescriptor {
+        check(mode == "wt")
+        if (documentId == "unavailable") throw FileNotFoundException("Simulated provider failure")
+        check(documentId == "backup.zip")
+        return ParcelFileDescriptor.open(destination, ParcelFileDescriptor.parseMode(mode))
+    }
+}
+
+// Platform instrumentation with its own notebook. Existing notes and configuration stay untouched.
+class SmokeTest : Instrumentation() {
+    private lateinit var params: Bundle
+
+    override fun onCreate(arguments: Bundle?) {
+        params = arguments ?: Bundle()
+        start()
+    }
+
+    override fun onStart() {
+        val result = Bundle().apply {
+            putString("class", SmokeTest::class.java.name)
+            putString("test", "offlineMarkdown")
+            putInt("numtests", 1)
+            putInt("current", 1)
+        }
+        sendStatus(1, result)
+        val failure = runCatching {
+            offlineMarkdown()
+            if (params.containsKey("port")) roundTrip()
+        }.exceptionOrNull()
+        if (failure != null) {
+            result.putString("stack", failure.stackTraceToString())
+            sendStatus(-2, result)
+            finish(Activity.RESULT_CANCELED, result)
+        } else {
+            sendStatus(0, result)
+            result.putString("stream", "\nOK (1 test)\n")
+            finish(Activity.RESULT_OK, result)
+        }
+    }
+
+    // The host integration test provides an ephemeral key and forwarded SSH port.
+    private fun roundTrip() {
+        val folder = Files.createTempDirectory(targetContext.cacheDir.toPath(), "roundtrip-").toFile()
+        val client = Mobile.open(folder.absolutePath, Uploader { _, _ -> error("Unexpected backup") })
+        try {
+            val key = client.importKey(Base64.decode(params.getString("key"), Base64.DEFAULT))
+            val port = requireNotNull(params.getString("port")).toInt()
+            val settings = JSONObject(client.settings())
+                .put("Repository", "ssh://git@127.0.0.1:${port}/notes.git")
+                .put("Branch", "main")
+                .put("KeyPath", key)
+                .put("Fingerprint", params.getString("fingerprint"))
+            client.configure(settings.toString())
+            awaitSync(client)
+            val notes = JSONArray(client.list("All notes", "Cross device"))
+            val note = (0 until notes.length()).map(notes::getJSONObject).single { it.getString("Title") == "Cross device" }
+            check(note.getString("Text") == "- [ ] From desktop")
+            client.save(note.put("Text", "- [x] From desktop").toString())
+            client.runNow()
+            awaitSync(client, previousSuccess = true)
+        } finally {
+            client.close()
+            folder.deleteRecursively()
+        }
+    }
+
+    private fun awaitSync(client: Client, previousSuccess: Boolean = false) {
+        val start = SystemClock.elapsedRealtime()
+        var working = false
+        while (true) {
+            val status = JSONObject(client.status()).getString("Git")
+            val elapsed = SystemClock.elapsedRealtime() - start
+            if (status.startsWith("Working")) working = true
+            if (status.startsWith("Updated ") && (!previousSuccess || working || elapsed > 8000)) return
+            check(elapsed < 75000) { "Git sync timed out. $status" }
+            Thread.sleep(100)
+        }
+    }
+
+    private fun offlineMarkdown() {
+        val credits = Mobile.credits()
+        check("Standard Notes" in credits && "Dense Notes contributors" in credits && "Free Software Foundation" in credits)
+        targetContext.assets.open("THIRD-PARTY.txt").use { check(it.read() >= 0) }
+        val folder = Files.createTempDirectory(targetContext.cacheDir.toPath(), "offline-").toFile()
+        try {
+            val output = File(folder, "backup.zip")
+            val uploader = if (Build.VERSION.SDK_INT >= 29) {
+                val provider = BackupProvider(output)
+                provider.attachInfo(targetContext, ProviderInfo().apply {
+                    authority = AUTHORITY
+                    exported = true
+                    grantUriPermissions = true
+                    readPermission = Manifest.permission.MANAGE_DOCUMENTS
+                    writePermission = Manifest.permission.MANAGE_DOCUMENTS
+                })
+                documentBackup(ContentResolver.wrap(provider))
+            } else Uploader { _, _ -> throw FileNotFoundException("Simulated provider failure") }
+            val html = """<h2>Test</h2><table><tr><th>Field</th></tr>
+                <tr><td><font color="red">Plain text</font></td></tr></table>"""
+            val source = Mobile.paste("", html) + "\n\n- [ ] Done"
+            check("Plain text" in source && "color=" !in source)
+            var edited = source
+            var renderFailure: Throwable? = null
+            runOnMainSync {
+                renderFailure = runCatching {
+                    val page = ContextThemeWrapper(targetContext, R.style.AppTheme).column()
+                    page.render(source) { offset -> edited = Mobile.toggle(source, offset); true }
+                    val views = page.descendants()
+                    check(views.any { it is TableLayout && it.childCount == 2 })
+                    views.filterIsInstance<CheckBox>().single().performClick()
+                }.exceptionOrNull()
+            }
+            renderFailure?.let { throw it }
+            check("- [x] Done" in edited)
+            val client = Mobile.open(folder.absolutePath, uploader)
+            try {
+                val note = JSONObject(client.create("test")).put("Title", "Offline check").put("Text", edited)
+                val saved = client.save(note.toString())
+                check(!output.exists())
+                val settings = JSONObject(client.settings())
+                if (Build.VERSION.SDK_INT >= 29) {
+                    output.writeBytes(ByteArray(65536))
+                    val uri = DocumentsContract.buildDocumentUri(AUTHORITY, "backup.zip")
+                    client.configure(settings.put("Drive", uri.toString()).toString())
+                    awaitBackup(client, "Updated ")
+                    ZipFile(output).use { zip ->
+                        val entries = zip.entries().asSequence().toList()
+                        check(entries.size == 2 && entries.all { it.name.startsWith("notes/") && it.name.endsWith(".md") })
+                        val entry = requireNotNull(zip.getEntry("notes/" + JSONObject(saved).getString("ID") + ".md"))
+                        check(zip.getInputStream(entry).bufferedReader().use { it.readText() }.endsWith(edited))
+                    }
+                }
+                val unavailable = DocumentsContract.buildDocumentUri(AUTHORITY, "unavailable")
+                client.configure(settings.put("Drive", unavailable.toString()).toString())
+                awaitBackup(client, "backup failed")
+                client.configure(settings.put("Drive", "").toString())
+                client.save(saved)
+            } finally {
+                client.close()
+            }
+            val reopened = Mobile.open(folder.absolutePath, uploader)
+            try {
+                val found = JSONArray(reopened.list("#test", "Offline check"))
+                check(found.length() == 1 && found.getJSONObject(0).getString("Text") == edited)
+            } finally {
+                reopened.close()
+            }
+        } finally {
+            folder.deleteRecursively()
+        }
+    }
+
+    private fun awaitBackup(client: Client, expected: String) {
+        val start = SystemClock.elapsedRealtime()
+        while (true) {
+            val status = JSONObject(client.status()).getString("Drive")
+            if (status.startsWith(expected)) return
+            check(SystemClock.elapsedRealtime() - start < 30000) { "Backup timed out. $status" }
+            Thread.sleep(100)
+        }
+    }
+
+    private fun View.descendants(): Sequence<View> = sequence {
+        yield(this@descendants)
+        if (this@descendants is ViewGroup) {
+            for (i in 0 until childCount) yieldAll(getChildAt(i).descendants())
+        }
+    }
+}

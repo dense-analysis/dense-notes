@@ -1,0 +1,167 @@
+package app.densenotes
+
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.ContentResolver
+import android.content.Intent
+import android.graphics.Color
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.View
+import android.view.WindowInsets
+import android.view.inputmethod.InputMethodManager
+import android.widget.FrameLayout
+import android.window.OnBackInvokedDispatcher
+import mobile.Client
+import mobile.Mobile
+import mobile.Uploader
+import org.json.JSONObject
+import java.io.File
+
+// Invoked by Go's independent backup worker. Open the completed archive before
+// truncating the chosen document, and never request read access to that document.
+internal fun documentBackup(resolver: ContentResolver) = Uploader { target, path ->
+    val uri = Uri.parse(target)
+    require(uri.scheme == ContentResolver.SCHEME_CONTENT) { "Choose a backup document" }
+    File(path).inputStream().use { input ->
+        val output = resolver.openOutputStream(uri, "wt") ?: error("Cannot open backup file")
+        output.use { input.copyTo(it) }
+    }
+}
+
+class MainActivity : Activity() {
+    internal lateinit var client: Client
+        private set
+    private lateinit var root: FrameLayout
+    private lateinit var list: NoteList
+    private val page get() = root.getChildAt(0)
+    private val handler = Handler(Looper.getMainLooper())
+
+    override fun onCreate(state: Bundle?) {
+        super.onCreate(state)
+        root = FrameLayout(this).apply {
+            // Repaint behind every page, including on older Android renderers
+            // that can retain parts of the previous frame on navigation.
+            setBackgroundColor(Color.WHITE)
+        }
+        if (Build.VERSION.SDK_INT >= 30) {
+            if (Build.VERSION.SDK_INT < 35) {
+                @Suppress("DEPRECATION")
+                window.setDecorFitsSystemWindows(false)
+            }
+            root.setOnApplyWindowInsetsListener { view, insets ->
+                val bounds = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime() or
+                    WindowInsets.Type.displayCutout())
+                view.setPadding(bounds.left, bounds.top, bounds.right, bounds.bottom)
+                WindowInsets.CONSUMED
+            }
+        }
+        setContentView(root)
+        if (Build.VERSION.SDK_INT >= 33) {
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, ::goBack)
+        }
+
+        try {
+            client = Mobile.open(filesDir.absolutePath, documentBackup(applicationContext.contentResolver))
+        } catch (e: Exception) {
+            AlertDialog.Builder(this).setTitle("Could not open notes").setMessage(e.message)
+                .setPositiveButton("Close") { _, _ -> finish() }.setCancelable(false).show()
+            return
+        }
+        list = NoteList(this)
+        show(list)
+        val draft = state?.getString("settings")
+        if (draft != null) show(Preferences(this, JSONObject(draft)))
+        else if (state == null) receive(intent)
+    }
+
+    internal fun show(view: View) {
+        getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(root.windowToken, 0)
+        (page as? Preferences)?.discard()
+        root.removeAllViews()
+        root.addView(view)
+        refresh()
+    }
+
+    internal fun goBack() {
+        when (val current = page) {
+            is Editor -> if (current.flush()) show(list)
+            is Preferences -> show(list)
+            is NoteList -> if (!current.clearFilter()) moveTaskToBack(true)
+            else -> finish()
+        }
+    }
+
+    // Android 13 and later invoke the predictive back callback installed in onCreate.
+    @SuppressLint("GestureBackNavigation")
+    @Deprecated("Legacy system back on Android 9–12")
+    override fun onBackPressed() = goBack()
+
+    private fun refresh() {
+        val status = JSONObject(client.status())
+        when (val current = page) {
+            is NoteList -> current.refresh(status)
+            is Preferences -> current.refresh(status)
+            is Editor -> current.refresh(status)
+        }
+    }
+
+    private val poll = object : Runnable {
+        override fun run() {
+            refresh()
+            handler.postDelayed(this, 1000)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::client.isInitialized) handler.post(poll)
+    }
+
+    override fun onPause() {
+        handler.removeCallbacks(poll)
+        (page as? Editor)?.flush()
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        if (isFinishing) (page as? Preferences)?.discard()
+        if (::client.isInitialized) client.close()
+        super.onDestroy()
+    }
+
+    override fun onSaveInstanceState(out: Bundle) {
+        (page as? Preferences)?.let { out.putString("settings", it.draft().toString()) }
+        super.onSaveInstanceState(out)
+    }
+
+    @Deprecated("The Android platform routes document picker results here")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (resultCode == RESULT_OK) data?.data?.let { (page as? Preferences)?.picked(requestCode, it) }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (::client.isInitialized) receive(intent)
+    }
+
+    private fun receive(intent: Intent) {
+        if (intent.action != Intent.ACTION_SEND || (page as? Editor)?.flush() == false) return
+        val plain = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString().orEmpty()
+        val html = intent.getStringExtra(Intent.EXTRA_HTML_TEXT) ?: if (intent.type == "text/html") plain else ""
+        val text = Mobile.paste(plain, html)
+        if (text.isBlank()) return
+        val note = JSONObject(client.create("")).put("Text", text)
+            .put("Title", intent.getStringExtra(Intent.EXTRA_SUBJECT).orEmpty())
+        AlertDialog.Builder(this).setTitle("Add shared text to your notes?")
+            .setMessage(Mobile.plain(text).take(180))
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Add note") { _, _ -> show(Editor(this, note)) }
+            .show()
+    }
+}

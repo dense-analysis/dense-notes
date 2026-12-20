@@ -1,0 +1,237 @@
+// Dense Notes is a native, local-first desktop client.
+package main
+
+import (
+	"slices"
+	"strings"
+	"time"
+
+	"dense.notes/packages/icons"
+	"dense.notes/packages/notebook"
+	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/app"
+	"fyne.io/fyne/v2/container"
+	"fyne.io/fyne/v2/dialog"
+	"fyne.io/fyne/v2/driver/desktop"
+	"fyne.io/fyne/v2/theme"
+	"fyne.io/fyne/v2/widget"
+)
+
+func main() {
+	a := app.NewWithID("app.densenotes")
+	a.Settings().SetTheme(notesTheme{Theme: theme.LightTheme()})
+	a.SetIcon(icons.Resource("logo"))
+	w := a.NewWindow("Dense Notes")
+	b, err := notebook.OpenDesktop()
+	if err != nil {
+		w.SetContent(widget.NewLabel("Could not open your notes."))
+		dialog.ShowError(err, w)
+		w.ShowAndRun()
+		return
+	}
+	defer b.Close()
+	ui := newWindow(w, b)
+	done := make(chan struct{})
+	w.SetOnClosed(func() { close(done) })
+	w.SetCloseIntercept(func() {
+		if ui.retrySave() {
+			w.Close()
+		}
+	})
+	go func() {
+		ticker := time.NewTicker(time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-ticker.C:
+				fyne.Do(ui.poll)
+			}
+		}
+	}()
+	w.ShowAndRun()
+}
+
+type notesWindow struct {
+	w        fyne.Window
+	book     *notebook.Book
+	view     string
+	sortBy   string
+	notes    []notebook.Note
+	selected notebook.Note
+	version  int64
+	saveErr  error
+	loading  bool
+	commands fyne.ShortcutHandler
+	navView  string
+	counts   map[string]int
+
+	side, middle, editor, empty            *fyne.Container
+	list                                   *widget.List
+	search, title, tags, body              *input
+	group, count, saved, stats, git, drive *widget.Label
+	noMatches, details                     *widget.Label
+
+	pin, modeButton, more *widget.Button
+	content               *container.Split
+	preview               *container.Scroll
+	mode                  string
+}
+
+func newWindow(w fyne.Window, b *notebook.Book) *notesWindow {
+	ui := &notesWindow{w: w, book: b, view: "All notes", sortBy: "Modified"}
+	w.SetPadded(false)
+	ui.side = container.NewStack()
+	ui.middle = ui.noteList()
+	navigation := container.NewHSplit(ui.side, ui.middle)
+	navigation.Offset = .38
+	editor := ui.noteEditor()
+	panes := container.NewHSplit(navigation, editor)
+	panes.Offset = .455
+	w.SetContent(panes)
+	w.Resize(fyne.NewSize(1180, 760))
+	ui.bindShortcuts()
+	ui.refresh(true)
+	ui.poll()
+	return ui
+}
+
+func (ui *notesWindow) bindShortcuts() {
+	bind := func(key fyne.KeyName, mod fyne.KeyModifier, action func()) {
+		s := &desktop.CustomShortcut{KeyName: key, Modifier: fyne.KeyModifierShortcutDefault | mod}
+		ui.commands.AddShortcut(s, func(fyne.Shortcut) {
+			if ui.w.Canvas().Overlays().Top() == nil {
+				action()
+			}
+		})
+		ui.w.Canvas().AddShortcut(s, ui.commands.TypedShortcut)
+	}
+	bind(fyne.KeyN, 0, ui.create)
+	bind(fyne.KeyComma, 0, ui.settings)
+	bind(fyne.KeyS, 0, func() {
+		if ui.retrySave() {
+			ui.book.Run()
+			ui.poll()
+		}
+	})
+	bind(fyne.KeyF, 0, func() {
+		ui.w.Canvas().Focus(ui.search)
+		ui.search.TypedShortcut(&fyne.ShortcutSelectAll{})
+	})
+	bind(fyne.KeyE, 0, ui.togglePreview)
+	bind(fyne.KeyE, fyne.KeyModifierShift, func() { ui.showMode("split") })
+}
+
+func (ui *notesWindow) poll() {
+	s := ui.book.Status()
+	setJobLabel(ui.git, "Git", s.Git)
+	setJobLabel(ui.drive, "Drive", s.Drive)
+	if ui.details != nil {
+		ui.details.SetText("Git   " + s.Git + "\n\nGoogle Drive   " + s.Drive)
+	}
+	if s.Version != ui.version && ui.saveErr == nil && ui.w.Canvas().Overlays().Top() == nil {
+		ui.refresh(false)
+	}
+}
+
+// Refresh navigation as local or incoming changes arrive. Preserve the active
+// editor's selection and undo stack unless the note itself changed on disk.
+func (ui *notesWindow) refresh(reset bool) {
+	ui.version = ui.book.Status().Version
+	ui.navigation()
+	ui.notes = ui.book.List(ui.view, ui.search.Text)
+	sortNotes(ui.notes, ui.sortBy)
+	idx := slices.IndexFunc(ui.notes, func(n notebook.Note) bool { return n.ID == ui.selected.ID })
+	// Do not switch notes underneath someone removing the active tag or
+	// editing away the last occurrence of their search text.
+	focus := ui.w.Canvas().Focused()
+	editing := focus == ui.title || focus == ui.tags || focus == ui.body
+	if reset || idx < 0 && !editing {
+		if len(ui.notes) == 0 {
+			ui.showNote(notebook.Note{})
+		} else {
+			idx = 0
+			ui.showNote(ui.notes[0])
+		}
+	} else if idx >= 0 && ui.notes[idx].Updated != ui.selected.Updated {
+		ui.showNote(ui.notes[idx])
+	}
+	ui.updateList(idx, reset)
+}
+
+func (ui *notesWindow) changeView(view string) {
+	if !ui.retrySave() {
+		return
+	}
+	ui.view = view
+	ui.loading = true
+	ui.search.SetText("")
+	ui.loading = false
+	ui.refresh(true)
+}
+
+func (ui *notesWindow) create() {
+	if !ui.retrySave() {
+		return
+	}
+	n := notebook.New()
+	switch {
+	case strings.HasPrefix(ui.view, "#"):
+		n.Tags = []string{strings.TrimPrefix(ui.view, "#")}
+	case ui.view == "Pinned":
+		n.Pinned = true
+	case ui.view == "Archived" || ui.view == "Trash":
+		ui.view = "All notes"
+	}
+	ui.insert(n)
+}
+
+func (ui *notesWindow) insert(n notebook.Note) {
+	saved, err := ui.book.Save(n)
+	if err != nil {
+		dialog.ShowError(err, ui.w)
+		return
+	}
+	ui.loading = true
+	ui.search.SetText("")
+	ui.loading = false
+	ui.showNote(saved)
+	ui.refresh(false)
+	ui.showMode("edit")
+	ui.w.Canvas().Focus(ui.title)
+}
+
+// Never throw away a draft if the disk filled up or a permission changed.
+func (ui *notesWindow) retrySave() bool {
+	if ui.saveErr == nil {
+		return true
+	}
+	ui.save()
+	if ui.saveErr != nil {
+		dialog.ShowError(ui.saveErr, ui.w)
+		return false
+	}
+	return true
+}
+
+func (ui *notesWindow) save() {
+	if ui.loading || ui.selected.ID == "" {
+		return
+	}
+	next, err := ui.book.Save(ui.selected)
+	ui.saveErr = err
+	if err != nil {
+		ui.saved.Importance = widget.DangerImportance
+		ui.saved.SetText("Save failed — " + err.Error())
+		return
+	}
+	if next.ID != ui.selected.ID {
+		ui.loading = true
+		ui.title.SetText(next.Title)
+		ui.loading = false
+	}
+	ui.selected = next
+	ui.saved.Importance = widget.LowImportance
+	ui.saved.SetText("Saved locally")
+}
