@@ -27,6 +27,9 @@ jobs:
       - name: Check Markdown line lengths
         if: runner.os == 'Linux'
         run: make docs-check
+      - name: Check release version metadata
+        shell: bash
+        run: bash packaging/check-release.sh
       - name: Check native Go code
         run: go test -count=1 ./...
       - name: Launch Linux application and test SSH

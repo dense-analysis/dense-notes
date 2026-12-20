@@ -4,6 +4,50 @@ This page records which checks ran for each Dense Notes build and how
 to repeat the checks. See [Build Dense Notes](build.md) for the required
 tools and [How Dense Notes works](implementation.md) for the source history.
 
+## Version tag builds
+
+For the [release workflow](releases.md), run the following from the
+repository root. The metadata check uses temporary copies and also runs
+on the Linux, Windows and Mac jobs in the native workflow.
+
+```sh
+bash packaging/check-release.sh
+shellcheck packaging/*release.sh
+go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.9
+make test
+make docs-check
+```
+
+We tested a disposable checkout with tag `v1.2.3-rc.4` and run number 95.
+The embedded notice and Android version name used `1.2.3-rc.4`. The Mac
+short version was `1.2.3`. Both package build numbers were 97.
+
+- Both Linux AppImages extracted to the original executable. Both passed
+  the desktop Git over SSH round trip under Xvfb, including the offline
+  edit and unavailable backup. The ARM64 run used QEMU and software GL.
+- We cross-built the Windows executable with MinGW-w64. PowerShell
+  compressed and extracted the ZIP, then verified the hashes of the
+  executable and all notices. The extracted program passed the same
+  Git over SSH test under Wine.
+- We cross-built the Intel and Apple silicon Mac slices on Linux. We
+  verified both architectures, ad hoc signatures, resource hashes, ZIP
+  contents, minimum OS version and executable permissions.
+- Both Android signing paths built non-debuggable APKs with ARM64 and
+  x86-64 code. Signature and alignment checks passed with disposable
+  keys. Both APKs installed side by side on an Android 9 x86-64 emulator.
+  We verified each version name and launched each main activity. Every
+  partial combination of credentials and an invalid password stopped
+  the build.
+- A local stand-in for GitHub CLI checked the publication commands for
+  stable and prerelease tags with and without the `v` prefix. We verified
+  five asset names and checksums, the prerelease flag and the Android test
+  warning. The `v1.2.3-rc.4` check used all five built packages. A changed
+  tag and each missing or empty asset prevented publication.
+
+No tag or release was published. GitHub-hosted jobs, native Windows and
+macOS execution, Apple packaging tools and physical ARM64 devices remain
+untested here.
+
 ## Formatted editing and desktop integration update
 
 We rebuilt the four targets on Linux. The earlier results below describe

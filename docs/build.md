@@ -9,6 +9,7 @@ and Git over SSH implementation.
 You can build and run the app without a Git server, SSH key or Google
 account. The client includes Git support. For optional Google Drive
 backup, see [Connect Google Drive](sync.md#optional-google-drive-backup).
+For packaged downloads, see [Versioned releases](releases.md).
 
 ## Linux
 
@@ -83,7 +84,8 @@ The build leaves it unsigned. It needs an OpenGL driver at runtime.
 
 ## macOS
 
-Install the Xcode command line tools with `xcode-select --install`.
+The app requires macOS 12 or newer. Install the Xcode command line tools
+with `xcode-select --install`.
 Use Go for the Mac's architecture and run the following in Terminal.
 
 ```sh
@@ -92,19 +94,12 @@ open "out/Dense Notes.app"
 ```
 
 The target bundles the executable with the property list and icon from
-`packaging/`. It builds for one architecture. To package both Intel and
-Apple silicon in the same app, run these steps after `make macos` on a
-Mac with an SDK that supports both architectures.
+`packaging/`. It builds for one architecture. To build and verify a
+universal ZIP instead, use a Mac with an SDK that supports Intel and
+Apple silicon.
 
 ```sh
-app="out/Dense Notes.app"
-for arch in amd64 arm64; do
-  GOARCH="$arch" CGO_ENABLED=1 go build -ldflags="-s -w" \
-    -o "out/dense-notes-$arch" ./cmd/dense-notes
-done
-lipo -create out/dense-notes-amd64 out/dense-notes-arm64 \
-  -output "$app/Contents/MacOS/dense-notes"
-codesign --force --sign - "$app"
+sh packaging/macos-release.sh out/DenseNotes-macos-universal.zip
 ```
 
 Both recipes sign the app ad hoc for local use. Developer ID signing
@@ -140,8 +135,11 @@ adb install -r out/dense-notes-debug.apk
 
 The app ID is `app.densenotes`. The APK uses a debug signing key. Updates
 need a matching signature. Preserve local notes before uninstalling the
-app, since uninstalling removes its private storage. A production build
-needs a stable release signing key.
+app, since uninstalling removes its private storage. For a signed APK,
+run `make android-release` on Linux. Read [Android signing][signing] first
+to choose between an upgradable release and a separate test install.
+
+[signing]: releases.md#android-signing
 
 ## Distribution
 

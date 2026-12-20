@@ -31,12 +31,18 @@ docs-check:
 desktop-check: desktop
 	DENSE_TEST_DESKTOP="$(CURDIR)/out/dense-notes" go test -count=1 -run TestDesktopRoundTrip -v ./packages/notebook
 
-android:
+.PHONY: android-bind android-release
+android-bind:
 	mkdir -p out/tools $(ANDROID_DIR)/app/libs
 	GOBIN="$(CURDIR)/out/tools" go install tool
 	PATH="$(CURDIR)/out/tools:$$PATH" gomobile bind -target=android/arm64,android/amd64 -androidapi 28 -ldflags="-s -w" -o $(ANDROID_DIR)/app/libs/notebook.aar ./packages/mobile
+
+android: android-bind
 	cd $(ANDROID_DIR) && ./gradlew --max-workers=3 :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug
 	cp $(APK_DIR)/debug/app-debug.apk out/dense-notes-debug.apk
+
+android-release:
+	sh packaging/android-release.sh
 
 android-check: android
 	adb install -r $(APK_DIR)/debug/app-debug.apk
