@@ -20,7 +20,7 @@ func testWindow(t *testing.T) (*notesWindow, string) {
 	t.Cleanup(a.Quit)
 	a.Settings().SetTheme(notesTheme{Theme: theme.LightTheme()})
 	home := t.TempDir()
-	b, err := notebook.Open(home)
+	b, err := notebook.Open(home, "dense-fixture-42", true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +73,7 @@ func TestOfflineEditor(t *testing.T) {
 	if ui.selected.Title != "Meeting" || !ui.selected.Pinned {
 		t.Fatal("missing tagged note")
 	}
-	opened, err := notebook.Open(home)
+	opened, err := notebook.Open(home, "dense-fixture-42", false)
 	if err != nil {
 		t.Fatal(err)
 	}

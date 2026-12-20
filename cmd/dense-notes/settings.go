@@ -96,7 +96,7 @@ func (ui *notesWindow) settings() {
 	keyRow := container.NewBorder(nil, nil, nil, browse, key)
 	git := container.NewVBox(
 		heading("Git sync", 17, ink),
-		hint("Use a private repository for plain text notes. Leave the address blank to work offline."),
+		hint("Use a private repository and the same notebook password on each device. Leave the address blank to work offline."),
 		label("SSH repository"), repo,
 		label("Branch"), branch,
 		label("Private key"), keyRow,
@@ -203,7 +203,7 @@ func (ui *notesWindow) driveSettings(next *notebook.Settings) fyne.CanvasObject 
 	}
 	return container.NewVBox(
 		heading("Google Drive backup", 17, ink),
-		hint("Optional. Save a daily ZIP of your notes. Backups update automatically, even with Git turned off."),
+		hint("Optional. Save a daily ZIP of encrypted notes. Backups update automatically, even with Git turned off."),
 		status, container.NewHBox(connect, off),
 	)
 }

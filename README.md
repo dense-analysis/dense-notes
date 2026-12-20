@@ -9,6 +9,9 @@ Writing needs no account, service or subscription.
 
 ## Write your first note
 
+Choose a notebook password and save it in your password manager. Use the
+same password on every device. **There is no password reset.**
+
 Choose **+**, enter a title and write in the body. Changes save locally.
 Type `- [ ] Pack lunch` and leave the paragraph to check it off.
 Paste a formatted table to keep its structure without the fonts and colors.
@@ -16,9 +19,9 @@ Paste a formatted table to keep its structure without the fonts and colors.
 On desktop, browse tags on the left, search notes in the middle and edit
 on the right. On Android, tap a note to open it and use Back for the list.
 
-**Notes, Git history and backup ZIPs are plaintext.** Use a private
-repository. Anyone with access to a copy can read it. Dense Notes does
-not implement Standard Notes end-to-end encryption.
+Dense Notes encrypts notes on the device, in new Git commits and in new
+backup ZIPs. **Older commits and backups can still contain plaintext.**
+Read the [upgrade guide](docs/sync.md#protect-your-notes) before syncing.
 
 ## Guides
 

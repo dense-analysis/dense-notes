@@ -62,7 +62,7 @@ func TestFirstUsePinsHostAcrossRestart(t *testing.T) {
 	if err := b.syncGit(t.Context(), b.Settings()); err == nil || !strings.Contains(err.Error(), "mismatch") {
 		t.Fatalf("accepted changed host: %v", err)
 	}
-	if content := gitCommand(t, dir, "show", "main:notes/"+n.ID+".md"); strings.Contains(content, n.Text) {
+	if readGitNote(t, dir, "main", n.ID).Text == n.Text {
 		t.Fatal("uploaded to a host with a different key")
 	}
 	if check, err := os.ReadFile(path); err != nil || string(check) != changed {

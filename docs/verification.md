@@ -4,6 +4,37 @@ This page records which checks ran for each Dense Notes build and how
 to repeat the checks. See [Build Dense Notes](build.md) for the required
 tools and [How Dense Notes works](implementation.md) for the source history.
 
+## Password encryption and conflict resolution
+
+We used temporary notebooks, loopback SSH repositories and test keys. See
+[password setup](sync.md#protect-your-notes) and the
+[storage design](implementation.md#from-edit-to-disk).
+
+- Go tests, vet and race checks passed. Tests covered offline restart,
+  wrong passwords with and without notes, exact spaces and Unicode,
+  modified or renamed ciphertext, rejection of plaintext after setup,
+  legacy conversion, an interrupted upgrade and backup ZIP recovery.
+- Two independent clients running their automatic workers synced without
+  manual requests. Changing one note produced one changed Git path.
+  Tests verified unchanged blob reuse, wrong-password rejection, preservation
+  of offline deletions during upgrade and encryption of legacy Git objects.
+  An unavailable or stalled backup left editing and Git available.
+- A conflict survived restart and appeared on both devices. Selecting the
+  other device's version synced that choice, left the other version in
+  Trash and produced no further commits on repeated sync. We also tested
+  keeping all versions and rejecting a stale comparison.
+- The desktop UI tests covered paste, confirmation and the version picker.
+  X11 checks included wrong-password retry and three versions. The Linux
+  AppImage under Weston completed setup, rich HTML paste and encrypted
+  save. The packaged Linux client and a Windows x64 build under Wine
+  passed the SSH round trip. Both macOS architectures cross-compiled.
+- The Android debug and instrumentation APKs built. Signature and 16 KiB
+  alignment checks passed. Lint reported nine warnings and no errors.
+
+Native Windows and macOS, physical Android devices, actual third-party
+password managers and a live Google account were not tested. These are
+functional checks and do not constitute an independent security audit.
+
 ## Version tag builds
 
 For the [release workflow](releases.md), run the following from the
@@ -271,9 +302,10 @@ $env:DENSE_TEST_DESKTOP = (Resolve-Path out/dense-notes.exe).Path
 go test -count=1 -v -run TestDesktopRoundTrip ./packages/notebook
 ```
 
-The test launches the desktop process with a temporary home. It checks
-that the client pulls another device's note and pushes a local draft even
-when the configured Drive destination is unavailable.
+The test launches the desktop process with a temporary home and supplies
+a fixture password through a pipe. It checks that the client pulls another
+device's note and pushes a local draft even when the configured Drive
+destination is unavailable.
 
 ### Android application
 

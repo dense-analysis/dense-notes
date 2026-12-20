@@ -31,6 +31,7 @@ internal class NoteList(private val host: MainActivity) : FrameLayout(host) {
     private inner class NoteRow : LinearLayout(host) {
         val icon = ImageView(host).apply { setColorFilter(blue) }
         val name = host.label("", 17, bold = true).lines()
+        val conflict = host.label("Conflict", 13, danger, bold = true)
         val progress = host.label("", 13, blue, bold = true).lines()
         val summary = host.label("", 15).lines(2)
         val caption = host.label("", 13, neutral).lines()
@@ -40,6 +41,7 @@ internal class NoteList(private val host: MainActivity) : FrameLayout(host) {
             addView(host.row().apply {
                 addView(icon, LayoutParams(host.dp(21), host.dp(21)).apply { marginEnd = host.dp(6) })
                 fill(name)
+                addView(conflict.apply { pad(6, 0) })
                 addView(progress.apply { pad(4, 0) })
             })
             addView(summary.apply { pad(0, 4) })
@@ -47,6 +49,7 @@ internal class NoteList(private val host: MainActivity) : FrameLayout(host) {
         }
         fun bind(note: JSONObject) {
             name.text = note.name()
+            conflict.visibility = if (note.optBoolean("HasConflict")) VISIBLE else GONE
             val pinned = note.getBoolean("Pinned")
             icon.setImageResource(if (pinned) R.drawable.ic_pin_filled else R.drawable.ic_notes)
             icon.contentDescription = if (pinned) "Pinned" else null
@@ -150,7 +153,7 @@ internal class NoteList(private val host: MainActivity) : FrameLayout(host) {
             .setSingleChoiceItems(choices.toTypedArray(), choices.indexOf(filter)) { dialog, index ->
                 select(choices[index])
                 dialog.dismiss()
-            }.show()
+            }.privateDialog().show()
     }
 
     private fun select(view: String) {

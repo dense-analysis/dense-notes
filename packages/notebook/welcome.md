@@ -20,4 +20,5 @@ and colors go.
 ## Keep your own copies
 
 Open **Settings** to connect a private Git repository over SSH. Google Drive
-backups are optional. Your Markdown files are plain text.
+backups are optional. Use the same notebook password on every device.
+Save it in your password manager. Dense Notes cannot recover it.

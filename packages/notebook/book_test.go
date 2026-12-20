@@ -9,6 +9,8 @@ import (
 	"time"
 )
 
+const testPassword = "dense-fixture-42"
+
 func TestOfflineRestart(t *testing.T) {
 	b := testBook(t, Settings{})
 	note := New(ParseTags("work, #Paris, work, ")...)
@@ -16,7 +18,7 @@ func TestOfflineRestart(t *testing.T) {
 	note.Text = "---\n# A title\n\n- [x] Write\n\n**Après**\n"
 	note.Pinned = true
 	saved := save(t, b, note)
-	reopened, err := Open(b.dir)
+	reopened, err := Open(b.dir, testPassword, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +37,7 @@ func TestOfflineRestart(t *testing.T) {
 	if reopened.Delete(saved) == nil {
 		t.Fatal("purged active note")
 	}
-	if files, _ := os.ReadDir(b.Folder()); len(files) != 1 || files[0].Name() != note.ID+".md" {
+	if files, _ := os.ReadDir(b.Folder()); len(files) != 2 || files[0].Name() != note.ID+".md" || files[1].Name() != vaultFile {
 		t.Fatal(files)
 	}
 }
@@ -96,8 +98,7 @@ func TestAutomaticSyncDuringStalledBackup(t *testing.T) {
 	deadline := time.Now().Add(10 * time.Second)
 	for {
 		if strings.HasPrefix(b.Status().Git, "Updated ") {
-			data := gitCommand(t, dir, "show", "main:notes/"+n.ID+".md")
-			if data == string(encode(n)) {
+			if same(readGitNote(t, dir, "main", n.ID), n) {
 				break
 			}
 		}

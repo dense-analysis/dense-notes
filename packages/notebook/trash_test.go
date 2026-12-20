@@ -12,7 +12,7 @@ import (
 func reopen(t *testing.T, b *Book) *Book {
 	t.Helper()
 	b.Close()
-	next, err := Open(b.dir)
+	next, err := Open(b.dir, testPassword, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,7 +165,7 @@ func TestTrashExpirySyncAndConcurrentEdit(t *testing.T) {
 	if strings.Contains(gitCommand(t, dir, "ls-tree", "-r", "--name-only", "main"), expired.ID) {
 		t.Fatal("expired note remained in Git")
 	}
-	if previous := gitCommand(t, dir, "show", "main^:notes/"+expired.ID+".md"); !strings.Contains(previous, expired.ID) {
+	if prev := readGitNote(t, dir, "main^", expired.ID); prev.ID != expired.ID || !prev.Trashed || prev.TrashedAt != age {
 		t.Fatal("previous version missing")
 	}
 }

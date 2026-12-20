@@ -86,8 +86,8 @@ formatted blocks instead of rebuilding the whole page on each change.
 
 On Android, the Go bindings convert source offsets to UTF-16 indices for
 Kotlin. Native fields handle the keyboard and cursor. Closing the keyboard
-returns the edited block to its formatted appearance. Both clients retain
-the original file format and use a single editor surface.
+returns the edited block to its formatted appearance. Both clients use a
+single editor surface and keep Markdown inside each encrypted note.
 
 ## From paste to formatted text
 
@@ -108,20 +108,41 @@ the original file format and use a single editor surface.
 
 ## From edit to disk
 
-[The notebook](../packages/notebook/book.go) loads regular UTF-8 files
-from `notes/` and indexes notes by UUID. A new notebook starts with the
-[welcome note](../packages/notebook/welcome.md). It has a fixed ID and
-timestamps so clients with the same guide can recognize it on first sync.
+[The notebook](../packages/notebook/book.go) indexes notes by UUID in
+memory after a successful unlock. A new notebook starts with the
+[welcome note](../packages/notebook/welcome.md). Its fixed ID and timestamps
+let new clients recognize identical guides on first sync.
 
-The file name must match the ID in its header. The header contains one
-JSON object between two lines of three dashes. It holds the title, tags,
-creation and update times, and pinned, archived and trashed flags. The
-body follows as Markdown. The reader normalizes CRLF line endings.
+[The vault](../packages/notebook/vault.go) derives a 256-bit AES key with
+Argon2id using the second [RFC 9106 profile][argon]. Version 1 fixes the
+cost at 64 MiB, three passes and four lanes with a random 16-byte salt.
+The `notes/vault` header authenticates the version, salt and migration state
+with AES-GCM, so an empty notebook also requires the right password.
+[Go's random-nonce GCM][gcm] prepends a fresh 12-byte nonce to each
+ciphertext and includes a 16-byte authentication tag.
 
-A save writes a temporary file alongside the destination, flushes and
-closes it, then renames it into place. Only a successful write updates the
-in-memory note and schedules the workers. If a fetch changed the note since
-the editor loaded it, saving the stale draft creates a conflict copy.
+Each note has a binary version prefix. The prefix and filename serve as
+authenticated data. The encrypted payload contains the previous UTF-8
+format, a JSON metadata line between two `---` lines followed by Markdown.
+The reader checks that the UUID matches the filename and normalizes CRLF.
+The app stores neither the password nor a key in the files. While unlocked,
+it retains the password in memory to derive a key for another device's
+branch salt. Closing clears the session password buffer and releases the
+index and keys. Managed runtimes can retain other copies in memory.
+
+Setup validates all files, writes an authenticated migration marker and
+replaces plaintext files one at a time. After an interruption the same
+password unlocks the mixed directory to finish conversion. Setup also
+cleans up old temporary saves and ZIPs left by interrupted writes. Completed
+notebooks reject plaintext. Workers start only after successful opening.
+Android uses [system Autofill][fill] for the setup and unlock fields.
+See [password setup and upgrade](sync.md#protect-your-notes).
+
+A save encrypts in memory and writes a temporary file alongside the
+destination, flushes and closes it, then renames it into place. Only a
+successful write updates the in-memory note and schedules the workers.
+If a fetch changed the note since the editor loaded it, saving the stale
+draft creates a conflict copy.
 Permanent deletion requires the current version of a trashed note.
 
 A trashed note records when it entered Trash. Expiry uses the later of
@@ -133,14 +154,16 @@ the same sync path as other permanent deletions.
 
 The local settings file, imported keys and Git cache live outside `notes/`.
 Android excludes app data from automatic system backup and device transfer.
-The app stores notes in plaintext. It cannot open encrypted Standard Notes
-exports.
 
 ## How Git reconciles edits
 
 [The Git client](../packages/notebook/git.go) uses go-git over SSH. Each
-repository and branch pair gets its own local bare cache. Authentication
-uses a dedicated private key and verifies the host before transfer.
+repository and branch pair has a local baseline commit ID and an
+[encrypted object cache](../packages/notebook/git_objects.go). The storer
+authenticates objects against their Git IDs. This also covers fetched
+history from before encryption. Upgrade preserves the old baseline before
+removing the former bare cache's object store. Later launches can fetch
+incrementally. Authentication uses a dedicated SSH private key.
 
 [Host checks](../packages/notebook/ssh.go) honor previous pins and
 OpenSSH trust databases. For an unknown host, the first connection records
@@ -150,16 +173,28 @@ branch and key. See [first connection precautions](sync.md#set-up-git-sync).
 
 1. Fetch the selected branch into a private local reference. Read the
    incoming tree directly without checking out files or executing hooks.
-2. Validate the remote note files and their IDs. Preserve other top-level
+2. Authenticate the branch header and notes before merging. The first
+   writer supplies the vault. Each device can use its own salt locally
+   and the common branch salt for Git. Reject a changed or missing header
+   after the branch has been encrypted. Preserve other top-level
    entries by Git object ID. If a previously synced branch disappears or
    its tip no longer descends from the last shared commit, stop the sync.
 3. Compare the local notes and the incoming notes with that shared version.
    Apply independent changes by UUID. Keep both divergent edits as separate
-   notes. Keep an edit when the other copy was permanently deleted.
+   notes linked by an encrypted original ID. Keep an edit when the other
+   copy was permanently deleted.
 4. Save the reconciled files locally. If the snapshot differs from the
-   incoming tree, create a commit on the fetched tip and push normally.
+   incoming tree or the tip needs encryption, commit on the fetched tip.
+   Keep exact blob IDs for unchanged encrypted notes. Only new or changed
+   notes need fresh ciphertext. Git can track changes by file while Dense
+   Notes handles comparisons after decryption.
    Never force a push. A competing push can cause a rejection. The next
    run fetches again and reconciles the new changes.
+
+The [conflict picker](../packages/notebook/conflicts.go) checks the full
+set of displayed versions under the notebook lock. It saves the selected
+versions first and moves other versions to Trash. Resolution is a normal
+synced change. No conflict requires permanent deletion.
 
 The worker takes a snapshot before pushing. A user can continue editing
 during the transfer. Edits made after the snapshot schedule another pass.
@@ -171,7 +206,9 @@ workers with their own timers, signals and status messages. A local edit
 schedules both. A change received from Git also schedules a backup. Failed
 or stalled uploads leave the Git worker free to run.
 
-The backup worker writes a temporary ZIP of note files only. The
+The backup worker writes a ZIP of encrypted notes and the vault header.
+It verifies each file against the snapshot before reusing its ciphertext.
+A concurrent edit triggers encryption of the captured version. The
 [desktop uploader](../packages/notebook/drive.go) separates devices
 with a random local identifier and updates a dated archive.
 [GNOME integration](../packages/notebook/drive_linux.go) lists accounts
@@ -221,3 +258,7 @@ keep the source lines within 80 characters.
 [mobile]: https://go.dev/wiki/Mobile
 [up]: https://developers.google.com/workspace/drive/api/guides/manage-uploads
 [pkg]: build.md#build-a-linux-appimage
+
+[argon]: https://www.rfc-editor.org/rfc/rfc9106.html#section-4
+[gcm]: https://pkg.go.dev/crypto/cipher#NewGCMWithRandomNonce
+[fill]: https://developer.android.com/identity/autofill/autofill-optimize

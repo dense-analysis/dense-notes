@@ -1,5 +1,6 @@
 package app.densenotes
 
+import android.app.AlertDialog
 import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
@@ -14,6 +15,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.view.WindowManager
 import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.LinearLayout
@@ -111,6 +113,11 @@ internal fun Context.button(title: String, click: () -> Unit) = label(title, 16,
 }
 
 internal fun Context.message(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
+
+// Dialogs showing notes or tags have their own windows, separate from the activity.
+internal fun AlertDialog.Builder.privateDialog() = create().apply {
+    window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+}
 
 internal fun JSONObject.name() = optString("Title").ifBlank { "Untitled" }
 internal fun JSONObject.tags(): String {

@@ -1,13 +1,12 @@
 package notebook
 
 import (
+	"bytes"
 	"context"
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
 	"maps"
-	"path/filepath"
 	"reflect"
 	"regexp"
 	"sort"
@@ -57,20 +56,33 @@ type revision struct {
 	hash  plumbing.Hash
 	root  []object.TreeEntry
 	notes map[string]Note
+	blobs map[string]plumbing.Hash
+	vault *vault // nil only before the first encrypted commit
+}
+
+func readBlob(repo *git.Repository, hash plumbing.Hash) ([]byte, error) {
+	blob, err := repo.BlobObject(hash)
+	if err != nil {
+		return nil, err
+	}
+	reader, err := blob.Reader()
+	if err != nil {
+		return nil, err
+	}
+	defer reader.Close()
+	return io.ReadAll(reader)
 }
 
 // Never check out untrusted paths, links, hooks or filters. Retain other top-level files by hash.
-func readRevision(repo *git.Repository, ref plumbing.ReferenceName) (revision, error) {
-	rev := revision{notes: map[string]Note{}}
-	r, err := repo.Reference(ref, true)
-	if errors.Is(err, plumbing.ErrReferenceNotFound) {
+func (b *Book) readRevision(repo *git.Repository, hash plumbing.Hash, prev revision) (revision, error) {
+	if hash == prev.hash {
+		return prev, nil
+	}
+	rev := revision{hash: hash, notes: map[string]Note{}, blobs: map[string]plumbing.Hash{}}
+	if hash.IsZero() {
 		return rev, nil
 	}
-	if err != nil {
-		return rev, err
-	}
-	rev.hash = r.Hash()
-	commit, err := repo.CommitObject(rev.hash)
+	commit, err := repo.CommitObject(hash)
 	if err != nil {
 		return rev, err
 	}
@@ -78,41 +90,74 @@ func readRevision(repo *git.Repository, ref plumbing.ReferenceName) (revision, e
 	if err != nil {
 		return rev, err
 	}
+	var files *object.Tree
 	for _, entry := range tree.Entries {
 		if entry.Name != "notes" {
 			rev.root = append(rev.root, entry)
 			continue
 		}
-		if entry.Mode != filemode.Dir {
-			return rev, errors.New("expected a notes directory")
+		if entry.Mode != filemode.Dir || files != nil {
+			return rev, errors.New("expected a single notes directory")
 		}
-		files, err := repo.TreeObject(entry.Hash)
+		files, err = repo.TreeObject(entry.Hash)
 		if err != nil {
 			return rev, err
 		}
-		for _, e := range files.Entries {
-			if e.Mode != filemode.Regular || !strings.HasSuffix(e.Name, ".md") {
-				return rev, fmt.Errorf("unexpected entry in notes: %s", e.Name)
-			}
-			blob, err := repo.BlobObject(e.Hash)
-			if err != nil {
-				return rev, err
-			}
-			reader, err := blob.Reader()
-			if err != nil {
-				return rev, err
-			}
-			data, err := io.ReadAll(reader)
-			reader.Close()
-			if err != nil {
-				return rev, err
-			}
-			n, err := decode(e.Name, data)
-			if err != nil {
-				return rev, err
-			}
-			rev.notes[n.ID] = n
+	}
+	if files == nil {
+		files = &object.Tree{}
+	}
+	// Find and authenticate the header before interpreting any note.
+	for _, e := range files.Entries {
+		if e.Mode != filemode.Regular || e.Name != vaultFile && !strings.HasSuffix(e.Name, ".md") {
+			return rev, fmt.Errorf("unexpected entry in notes: %s", e.Name)
 		}
+		if e.Name == vaultFile {
+			if rev.vault != nil {
+				return rev, errors.New("duplicate Git vault header")
+			}
+			data, err := readBlob(repo, e.Hash)
+			if err != nil {
+				return rev, err
+			}
+			if prev.vault != nil && !bytes.Equal(prev.vault.header, data) {
+				return rev, errors.New("Git vault header changed, local notes kept")
+			}
+			rev.vault, err = b.remoteVault(data)
+			if err != nil {
+				return rev, err
+			}
+		}
+	}
+	if prev.vault != nil && rev.vault == nil {
+		return rev, errors.New("Git vault header disappeared, local notes kept")
+	}
+	read := decode
+	if rev.vault != nil {
+		read = rev.vault.open
+	}
+	for _, e := range files.Entries {
+		if e.Name == vaultFile {
+			continue
+		}
+		id := strings.TrimSuffix(e.Name, ".md")
+		if _, exists := rev.notes[id]; exists {
+			return rev, errors.New("duplicate Git note")
+		}
+		// The same blob under the same name and vault was already checked.
+		n, exists := prev.notes[id]
+		if !exists || prev.vault != rev.vault || prev.blobs[id] != e.Hash {
+			data, err := readBlob(repo, e.Hash)
+			if err != nil {
+				return rev, err
+			}
+			n, err = read(e.Name, data)
+			if err != nil {
+				return rev, err
+			}
+		}
+		rev.notes[id] = n
+		rev.blobs[id] = e.Hash
 	}
 	return rev, nil
 }
@@ -132,31 +177,45 @@ func putTree(repo *git.Repository, entries []object.TreeEntry) (plumbing.Hash, e
 	return putObject(repo, &object.Tree{Entries: entries})
 }
 
-func commitNotes(repo *git.Repository, parent revision, notes map[string]Note) (plumbing.Hash, error) {
-	var entries []object.TreeEntry
+func putBlob(repo *git.Repository, data []byte) (plumbing.Hash, error) {
+	obj := &plumbing.MemoryObject{}
+	obj.SetType(plumbing.BlobObject)
+	obj.SetSize(int64(len(data)))
+	if _, err := obj.Write(data); err != nil {
+		return plumbing.ZeroHash, err
+	}
+	return repo.Storer.SetEncodedObject(obj)
+}
+
+func (c *gitCache) commitNotes(parent revision, notes map[string]Note) (plumbing.Hash, error) {
+	// The first writer establishes the branch salt. Subsequent devices
+	// encrypt with that same branch vault, regardless of their local salts.
+	v := parent.vault
+	if v == nil {
+		v = c.local
+	}
+	header, err := putBlob(c.repo, v.header)
+	if err != nil {
+		return plumbing.ZeroHash, err
+	}
+	entries := []object.TreeEntry{{Name: vaultFile, Mode: filemode.Regular, Hash: header}}
 	for id, n := range notes {
-		data := encode(n)
-		obj := &plumbing.MemoryObject{}
-		obj.SetType(plumbing.BlobObject)
-		obj.SetSize(int64(len(data)))
-		if _, err := obj.Write(data); err != nil {
-			return plumbing.ZeroHash, err
-		}
-		hash, err := repo.Storer.SetEncodedObject(obj)
-		if err != nil {
-			return plumbing.ZeroHash, err
+		// Reuse the exact randomized ciphertext for unchanged notes.
+		hash := parent.blobs[id]
+		if parent.vault == nil || !same(parent.notes[id], n) {
+			hash, err = putBlob(c.repo, v.seal(n))
+			if err != nil {
+				return plumbing.ZeroHash, err
+			}
 		}
 		entries = append(entries, object.TreeEntry{Name: id + ".md", Mode: filemode.Regular, Hash: hash})
 	}
-	root := parent.root
-	if len(entries) > 0 {
-		hash, err := putTree(repo, entries)
-		if err != nil {
-			return plumbing.ZeroHash, err
-		}
-		root = append(root, object.TreeEntry{Name: "notes", Mode: filemode.Dir, Hash: hash})
+	hash, err := putTree(c.repo, entries)
+	if err != nil {
+		return plumbing.ZeroHash, err
 	}
-	tree, err := putTree(repo, root)
+	root := append(parent.root, object.TreeEntry{Name: "notes", Mode: filemode.Dir, Hash: hash})
+	tree, err := putTree(c.repo, root)
 	if err != nil {
 		return plumbing.ZeroHash, err
 	}
@@ -165,7 +224,7 @@ func commitNotes(repo *git.Repository, parent revision, notes map[string]Note) (
 	if !parent.hash.IsZero() {
 		commit.ParentHashes = []plumbing.Hash{parent.hash}
 	}
-	return putObject(repo, &commit)
+	return putObject(c.repo, &commit)
 }
 
 func same(a, b Note) bool { return reflect.DeepEqual(a, b) }
@@ -177,6 +236,26 @@ func unchanged(a, b Note) bool {
 	return same(a, b)
 }
 
+// Devices can make the same edit independently at different times.
+func sameEdit(a, b Note) bool {
+	a.Updated = b.Updated
+	return unchanged(a, b)
+}
+
+// A failed write can interrupt a merge between recording a conflict
+// and advancing the baseline. Don't make a second copy when retrying.
+func (b *Book) hasConflictCopy(copy Note) bool {
+	for id, existing := range b.notes {
+		if existing.ConflictOf == copy.ConflictOf {
+			copy.ID = id
+			if same(copy, existing) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // Merge by immutable ID, never by clock. An edit wins over deletion. If both sides
 // changed the same note, preserve the local edit and save the other one separately.
 func (b *Book) merge(base, remote map[string]Note) error {
@@ -185,8 +264,11 @@ func (b *Book) merge(base, remote map[string]Note) error {
 		if same(l, r) || same(r, old) || (unchanged(r, old) && !unchanged(l, old)) {
 			continue
 		}
-		if l.ID != "" && !unchanged(l, old) && !unchanged(l, r) {
+		if l.ID != "" && !unchanged(l, old) && !sameEdit(l, r) {
 			r = conflict(r)
+			if b.hasConflictCopy(r) {
+				continue
+			}
 		} else if old.Trashed && r.Trashed && !unchanged(r, old) && r.Updated <= old.Updated {
 			// A direct edit in Git may leave the original metadata intact.
 			// An expiry on this device must not discard that incoming edit.
@@ -211,15 +293,17 @@ func sameGit(a, b Settings) bool {
 	return a == b
 }
 
-func (b *Book) integrate(s Settings, repo *git.Repository, base, remote revision) (map[string]Note, error) {
+func (b *Book) integrate(s Settings, cache *gitCache, base, remote revision) (map[string]Note, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.closed || !sameGit(b.settings, s) {
 		return nil, errors.New("settings changed")
 	}
 	version := b.version
-	if err := b.merge(base.notes, remote.notes); err != nil {
-		return nil, err
+	if base.hash != remote.hash {
+		if err := b.merge(base.notes, remote.notes); err != nil {
+			return nil, err
+		}
 	}
 	if err := b.pruneTrash(time.Now()); err != nil {
 		return nil, err
@@ -228,11 +312,12 @@ func (b *Book) integrate(s Settings, repo *git.Repository, base, remote revision
 		b.drive.notify(false)
 	}
 	// Edits made while pushing will differ from the snapshot and go into the next commit.
-	if !remote.hash.IsZero() {
-		if err := repo.Storer.SetReference(plumbing.NewHashReference(baseline, remote.hash)); err != nil {
+	if remote.hash != base.hash {
+		if err := atomicWrite(cache.path, []byte(remote.hash.String())); err != nil {
 			return nil, err
 		}
 	}
+	cache.shared = remote
 	return maps.Clone(b.notes), nil
 }
 
@@ -244,17 +329,14 @@ func (b *Book) syncGit(ctx context.Context, s Settings) error {
 	if err != nil {
 		return err
 	}
-	path := filepath.Join(b.dir, "git", fmt.Sprintf("%x", sha256.Sum256([]byte(s.Repository+"\n"+s.Branch))))
-	repo, err := git.PlainOpen(path)
-	if errors.Is(err, git.ErrRepositoryNotExists) {
-		repo, err = git.PlainInit(path, true)
-	}
+	cache, err := b.cacheFor(s)
 	if err != nil {
 		return err
 	}
+	repo := cache.repo
 	remote := git.NewRemote(repo.Storer, &config.RemoteConfig{Name: "origin", URLs: []string{s.Repository}})
 	branch := plumbing.NewBranchReferenceName(s.Branch)
-	base, err := readRevision(repo, baseline)
+	baseHash, err := readBase(cache.path)
 	if err != nil {
 		return err
 	}
@@ -262,31 +344,35 @@ func (b *Book) syncGit(ctx context.Context, s Settings) error {
 		Auth: key, Tags: git.NoTags,
 		RefSpecs: []config.RefSpec{config.RefSpec("+" + branch.String() + ":" + incoming.String())},
 	})
-	tip := revision{notes: map[string]Note{}}
+	var tipHash plumbing.Hash
 	switch {
 	case errors.Is(err, transport.ErrEmptyRemoteRepository), errors.Is(err, git.NoMatchingRefSpecError{}):
-		if !base.hash.IsZero() {
+		if !baseHash.IsZero() {
 			return errors.New("remote branch disappeared, local notes kept")
 		}
 	case err == nil, errors.Is(err, git.NoErrAlreadyUpToDate):
-		tip, err = readRevision(repo, incoming)
+		ref, err := repo.Reference(incoming, false)
 		if err != nil {
 			return err
 		}
-		if tip.hash.IsZero() {
+		tipHash = ref.Hash()
+		if tipHash.IsZero() {
 			return errors.New("missing fetched commit")
 		}
 	default:
 		return err
 	}
-	// Only a descendant of the last common commit can authorize a deletion.
-	// A reset, force push or replaced repository must never erase local notes.
-	if !base.hash.IsZero() && base.hash != tip.hash {
-		prev, err := repo.CommitObject(base.hash)
+	// A missing or unrelated baseline cannot authorize any deletion.
+	if !baseHash.IsZero() && baseHash != tipHash {
+		rewritten := errors.New("Git history was rewritten, local notes kept. Restore the branch or choose a new branch")
+		prev, err := repo.CommitObject(baseHash)
+		if errors.Is(err, plumbing.ErrObjectNotFound) {
+			return rewritten
+		}
 		if err != nil {
 			return err
 		}
-		next, err := repo.CommitObject(tip.hash)
+		next, err := repo.CommitObject(tipHash)
 		if err != nil {
 			return err
 		}
@@ -295,17 +381,25 @@ func (b *Book) syncGit(ctx context.Context, s Settings) error {
 			return err
 		}
 		if !forward {
-			return errors.New("Git history was rewritten, local notes kept. Restore the branch or choose a new branch")
+			return rewritten
 		}
 	}
-	notes, err := b.integrate(s, repo, base, tip)
+	base, err := b.readRevision(repo, baseHash, cache.shared)
 	if err != nil {
 		return err
 	}
-	if maps.EqualFunc(notes, tip.notes, same) {
+	tip, err := b.readRevision(repo, tipHash, base)
+	if err != nil {
+		return err
+	}
+	notes, err := b.integrate(s, cache, base, tip)
+	if err != nil {
+		return err
+	}
+	if tip.vault != nil && maps.EqualFunc(notes, tip.notes, same) {
 		return nil
 	}
-	commit, err := commitNotes(repo, tip, notes)
+	commit, err := cache.commitNotes(tip, notes)
 	if err != nil {
 		return err
 	}
@@ -315,7 +409,10 @@ func (b *Book) syncGit(ctx context.Context, s Settings) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	if !sameGit(b.Settings(), s) {
+	b.mu.Lock()
+	current := !b.closed && sameGit(b.settings, s)
+	b.mu.Unlock()
+	if !current {
 		return errors.New("settings changed")
 	}
 	err = remote.PushContext(ctx, &git.PushOptions{
@@ -324,5 +421,10 @@ func (b *Book) syncGit(ctx context.Context, s Settings) error {
 	if err != nil && !errors.Is(err, git.NoErrAlreadyUpToDate) {
 		return err
 	}
-	return repo.Storer.SetReference(plumbing.NewHashReference(baseline, commit))
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.closed {
+		return errClosed
+	}
+	return atomicWrite(cache.path, []byte(commit.String()))
 }

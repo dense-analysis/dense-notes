@@ -1,5 +1,9 @@
 # Writing and organizing notes
 
+[Protect your notes](sync.md#protect-your-notes) and unlock the notebook.
+If a note shows **Conflict**, [compare versions](sync.md#resolve-a-conflict)
+and choose the ones to keep.
+
 Start with **All notes** and choose **+**. Give the note a title such as
 `Island weekend`, add a tag such as `Travel` and write in the body. Dense
 Notes saves changes on this device as you type, even offline. Look for

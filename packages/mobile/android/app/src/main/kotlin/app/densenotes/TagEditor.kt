@@ -2,7 +2,6 @@ package app.densenotes
 
 import android.app.AlertDialog
 import android.content.Context
-import android.os.Bundle
 import android.view.KeyEvent
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
@@ -27,8 +26,6 @@ internal class TagEditor(
     }
     private var tags = emptyList<String>()
     private var dialog: AlertDialog? = null
-    private var input: AutoCompleteTextView? = null
-    private var selected: String? = null
     val editing get() = dialog != null
 
     init {
@@ -50,34 +47,20 @@ internal class TagEditor(
         }
     }
 
-    fun saveState(out: Bundle) {
-        input?.let {
-            out.putString("tagInput", it.text.toString())
-            out.putString("tagOriginal", selected)
-        }
-    }
-
-    fun restore(state: Bundle) {
-        state.getString("tagInput")?.let { draft ->
-            post { if (isAttachedToWindow) open(state.getString("tagOriginal"), draft) }
-        }
-    }
-
     override fun onDetachedFromWindow() {
         dialog?.dismiss()
         super.onDetachedFromWindow()
     }
 
-    private fun open(original: String?, draft: String = original.orEmpty()) {
-        selected = original
+    private fun open(original: String?) {
         val field = AutoCompleteTextView(context).apply {
-            styleField(draft, "Tag name")
+            styleField(original.orEmpty(), "Tag name")
+            importantForAutofill = IMPORTANT_FOR_AUTOFILL_NO
             setSelection(length())
             imeOptions = EditorInfo.IME_ACTION_DONE
             threshold = 1
             setAdapter(ArrayAdapter(context, android.R.layout.simple_dropdown_item_1line, choices() - tags.toSet()))
         }
-        input = field
         fun commit(replacements: List<String>) {
             val updated = tags.toMutableList()
             val index = updated.indexOf(original)
@@ -96,9 +79,9 @@ internal class TagEditor(
             .setNegativeButton("Cancel", null)
             .setPositiveButton(if (original == null) "Add" else "Save", null)
         if (original != null) prompt.setNeutralButton("Remove") { _, _ -> commit(emptyList()) }
-        val alert = prompt.create()
+        val alert = prompt.privateDialog()
         dialog = alert
-        alert.setOnDismissListener { dialog = null; input = null }
+        alert.setOnDismissListener { dialog = null }
         alert.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
         field.requestFocus()
         alert.show()

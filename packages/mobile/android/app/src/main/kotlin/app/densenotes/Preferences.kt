@@ -67,7 +67,7 @@ internal class Preferences(private val host: MainActivity, private val settings:
                 })
             }
             heading("Git sync", git)
-            addView(host.label("Use a private repository for plain text notes. Leave the address blank to work offline.", 14, neutral))
+            addView(host.label("Use the same notes password on every device. Leave the address blank to work offline.", 14, neutral))
             addView(host.row().apply {
                 pad(0, 6)
                 fill(host.column().apply {

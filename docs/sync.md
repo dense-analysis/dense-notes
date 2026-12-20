@@ -4,10 +4,50 @@ You can write, search and reopen notes offline with both services turned off.
 Dense Notes saves edits locally. Git is the only way the app syncs between
 devices. Google Drive can keep a separate ZIP backup, even without Git.
 
-**Notes, Git history and ZIP backups are plaintext.** Anyone with access can
-read the contents, including archived and trashed notes. Permanent deletion
-leaves earlier commits and backups intact. Dense Notes does not implement
-Standard Notes end-to-end encryption or import encrypted Standard Notes data.
+## Protect your notes
+
+On first launch, choose a unique password of at least 12 characters. Use a
+long generated password or passphrase. Save it in a password manager before
+you encrypt the notebook. **There is no reset or recovery key.** Spaces
+and capitalization matter. Enter the same password on every device that
+will share a Git branch, including devices that start offline.
+
+- On desktop, paste or auto-type into the focused password field. Enter
+  moves to confirmation during setup and submits the last field. An
+  existing notebook can also accept one line from a pipe with
+  `--password-stdin`. Keep the password out of arguments and shell history.
+- Android marks the password fields for system Autofill. A compatible
+  password manager may offer to generate, save or fill the password.
+  If it doesn't, save an entry for Dense Notes and paste from it.
+- Unlock when you open the app. Close the desktop window or use Back from
+  the unfiltered Android list to end the session. Switching apps leaves
+  the current session open. Lock the device when stepping away.
+
+The password protects titles, tags, flags, timestamps and Markdown, including
+archived and trashed notes. The file names reveal IDs, sizes are visible
+and Git records when files change. Keep the repository private. Settings and
+SSH keys stay separate and need their own protection. Clipboard contents,
+shared text, other copies, device memory and system snapshots can still
+expose information. Dense Notes cannot import encrypted Standard Notes data.
+
+### Upgrade a plaintext notebook
+
+1. Finish syncing your existing devices and close older clients. Keep a
+   protected backup until you have checked the upgrade. Update every device.
+2. Open Dense Notes and choose **Encrypt notes** after entering the same
+   password twice. It checks existing files before converting them. If
+   interrupted, reopen with the chosen password to finish. Let each device
+   finish upgrading before opening another one on the same branch.
+3. Check **Updated** for Git and any enabled backup. The first successful
+   sync adds an encrypted snapshot to the branch. It can also bring in
+   notes written by the previous version. Older clients cannot read the
+   new files. Verify a second device can unlock and see the changes.
+
+**Past Git commits, clones and old backups can remain readable.** Dense
+Notes does not rewrite history or securely erase old disk blocks. To keep
+plaintext history out of a new repository, first reconcile all devices.
+Then connect the upgraded notebook to a fresh private repository. Verify
+the new copy before retiring old copies, including backup version history.
 
 ## Set up Git sync
 
@@ -44,7 +84,7 @@ the new destination.
 
 ### When updates run
 
-Both jobs run at launch, when you save settings and on manual request.
+Both jobs run after unlock, when you save settings and on manual request.
 While the app runs, Git also checks every minute and after three seconds
 without an edit. Drive checks every ten minutes and after 15 seconds without
 an edit. Android can suspend this work until the app runs again.
@@ -56,14 +96,23 @@ opens the full details. Android shows both results in **Settings**.
 
 ### Resolve a conflict
 
-Git sync compares note IDs against the last shared revision. Changes to
-different notes merge automatically. If two devices changed the same note,
-Dense Notes keeps both versions and labels one **(conflict copy)**. An edit
-wins over a concurrent permanent deletion.
+Sync compares each note with its last shared version. Independent edits to
+different notes merge automatically. When edits to one note diverge, both
+versions stay available with a **Conflict** indicator. An edit wins over a
+concurrent permanent deletion. You can keep writing offline.
 
-Search for `conflict copy`, compare the two notes, and combine the text you
-want to keep in one of them. Move the other to Trash. Run sync and check the
-result on your other device before permanently deleting the extra copy.
+1. Open either version and choose **Resolve conflict**. Compare the titles,
+   tags, edit times and full Markdown. To combine parts, cancel, copy what
+   you need into one version and open the comparison again.
+2. Select one or more versions, then choose **Keep selected**. Select all
+   to keep independent notes. A selected note in Trash returns to the
+   notebook. Archived versions keep their archive status.
+3. Unselected versions move to Trash under the usual retention policy.
+   Dense Notes saves the choice locally and schedules sync. If a version
+   changed during review, reopen the comparison before choosing again.
+
+Copies made by older clients with **(conflict copy)** in their titles lack
+a link to the original. Compare and move those copies to Trash manually.
 
 ## Optional Google Drive backup
 
@@ -123,27 +172,32 @@ Set `DENSE_NOTES_HOME` before starting the desktop app to use a different
 notebook folder. Android uses private app storage. Uninstalling the app
 removes its local data, including any unsynced edits.
 
-Each `notes/<uuid>.md` file contains UTF-8 text. One JSON object between
-two `---` lines records the ID, title, timestamps, tags and flags. The
-Markdown body follows. The ID must match the filename. Close the app before
-making manual changes to these files.
+Each `notes/<uuid>.md` is a binary encrypted note. The matching
+`notes/vault` file is essential, even for an empty notebook. Keep these
+files together. Two devices using the same password can have different
+vaults. Avoid editing the files in a text editor, mixing files from two
+devices or resolving Git conflicts by hand.
 
-The ZIP contains only `notes/*.md`. Keys, settings and the separate bare Git
-cache stay on the device. Use Git history to find earlier versions of a note.
+The ZIP contains the encrypted note files and their vault header. The ZIP
+directory itself is readable. Keys, settings and Git caches stay on the
+device. For an older Git version, extract the whole `notes/` directory
+from one revision into a new folder and follow the review steps below.
 
 ### Restore a ZIP safely
 
 1. Download a copy of the ZIP. Keep your current notebook intact. Check the
-   archive opens and contains only regular Markdown files under `notes/`.
+   archive opens and contains only regular note files and the matching
+   `vault` under `notes/`. Older plaintext backups have no vault header.
    If it is incomplete, try an earlier backup or Git history.
 2. Extract into a new, empty folder on desktop. For example, create
    `Recovered` in your home folder and verify it contains `notes/` directly.
 3. Launch Dense Notes with `DENSE_NOTES_HOME` pointing to `Recovered`.
-   Leave Git and Drive disabled while reviewing the restored notes.
+   Unlock with the original password. For a legacy ZIP, set a password to
+   encrypt the extracted notes. Leave Git and Drive off while reviewing.
 4. For individual notes, copy the Markdown bodies into new notes in the
-   original notebook. To keep the whole recovered notebook separate, use a
-   fresh private repository or branch. Connecting to the original branch
-   merges the restored notes with its current contents.
+   original notebook using the editor. To keep the recovered notebook
+   separate, use a fresh private repository or branch. Connecting to the
+   original branch merges the restored notes with its current contents.
 
 These examples use the desktop builds in `out/`. Run the appropriate command
 from the project directory. Adjust the paths if you installed the app
@@ -173,6 +227,18 @@ Start-Process .\out\dense-notes.exe -Wait
 
 ## Troubleshooting
 
+- **Unlock failed.** Check the password, keyboard layout and saved entry.
+  If files are missing or damaged, restore the entire directory from one
+  good backup or Git revision. Keep the current files for recovery.
+- **Git password error.** Sync stops before merging or pushing. Verify
+  that you selected the right repository and branch. For a fresh device
+  set up with a different password, preserve its local edits first. Use
+  a fresh notebook with the matching password and copy edits through the
+  editor. There is no in-place password change.
+- **Cached Git object damaged.** On desktop, close Dense Notes. Move the
+  affected `git/<hash>.cache` directory outside the notebook and reopen.
+  Keep the corresponding `.base` file for detecting offline changes.
+  A new fetch rebuilds the encrypted cache.
 - **Offline or push rejected.** Edits survive a restart. Reconnect and run
   sync again. If the push still fails, check the branch and write access.
   Dense Notes never force pushes.

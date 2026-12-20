@@ -148,6 +148,7 @@ type noteRow struct {
 	index                int
 	id                   string
 	updated              int64
+	conflicted           bool
 	ui                   *notesWindow
 	stripe, background   *canvas.Rectangle
 	title, snippet, meta *widget.Label
@@ -201,12 +202,14 @@ func (r *noteRow) update(n notebook.Note, active bool) {
 	}
 	r.stripe.Refresh()
 	r.background.Refresh()
-	if r.id == n.ID && r.updated == n.Updated {
+	if r.id == n.ID && r.updated == n.Updated && r.conflicted == n.HasConflict {
 		return
 	}
-	r.id, r.updated = n.ID, n.Updated
+	r.id, r.updated, r.conflicted = n.ID, n.Updated, n.HasConflict
 	name := "notes"
-	if n.Pinned {
+	if n.HasConflict {
+		name = "warning"
+	} else if n.Pinned {
 		name = "pin-filled"
 	}
 	r.symbol.SetResource(theme.NewPrimaryThemedResource(icons.Resource(name)))
@@ -225,6 +228,9 @@ func (r *noteRow) update(n notebook.Note, active bool) {
 	}
 	if len(n.Tags) > 0 {
 		date += "   ·   #" + strings.Join(n.Tags, "  #")
+	}
+	if n.HasConflict {
+		date = "Conflict   ·   " + date
 	}
 	r.meta.SetText(date)
 }

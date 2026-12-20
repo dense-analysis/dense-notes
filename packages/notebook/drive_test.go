@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -130,17 +131,29 @@ func verifySnapshot(t *testing.T, data []byte, n Note) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(z.File) != 1 || z.File[0].Name != "notes/"+n.ID+".md" {
+	if len(z.File) != 2 {
 		t.Fatal("unexpected archive contents")
 	}
-	r, err := z.File[0].Open()
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "notes"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{vaultFile, n.ID + ".md"} {
+		payload, err := fs.ReadFile(z, "notes/"+name)
+		if err != nil || bytes.Contains(payload, []byte(n.Text)) || bytes.Contains(payload, []byte(testPassword)) {
+			t.Fatal("missing or unprotected backup entry", name, err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "notes", name), payload, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	restored, err := Open(dir, testPassword, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer r.Close()
-	data, err = io.ReadAll(r)
-	if err != nil || !bytes.Equal(data, encode(n)) {
-		t.Errorf("archive note = %q, %v", data, err)
+	defer restored.Close()
+	if !same(restored.notes[n.ID], n) {
+		t.Error("unexpected note after restoring the ZIP")
 	}
 }
 
@@ -181,13 +194,13 @@ func TestDriveUpload(t *testing.T) {
 	api.verify(previous, 2)
 	n.Text += " despite Drive failure."
 	n = save(t, b, n)
-	reopened, err := Open(b.dir)
+	reopened, err := Open(b.dir, testPassword, false)
 	if err != nil || reopened.snapshot()[n.ID].Text != n.Text {
 		t.Fatalf("local edits lost: %v", err)
 	}
 	t.Cleanup(reopened.Close)
 	syncNow(t, reopened)
-	if gitCommand(t, remote, "show", "main:notes/"+n.ID+".md") != string(encode(n)) {
+	if !same(readGitNote(t, remote, "main", n.ID), n) {
 		t.Fatal("Git sync did not preserve edits after Drive failure")
 	}
 	if err := uploadDrive("other", ""); err == nil {
@@ -261,7 +274,7 @@ func TestUntrustedUploadLocation(t *testing.T) {
 func TestAutomaticFolderBackupWithoutGit(t *testing.T) {
 	home, folder := t.TempDir(), t.TempDir()
 	t.Setenv("DENSE_NOTES_HOME", home)
-	b, err := OpenDesktop()
+	b, err := OpenDesktop(testPassword, true)
 	if err != nil {
 		t.Fatal(err)
 	}

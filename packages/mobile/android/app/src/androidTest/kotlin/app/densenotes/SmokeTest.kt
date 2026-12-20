@@ -13,11 +13,16 @@ import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.provider.DocumentsContract
 import android.provider.DocumentsProvider
+import android.text.InputType
+import android.text.method.PasswordTransformationMethod
 import android.util.Base64
 import android.view.ContextThemeWrapper
 import android.view.View
 import android.view.ViewGroup
+import android.view.autofill.AutofillValue
+import android.view.inputmethod.EditorInfo
 import android.widget.CheckBox
+import android.widget.EditText
 import android.widget.TableLayout
 import android.widget.TextView
 import mobile.Client
@@ -32,6 +37,7 @@ import java.util.zip.ZipFile
 
 // In-process only. No test documents provider is registered on the device.
 private const val AUTHORITY = "app.densenotes.test.documents"
+private const val PASSWORD = "dense-fixture-42"
 
 private class BackupProvider(private val destination: File) : DocumentsProvider() {
     override fun onCreate() = true
@@ -83,7 +89,7 @@ class SmokeTest : Instrumentation() {
     // The host integration test provides an ephemeral key and forwarded SSH port.
     private fun roundTrip() {
         val folder = Files.createTempDirectory(targetContext.cacheDir.toPath(), "roundtrip-").toFile()
-        val client = Mobile.open(folder.absolutePath, Uploader { _, _ -> error("Unexpected backup") })
+        val client = Mobile.open(folder.absolutePath, PASSWORD, true, Uploader { _, _ -> error("Unexpected backup") })
         try {
             val key = client.importKey(Base64.decode(params.getString("key"), Base64.DEFAULT))
             val port = requireNotNull(params.getString("port")).toInt()
@@ -118,6 +124,66 @@ class SmokeTest : Instrumentation() {
         }
     }
 
+    private fun passwordFields(context: ContextThemeWrapper) {
+        for (setup in listOf(false, true)) {
+            var submitted: String? = null
+            val form = Unlock(context, setup) { submitted = it }
+            val fields = form.descendants().filterIsInstance<EditText>().toList()
+            check(fields.size == if (setup) 2 else 1)
+            for (field in fields) {
+                check(field.inputType and InputType.TYPE_MASK_VARIATION == InputType.TYPE_TEXT_VARIATION_PASSWORD)
+                check(field.transformationMethod is PasswordTransformationMethod)
+                check(field.autofillHints?.single() == if (setup) "newPassword" else "password")
+                check(!field.isSaveEnabled && field.importantForAutofill == View.IMPORTANT_FOR_AUTOFILL_YES)
+            }
+            if (setup) {
+                fields.first().setText(PASSWORD)
+                fields.last().setText("different password")
+                fields.last().onEditorAction(EditorInfo.IME_ACTION_DONE)
+                check(submitted == null)
+            }
+            fields.forEach { it.autofill(AutofillValue.forText(PASSWORD)) }
+            fields.last().onEditorAction(EditorInfo.IME_ACTION_DONE)
+            check(submitted == PASSWORD)
+            form.commitAutofill()
+            check(fields.all { it.isEnabled && it.autofillValue?.textValue?.toString() == PASSWORD })
+        }
+    }
+
+    private fun conflictResolution(client: Client) {
+        val initial = JSONObject(client.create("plans")).put("Title", "Plans")
+        val original = client.save(initial.toString())
+        val first = JSONObject(client.save(JSONObject(original).put("Text", "First version").toString()))
+        val second = JSONObject(client.save(JSONObject(original).put("Text", "Second version").toString()))
+        val id = first.getString("ID")
+        val other = second.getString("ID")
+        val snapshot = client.conflicts(id)
+        val versions = JSONArray(snapshot)
+        check(versions.length() == 2 && JSONArray(client.conflicts(other)).length() == 2)
+        check(JSONObject(client.note("All notes", id)).getBoolean("HasConflict"))
+        var chosen: Set<String>? = null
+        var failure: Throwable? = null
+        runOnMainSync {
+            failure = runCatching {
+                val picker = ConflictPicker(ContextThemeWrapper(targetContext, R.style.AppTheme), versions, id)
+                val text = picker.descendants().filterIsInstance<TextView>().map { it.text.toString() }.toList()
+                check("First version" in text && "Second version" in text)
+                check(picker.selected == setOf(id))
+                val boxes = picker.descendants().filterIsInstance<CheckBox>().toList()
+                boxes.single { !it.isChecked }.performClick()
+                check(picker.selected == setOf(id, other))
+                boxes[if (versions.getJSONObject(0).getString("ID") == id) 0 else 1].performClick()
+                chosen = picker.selected
+            }.exceptionOrNull()
+        }
+        failure?.let { throw it }
+        check(chosen == setOf(other))
+        client.resolve(snapshot, JSONArray(chosen).toString())
+        check(JSONArray(client.conflicts(other)).length() == 0)
+        check(JSONObject(client.note("All notes", other)).getString("Text") == "Second version")
+        check(JSONObject(client.note("Trash", id)).getString("Text") == "First version")
+    }
+
     private fun offlineMarkdown() {
         val credits = Mobile.credits()
         check("Standard Notes" in credits && "Dense Analysis" in credits && "Free Software Foundation" in credits)
@@ -146,6 +212,7 @@ class SmokeTest : Instrumentation() {
             runOnMainSync {
                 renderFailure = runCatching {
                     val themed = ContextThemeWrapper(targetContext, R.style.AppTheme)
+                    passwordFields(themed)
                     val page = MarkdownEditor(themed, source) { edited = it }
                     check(!page.markdown)
                     fun field() = page.descendants().filterIsInstance<MarkdownInput>().single()
@@ -176,10 +243,14 @@ class SmokeTest : Instrumentation() {
             }
             renderFailure?.let { throw it }
             check("- [x] Done" in edited)
-            val client = Mobile.open(folder.absolutePath, uploader)
+            check(Mobile.needsSetup(folder.absolutePath))
+            val client = Mobile.open(folder.absolutePath, PASSWORD, true, uploader)
             try {
                 val note = JSONObject(client.create("test")).put("Title", "Offline check").put("Text", edited)
                 val saved = client.save(note.toString())
+                val path = "notes/" + JSONObject(saved).getString("ID") + ".md"
+                val disk = File(folder, path).readText()
+                check("Offline check" !in disk && "Simple text" !in disk && PASSWORD !in disk)
                 check(!output.exists())
                 val settings = JSONObject(client.settings())
                 check(settings.getInt("TrashDays") == 30)
@@ -192,9 +263,11 @@ class SmokeTest : Instrumentation() {
                     awaitBackup(client, "Updated ")
                     ZipFile(output).use { zip ->
                         val entries = zip.entries().asSequence().toList()
-                        check(entries.size == 2 && entries.all { it.name.startsWith("notes/") && it.name.endsWith(".md") })
-                        val entry = requireNotNull(zip.getEntry("notes/" + JSONObject(saved).getString("ID") + ".md"))
-                        check(zip.getInputStream(entry).bufferedReader().use { it.readText() }.endsWith(edited))
+                        check(entries.size == 3 && zip.getEntry("notes/vault") != null)
+                        check(entries.count { it.name.startsWith("notes/") && it.name.endsWith(".md") } == 2)
+                        val entry = requireNotNull(zip.getEntry(path))
+                        val backup = zip.getInputStream(entry).bufferedReader().use { it.readText() }
+                        check("Offline check" !in backup && "Simple text" !in backup && PASSWORD !in backup)
                     }
                 }
                 val unavailable = DocumentsContract.buildDocumentUri(AUTHORITY, "unavailable")
@@ -205,12 +278,15 @@ class SmokeTest : Instrumentation() {
             } finally {
                 client.close()
             }
-            val reopened = Mobile.open(folder.absolutePath, uploader)
+            check(!Mobile.needsSetup(folder.absolutePath))
+            check(runCatching { Mobile.open(folder.absolutePath, "incorrect password", false, uploader).close() }.isFailure)
+            val reopened = Mobile.open(folder.absolutePath, PASSWORD, false, uploader)
             try {
                 check(JSONObject(reopened.settings()).getInt("TrashDays") == 14)
                 val found = JSONArray(reopened.list("#test", "Offline check"))
                 check(found.length() == 1 && found.getJSONObject(0).getString("Text") == edited)
                 check(JSONObject(reopened.note("All notes", found.getJSONObject(0).getString("ID"))).getString("Text") == edited)
+                conflictResolution(reopened)
             } finally {
                 reopened.close()
             }

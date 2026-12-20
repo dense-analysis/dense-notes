@@ -26,8 +26,10 @@ type Client struct {
 	dir  string
 }
 
-func Open(dir string, uploader Uploader) (*Client, error) {
-	b, err := notebook.OpenApp(dir, uploader.Upload)
+func NeedsSetup(dir string) (bool, error) { return notebook.NeedsSetup(dir) }
+
+func Open(dir, password string, setup bool, uploader Uploader) (*Client, error) {
+	b, err := notebook.OpenApp(dir, password, setup, uploader.Upload)
 	if err != nil {
 		return nil, err
 	}
@@ -71,6 +73,20 @@ func (c *Client) DeleteNote(data string) error {
 		return err
 	}
 	return c.book.Delete(n)
+}
+
+func (c *Client) Conflicts(id string) string { return encode(c.book.Conflicts(id)) }
+
+func (c *Client) Resolve(versions, keep string) error {
+	var notes []notebook.Note
+	if err := json.Unmarshal([]byte(versions), &notes); err != nil {
+		return err
+	}
+	var ids []string
+	if err := json.Unmarshal([]byte(keep), &ids); err != nil {
+		return err
+	}
+	return c.book.Resolve(notes, ids)
 }
 
 func (c *Client) Settings() string { return encode(c.book.Settings()) }

@@ -133,7 +133,10 @@ func (ui *notesWindow) noteEditor() fyne.CanvasObject {
 	})
 	actions := container.NewHBox(inset(0, 0, 0, 7, ui.modeButton), ui.pin, ui.more)
 	title := container.NewBorder(nil, nil, nil, actions, cleanEntry(ui.title, 21))
-	top := inset(10, 5, 13, 12, container.NewVBox(title, tags))
+	ui.resolve = button("Resolve conflict", "warning", ui.resolveConflict)
+	ui.resolve.Importance = widget.HighImportance
+	ui.resolve.Hide()
+	top := inset(10, 5, 13, 12, container.NewVBox(title, tags, ui.resolve))
 	header := container.NewVBox(top, widget.NewSeparator())
 	ui.saved = caption("Saved locally")
 	ui.stats = caption("")
@@ -153,6 +156,7 @@ func (ui *notesWindow) showNote(n notebook.Note) {
 		ui.setSourceMode(false)
 	}
 	ui.selected = n
+	ui.updateConflict()
 	ui.saveErr = nil
 	if n.ID == "" {
 		switch ui.w.Canvas().Focused() {
@@ -250,6 +254,9 @@ func (ui *notesWindow) actions() *fyne.Menu {
 		}),
 		fyne.NewMenuItemSeparator(),
 	)
+	if n.HasConflict {
+		menu.Items = append(menu.Items, menuItem("Resolve conflict…", "warning", ui.resolveConflict))
+	}
 	if n.Trashed {
 		menu.Items = append(menu.Items,
 			menuItem("Restore", "restore", func() { ui.selected.Trashed = false; ui.save(); ui.refreshAfterMove() }),

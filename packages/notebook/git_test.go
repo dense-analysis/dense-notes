@@ -117,7 +117,7 @@ func testRemote(t *testing.T, knownHosts bool) (Settings, string) {
 			}()
 		}
 	}()
-	s := Settings{Repository: "ssh://git@" + ln.Addr().String() + "/notes.git", Branch: "main", KeyPath: keyPath, Fingerprint: ssh.FingerprintSHA256(host.PublicKey())}
+	s := Settings{Repository: "ssh://git@" + ln.Addr().String() + "/notes.git", Branch: "main", TrashDays: DefaultTrashDays, KeyPath: keyPath, Fingerprint: ssh.FingerprintSHA256(host.PublicKey())}
 	if knownHosts {
 		s.Fingerprint = ""
 		file := filepath.Join(t.TempDir(), "known_hosts")
@@ -169,7 +169,7 @@ func servePack(ch ssh.Channel, requests <-chan *ssh.Request, dir string) {
 
 func testBook(t *testing.T, s Settings) *Book {
 	t.Helper()
-	b, err := Open(t.TempDir())
+	b, err := Open(t.TempDir(), testPassword, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,6 +196,22 @@ func save(t *testing.T, b *Book, n Note) Note {
 	return saved
 }
 
+func readGitNote(t *testing.T, dir, ref, id string) Note {
+	t.Helper()
+	header := gitCommand(t, dir, "cat-file", "blob", ref+":notes/"+vaultFile)
+	v, err := unlockVault([]byte(testPassword), []byte(header))
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := id + ".md"
+	data := gitCommand(t, dir, "cat-file", "blob", ref+":notes/"+file)
+	n, err := v.open(file, []byte(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
 func TestSSHRoundTrip(t *testing.T) {
 	s, dir := sshRepository(t)
 	a, b := testBook(t, s), testBook(t, s)
@@ -205,11 +221,17 @@ func TestSSHRoundTrip(t *testing.T) {
 	n = save(t, a, n)
 	syncNow(t, a)
 	path := "notes/" + n.ID + ".md"
-	if files := gitCommand(t, dir, "ls-tree", "-r", "--name-only", "main"); files != path+"\n" {
+	if files := gitCommand(t, dir, "ls-tree", "-r", "--name-only", "main"); files != path+"\nnotes/"+vaultFile+"\n" {
 		t.Fatal("unexpected files", files)
 	}
-	if data := gitCommand(t, dir, "show", "main:"+path); data != string(encode(n)) {
-		t.Fatal("changed text", data)
+	data := gitCommand(t, dir, "show", "main:"+path)
+	for _, secret := range []string{n.Title, n.Text, n.Tags[0], testPassword} {
+		if strings.Contains(data, secret) {
+			t.Fatal("plaintext in Git")
+		}
+	}
+	if !same(readGitNote(t, dir, "main", n.ID), n) {
+		t.Fatal("changed text")
 	}
 	syncNow(t, b)
 	if !same(b.notes[n.ID], n) {
@@ -291,6 +313,7 @@ func TestRemoteResetPreservesNotes(t *testing.T) {
 	syncNow(t, b)
 	tip := strings.TrimSpace(gitCommand(t, dir, "rev-parse", "main"))
 	gitCommand(t, dir, "update-ref", "refs/heads/main", "main^")
+	b = reopen(t, b)
 	if err := b.syncGit(t.Context(), s); err == nil || !strings.Contains(err.Error(), "history was rewritten") {
 		t.Fatalf("expected warning after remote reset, got %v", err)
 	}
@@ -319,7 +342,7 @@ func TestNewBranchInExistingRepository(t *testing.T) {
 		t.Fatal(err)
 	}
 	syncNow(t, b)
-	if data := gitCommand(t, dir, "show", branch+":notes/"+n.ID+".md"); data != string(encode(n)) {
+	if !same(readGitNote(t, dir, branch, n.ID), n) {
 		t.Fatal("new branch lost note")
 	}
 }

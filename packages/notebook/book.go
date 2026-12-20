@@ -19,17 +19,21 @@ import (
 	"github.com/google/uuid"
 )
 
+var errClosed = errors.New("notebook closed")
+
 type Note struct {
-	ID        string
-	Title     string
-	Text      string
-	Tags      []string
-	Created   int64
-	Updated   int64
-	Pinned    bool
-	Archived  bool
-	Trashed   bool
-	TrashedAt int64 `json:",omitempty"` // Unix milliseconds, cleared on restore.
+	ConflictOf  string `json:",omitempty"`
+	HasConflict bool   `json:",omitempty"` // Derived for the UI, never persisted.
+	ID          string
+	Title       string
+	Text        string
+	Tags        []string
+	Created     int64
+	Updated     int64
+	Pinned      bool
+	Archived    bool
+	Trashed     bool
+	TrashedAt   int64 `json:",omitempty"` // Unix milliseconds, cleared on restore.
 }
 
 const (
@@ -47,21 +51,21 @@ type Settings struct {
 }
 
 type Book struct {
-	mu         sync.Mutex
-	dir        string
-	settings   Settings
-	notes      map[string]Note
-	version    int64
-	git, drive *job
-	unlock     func() error
-	closed     bool
+	vault, remote *vault
+	password      []byte
+	gitCache      *gitCache
+	mu            sync.Mutex
+	dir           string
+	settings      Settings
+	notes         map[string]Note
+	version       int64
+	git, drive    *job
+	unlock        func() error
+	closed        bool
 }
 
-func Open(dir string) (*Book, error) {
+func Open(dir, password string, setup bool) (*Book, error) {
 	b := &Book{dir: dir, notes: make(map[string]Note), settings: Settings{Branch: "main"}, git: newJob(), drive: newJob()}
-	if err := os.MkdirAll(b.Folder(), 0700); err != nil {
-		return nil, err
-	}
 	data, err := os.ReadFile(filepath.Join(dir, "settings.json"))
 	if err == nil {
 		if err = json.Unmarshal(data, &b.settings); err != nil {
@@ -73,26 +77,10 @@ func Open(dir string) (*Book, error) {
 	if b.settings.TrashDays < MinTrashDays {
 		b.settings.TrashDays = DefaultTrashDays
 	}
-	files, err := os.ReadDir(b.Folder())
-	if err != nil {
+	b.password = []byte(password)
+	if err := b.load(setup); err != nil {
+		clear(b.password)
 		return nil, err
-	}
-	for _, file := range files {
-		if !strings.HasSuffix(file.Name(), ".md") {
-			continue
-		}
-		if !file.Type().IsRegular() {
-			return nil, fmt.Errorf("not a regular note: %s", file.Name())
-		}
-		data, err := os.ReadFile(filepath.Join(b.Folder(), file.Name()))
-		if err != nil {
-			return nil, err
-		}
-		n, err := decode(file.Name(), data)
-		if err != nil {
-			return nil, err
-		}
-		b.notes[n.ID] = n
 	}
 	// An unavailable file during cleanup must not prevent offline reading.
 	// The periodic job retries and reports persistent failures.
@@ -129,6 +117,9 @@ func (b *Book) Configure(s Settings) error {
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if b.closed {
+		return errClosed
+	}
 	if old := b.settings; old.Fingerprint != "" {
 		if old.Repository == s.Repository {
 			if s.Fingerprint != "" && s.Fingerprint != old.Fingerprint {
@@ -186,10 +177,20 @@ func decode(file string, data []byte) (Note, error) {
 	var n Note
 	lines := bytes.SplitN(bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n")), []byte("\n"), 4)
 	if !utf8.Valid(data) || len(lines) != 4 || string(lines[0]) != "---" || string(lines[2]) != "---" ||
-		json.Unmarshal(lines[1], &n) != nil || !validID(n.ID) || file != n.ID+".md" {
+		json.Unmarshal(lines[1], &n) != nil || !validID(n.ID) || file != n.ID+".md" ||
+		(n.ConflictOf != "" && (!validID(n.ConflictOf) || n.ConflictOf == n.ID)) {
 		return Note{}, fmt.Errorf("invalid Dense Notes file %q", file)
 	}
+	n.HasConflict = false
 	n.Text = string(lines[3])
+	// Avoid a conflict with the old built-in guide on the next fresh
+	// device. Only the exact, untouched earlier guide is eligible.
+	if n.ID == welcomeID && n.Updated == 1 {
+		prefix, _, _ := strings.Cut(welcome, "backups are optional.")
+		if n.Text == prefix+"backups are optional. Your Markdown files are plain text.\n" {
+			n.Text = welcome
+		}
+	}
 	return n, nil
 }
 
@@ -215,7 +216,11 @@ func (b *Book) write(n Note) error {
 	if !validID(n.ID) {
 		return errors.New("invalid note ID")
 	}
-	if err := atomicWrite(filepath.Join(b.Folder(), n.ID+".md"), encode(n)); err != nil {
+	if b.closed {
+		return errClosed
+	}
+	n.HasConflict = false
+	if err := atomicWrite(filepath.Join(b.Folder(), n.ID+".md"), b.vault.seal(n)); err != nil {
 		return err
 	}
 	n.Tags = slices.Clone(n.Tags)
@@ -236,21 +241,26 @@ func (n Note) Name() string {
 }
 
 func conflict(n Note) Note {
+	if n.ConflictOf == "" {
+		n.ConflictOf = n.ID
+	}
 	n.ID = uuid.NewString()
-	n.Title = n.Name() + " (conflict copy)"
 	n.Trashed, n.Archived, n.TrashedAt = false, false, 0
-	n.Updated = time.Now().UnixMilli()
 	return n
 }
 
 func (b *Book) Save(n Note) (Note, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if b.closed {
+		return n, errClosed
+	}
 	if !validID(n.ID) {
 		return n, errors.New("invalid note ID")
 	}
 	// A fetch may have completed between the last redraw and this keystroke.
 	old := b.notes[n.ID]
+	n.ConflictOf = old.ConflictOf
 	if old.Updated != n.Updated {
 		n = conflict(n)
 	}
@@ -269,6 +279,7 @@ func (b *Book) Save(n Note) (Note, error) {
 	}
 	b.git.notify(false)
 	b.drive.notify(false)
+	n.HasConflict = b.hasConflict(n)
 	return n, nil
 }
 
@@ -316,6 +327,9 @@ func (b *Book) pruneTrash(now time.Time) error {
 func (b *Book) Delete(n Note) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if b.closed {
+		return errClosed
+	}
 	old := b.notes[n.ID]
 	if !old.Trashed || old.Updated != n.Updated {
 		return errors.New("refresh the trash before deleting")
@@ -337,7 +351,12 @@ func (b *Book) snapshot() map[string]Note {
 func (b *Book) List(view, query string) []Note {
 	notes := []Note{}
 	q := strings.ToLower(strings.TrimSpace(query))
-	for _, n := range b.snapshot() {
+	snapshot := b.snapshot()
+	groups := make(map[string]int)
+	for _, n := range snapshot {
+		groups[n.groupID()]++
+	}
+	for _, n := range snapshot {
 		show := !n.Trashed && !n.Archived
 		switch view {
 		case "Trash":
@@ -353,6 +372,7 @@ func (b *Book) List(view, query string) []Note {
 			show = show && slices.Contains(n.Tags, strings.TrimPrefix(view, "#"))
 		}
 		if show && (q == "" || strings.Contains(strings.ToLower(n.Title+"\n"+n.Text+"\n"+strings.Join(n.Tags, " ")), q)) {
+			n.HasConflict = groups[n.groupID()] > 1
 			n.Tags = slices.Clone(n.Tags)
 			notes = append(notes, n)
 		}

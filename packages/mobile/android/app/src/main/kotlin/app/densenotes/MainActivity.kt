@@ -13,6 +13,8 @@ import android.os.Handler
 import android.os.Looper
 import android.view.View
 import android.view.WindowInsets
+import android.view.WindowManager
+import android.view.autofill.AutofillManager
 import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import android.window.OnBackInvokedDispatcher
@@ -21,6 +23,10 @@ import mobile.Mobile
 import mobile.Uploader
 import org.json.JSONObject
 import java.io.File
+import java.util.concurrent.Executors
+
+// Serialize password work across activity recreation, including an interrupted upgrade.
+private val opener = Executors.newSingleThreadExecutor()
 
 // Invoked by Go's independent backup worker. Open the completed archive before
 // truncating the chosen document, and never request read access to that document.
@@ -40,10 +46,16 @@ class MainActivity : Activity() {
     private lateinit var list: NoteList
     private val page get() = root.getChildAt(0)
     private val handler = Handler(Looper.getMainLooper())
+    private var resumed = false
+    private var pendingShare: Intent? = null
+    private var pendingPick: Pair<Int, Uri>? = null
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         root = FrameLayout(this).apply {
+            // Keep plaintext fields out of Android's saved view hierarchy.
+            isSaveFromParentEnabled = false
             // Repaint behind every page, including on older Android renderers
             // that can retain parts of the previous frame on navigation.
             setBackgroundColor(Color.WHITE)
@@ -69,19 +81,66 @@ class MainActivity : Activity() {
             onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, ::goBack)
         }
 
-        try {
-            client = Mobile.open(filesDir.absolutePath, documentBackup(applicationContext.contentResolver))
-        } catch (e: Exception) {
-            AlertDialog.Builder(this).setTitle("Could not open notes").setMessage(e.message)
-                .setPositiveButton("Close") { _, _ -> finish() }.setCancelable(false).show()
-            return
+        if (state == null || state.getBoolean("pendingShare")) {
+            pendingShare = intent.takeIf { it.action == Intent.ACTION_SEND }
         }
+        prompt(state)
+    }
+
+    private fun prompt(state: Bundle?, error: String? = null) {
+        opener.execute {
+            val setup = runCatching { Mobile.needsSetup(filesDir.absolutePath) }
+            handler.post {
+                if (isDestroyed || isFinishing) return@post
+                val create = setup.getOrElse {
+                    AlertDialog.Builder(this).setTitle("Could not open notes").setMessage(it.message)
+                        .setPositiveButton("Close") { _, _ -> finish() }.setCancelable(false).show()
+                    return@post
+                }
+                val form = Unlock(this, create) { password -> open(state, password, create) }
+                root.removeAllViews()
+                root.addView(form)
+                if (error != null) form.showError(error)
+            }
+        }
+    }
+
+    private fun open(state: Bundle?, password: String, setup: Boolean) {
+        opener.execute {
+            val result = runCatching {
+                Mobile.open(filesDir.absolutePath, password, setup, documentBackup(applicationContext.contentResolver))
+            }
+            handler.post {
+                if (isDestroyed || isFinishing) {
+                    result.getOrNull()?.close()
+                    return@post
+                }
+                val form = page as Unlock
+                client = result.getOrElse {
+                    getSystemService(AutofillManager::class.java)?.cancel()
+                    val error = it.message ?: "Could not open notes"
+                    // Setup can fail after writing the vault. Retry as an unlock in that case.
+                    if (setup) prompt(state, error) else form.showError(error)
+                    return@post
+                }
+                form.commitAutofill()
+                root.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+                showNotes(state)
+            }
+        }
+    }
+
+    private fun showNotes(state: Bundle?) {
         list = NoteList(this)
         show(list)
         val draft = state?.getString("settings")
         if (draft != null) show(Preferences(this, JSONObject(draft)))
         else if (state != null) Editor.restore(this, state)?.let(::show)
-        else receive(intent)
+        pendingPick?.let { (code, uri) -> (page as? Preferences)?.picked(code, uri) }
+        pendingPick = null
+        pendingShare?.let(::receive)
+        pendingShare = null
+        if (resumed) handler.post(poll)
     }
 
     internal fun show(view: View) {
@@ -96,8 +155,15 @@ class MainActivity : Activity() {
         when (val current = page) {
             is Editor -> if (current.flush()) show(list)
             is Preferences -> show(list)
-            is NoteList -> if (!current.clearFilter()) moveTaskToBack(true)
-            else -> finish()
+            is NoteList -> if (!current.clearFilter()) finish()
+            else -> {
+                if (current is Unlock && current.encrypting) {
+                    message("Please wait while your notes are encrypted.")
+                    return
+                }
+                getSystemService(AutofillManager::class.java)?.cancel()
+                finish()
+            }
         }
     }
 
@@ -124,10 +190,12 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        resumed = true
         if (::client.isInitialized) handler.post(poll)
     }
 
     override fun onPause() {
+        resumed = false
         handler.removeCallbacks(poll)
         (page as? Editor)?.flush()
         super.onPause()
@@ -140,6 +208,7 @@ class MainActivity : Activity() {
     }
 
     override fun onSaveInstanceState(out: Bundle) {
+        out.putBoolean("pendingShare", pendingShare != null)
         (page as? Preferences)?.let { out.putString("settings", it.draft().toString()) }
         (page as? Editor)?.saveState(out)
         super.onSaveInstanceState(out)
@@ -148,12 +217,16 @@ class MainActivity : Activity() {
     @Deprecated("The Android platform routes document picker results here")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (resultCode == RESULT_OK) data?.data?.let { (page as? Preferences)?.picked(requestCode, it) }
+        if (resultCode == RESULT_OK) data?.data?.let {
+            if (::client.isInitialized) (page as? Preferences)?.picked(requestCode, it)
+            else pendingPick = requestCode to it
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (::client.isInitialized) receive(intent)
+        else if (intent.action == Intent.ACTION_SEND) pendingShare = intent
     }
 
     private fun receive(intent: Intent) {
@@ -168,6 +241,6 @@ class MainActivity : Activity() {
             .setMessage(Mobile.plain(text).take(180))
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Add note") { _, _ -> show(Editor(this, note)) }
-            .show()
+            .privateDialog().show()
     }
 }

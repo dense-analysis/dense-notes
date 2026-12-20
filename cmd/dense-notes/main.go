@@ -2,6 +2,7 @@
 package main
 
 import (
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -23,17 +24,17 @@ func main() {
 	a.Settings().SetTheme(notesTheme{Theme: theme.LightTheme()})
 	a.SetIcon(icons.Resource("logo"))
 	w := a.NewWindow("Dense Notes")
-	b, err := notebook.OpenDesktop()
-	if err != nil {
-		w.SetContent(widget.NewLabel("Could not open your notes."))
-		dialog.ShowError(err, w)
-		w.ShowAndRun()
-		return
-	}
-	defer b.Close()
+	requestPassword(w, len(os.Args) == 2 && os.Args[1] == "--password-stdin", nil)
+	w.ShowAndRun()
+}
+
+func showNotebook(w fyne.Window, b *notebook.Book) {
 	ui := newWindow(w, b)
 	done := make(chan struct{})
-	w.SetOnClosed(func() { close(done) })
+	w.SetOnClosed(func() {
+		close(done)
+		b.Close()
+	})
 	w.SetCloseIntercept(func() {
 		if ui.retrySave() {
 			w.Close()
@@ -51,7 +52,6 @@ func main() {
 			}
 		}
 	}()
-	w.ShowAndRun()
 }
 
 type notesWindow struct {
@@ -74,10 +74,10 @@ type notesWindow struct {
 	group, count, saved, stats, git, drive *widget.Label
 	noMatches, details                     *widget.Label
 
-	pin, modeButton, more *widget.Button
-	doc                   *document
-	chips, tagBar         *fyne.Container
-	tagScroll             *container.Scroll
+	pin, modeButton, more, resolve *widget.Button
+	doc                            *document
+	chips, tagBar                  *fyne.Container
+	tagScroll                      *container.Scroll
 }
 
 func newWindow(w fyne.Window, b *notebook.Book) *notesWindow {
@@ -90,8 +90,8 @@ func newWindow(w fyne.Window, b *notebook.Book) *notesWindow {
 	editor := ui.noteEditor()
 	panes := container.NewHSplit(navigation, editor)
 	panes.Offset = .455
-	w.SetContent(panes)
 	w.Resize(fyne.NewSize(1180, 760))
+	w.SetContent(panes)
 	ui.bindShortcuts()
 	ui.refresh(true)
 	ui.focusBody()
@@ -157,6 +157,10 @@ func (ui *notesWindow) refresh(reset bool) {
 		}
 	} else if idx >= 0 && ui.notes[idx].Updated != ui.selected.Updated {
 		ui.showNote(ui.notes[idx])
+	} else if idx >= 0 {
+		// A second version can arrive without changing the open note.
+		ui.selected.HasConflict = ui.notes[idx].HasConflict
+		ui.updateConflict()
 	}
 	ui.updateList(idx, reset)
 }
@@ -233,6 +237,7 @@ func (ui *notesWindow) save() {
 		ui.loading = false
 	}
 	ui.selected = next
+	ui.updateConflict()
 	if ui.saved.Importance != widget.LowImportance || ui.saved.Text != "Saved locally" {
 		ui.saved.Importance = widget.LowImportance
 		ui.saved.SetText("Saved locally")

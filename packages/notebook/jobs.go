@@ -87,7 +87,11 @@ func (b *Book) Status() Status {
 type Upload func(target, path string) error
 
 func (b *Book) Start(upload Upload) {
-	go b.git.loop(3*time.Second, time.Minute, func() (bool, error) {
+	b.start(upload, 3*time.Second, time.Minute)
+}
+
+func (b *Book) start(upload Upload, gitDelay, gitPeriod time.Duration) {
+	go b.git.loop(gitDelay, gitPeriod, func() (bool, error) {
 		// The timer keeps running even without a repository or network.
 		b.mu.Lock()
 		if b.closed {
@@ -132,6 +136,9 @@ func (b *Book) Close() {
 		return
 	}
 	b.closed = true
+	clear(b.password)
+	b.password, b.notes = nil, nil
+	b.vault, b.remote, b.gitCache = nil, nil, nil
 	close(b.git.stop)
 	close(b.drive.stop)
 	if b.unlock != nil {
@@ -144,6 +151,12 @@ func (b *Book) backup(s Settings, upload Upload) error {
 	if !validDrive(s.Drive) {
 		return errors.New("choose a new Google Drive destination in Settings")
 	}
+	b.mu.Lock()
+	v := b.vault
+	b.mu.Unlock()
+	if v == nil {
+		return errClosed
+	}
 	notes := b.snapshot()
 	if len(notes) == 0 {
 		return errors.New("no notes to back up")
@@ -155,12 +168,27 @@ func (b *Book) backup(s Settings, upload Upload) error {
 	defer os.Remove(f.Name())
 	defer f.Close()
 	w := zip.NewWriter(f)
+	header, err := w.Create("notes/" + vaultFile)
+	if err != nil {
+		return err
+	}
+	if _, err = header.Write(v.header); err != nil {
+		return err
+	}
 	for _, n := range notes {
-		entry, err := w.Create("notes/" + n.ID + ".md")
+		name := n.ID + ".md"
+		entry, err := w.CreateHeader(&zip.FileHeader{Name: "notes/" + name, Method: zip.Store})
 		if err != nil {
 			return err
 		}
-		if _, err = entry.Write(encode(n)); err != nil {
+		// Reuse authenticated ciphertext instead of spending another
+		// random nonce on every note every ten minutes. A concurrent edit
+		// or removal must not change the snapshot or leak arbitrary files.
+		data, err := os.ReadFile(filepath.Join(b.Folder(), name))
+		if err != nil || !v.matches(n, data) {
+			data = v.seal(n)
+		}
+		if _, err = entry.Write(data); err != nil {
 			return err
 		}
 	}
@@ -179,28 +207,31 @@ func (b *Book) backup(s Settings, upload Upload) error {
 	return nil
 }
 
-func OpenApp(dir string, upload Upload) (*Book, error) {
+func OpenApp(dir, password string, setup bool, upload Upload) (*Book, error) {
 	_, err := os.Stat(filepath.Join(dir, "notes"))
 	first := errors.Is(err, os.ErrNotExist)
-	b, err := Open(dir)
+	b, err := Open(dir, password, setup)
 	if err != nil {
 		return nil, err
 	}
 	if first {
 		n := New("Guide")
-		n.ID = "2e965580-4b54-4c25-97d6-bb7c12dd36ba"
+		n.ID = welcomeID
 		n.Title = "Welcome to Dense Notes"
 		n.Text = welcome
 		// Same initial content on each device avoids duplicate welcome notes.
 		n.Created = 0
 		n.Updated = 1
 		if err = b.write(n); err != nil {
+			b.Close()
 			return nil, err
 		}
 	}
 	b.Start(upload)
 	return b, nil
 }
+
+const welcomeID = "2e965580-4b54-4c25-97d6-bb7c12dd36ba"
 
 //go:embed welcome.md
 var welcome string

@@ -10,14 +10,30 @@ import (
 	"github.com/gofrs/flock"
 )
 
-func OpenDesktop() (*Book, error) {
+func desktopDir() (string, error) {
 	dir := os.Getenv("DENSE_NOTES_HOME")
 	if dir == "" {
 		config, err := os.UserConfigDir()
 		if err != nil {
-			return nil, err
+			return "", err
 		}
 		dir = filepath.Join(config, "Dense Notes")
+	}
+	return dir, nil
+}
+
+func DesktopNeedsSetup() (bool, error) {
+	dir, err := desktopDir()
+	if err != nil {
+		return false, err
+	}
+	return NeedsSetup(dir)
+}
+
+func OpenDesktop(password string, setup bool) (*Book, error) {
+	dir, err := desktopDir()
+	if err != nil {
+		return nil, err
 	}
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
@@ -30,7 +46,7 @@ func OpenDesktop() (*Book, error) {
 	if !ok {
 		return nil, errors.New("this notebook is already open in another window")
 	}
-	b, err := OpenApp(dir, uploadDrive)
+	b, err := OpenApp(dir, password, setup, uploadDrive)
 	if err != nil {
 		lock.Unlock()
 		return nil, err

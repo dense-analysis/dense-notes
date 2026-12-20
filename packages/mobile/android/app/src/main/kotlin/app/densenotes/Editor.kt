@@ -20,6 +20,11 @@ internal class Editor(
     private val client = host.client
     private val status = host.label("", 13, neutral).lines()
     private val progress = host.label("", 13, blue, true).lines()
+    private val conflict = host.button("Resolve conflict", ::resolve).apply {
+        setTextColor(danger)
+        visibility = if (note.optBoolean("HasConflict")) VISIBLE else GONE
+    }
+    private var picker: AlertDialog? = null
     private var version = -1L
     private var applying = false
     private var dirty = note.getLong("Updated") == 0L && note.getString("Text").isNotEmpty()
@@ -50,7 +55,6 @@ internal class Editor(
         menu.setOnClickListener { if (flush()) actions(PopupMenu(host, menu)) }
         if (state != null) {
             body.restore(state.getBoolean("markdown"), state.getInt("caret"), state.getBoolean("bodyFocus"))
-            tags.restore(state)
         }
         fun modeLabel() = if (body.markdown) "Formatted" else "Markdown"
         val mode = host.button(modeLabel()) {}
@@ -66,6 +70,7 @@ internal class Editor(
             addView(menu)
         })
         divider()
+        addView(conflict)
         tags.showTags(note.optJSONArray("Tags").values())
         val content = host.column().apply {
             pad(18, 8)
@@ -106,11 +111,11 @@ internal class Editor(
     fun keyboardHidden() = body.finishBlock()
 
     // Persist text locally, then let the system retain just the navigation
-    // position. Bundling an entire note could exceed Android's IPC size limit.
+    // position. Keep tag names and any unfinished tag prompt out of the bundle.
     fun saveState(out: Bundle) {
         if (!flush()) return
         if (isNew()) {
-            out.putString("newTags", note.tags())
+            out.putBoolean("newNote", true)
             out.putBoolean("pinned", note.getBoolean("Pinned"))
         } else {
             out.putString("noteID", note.getString("ID"))
@@ -121,14 +126,13 @@ internal class Editor(
         out.putBoolean("bodyFocus", body.hasFocus())
         if (title.hasFocus()) out.putInt("titleCursor", title.selectionEnd)
         out.putInt("scroll", getChildAt(childCount - 1).scrollY)
-        tags.saveState(out)
     }
 
     companion object {
         fun restore(host: MainActivity, state: Bundle): Editor? {
             val note = when {
-                state.containsKey("newTags") ->
-                    JSONObject(host.client.create(state.getString("newTags"))).put("Pinned", state.getBoolean("pinned"))
+                state.getBoolean("newNote") ->
+                    JSONObject(host.client.create("")).put("Pinned", state.getBoolean("pinned"))
                 state.containsKey("noteID") -> {
                     val data = host.client.note(state.getString("view"), state.getString("noteID"))
                     if (data.isEmpty()) return null
@@ -165,6 +169,7 @@ internal class Editor(
             val original = note.getString("ID")
             note = JSONObject(client.save(note.toString()))
             updateTitle()
+            conflict.visibility = if (note.optBoolean("HasConflict")) VISIBLE else GONE
             status.setText(if (original == note.getString("ID")) R.string.saved_locally else R.string.saved_conflict_copy)
             dirty = false
             true
@@ -177,21 +182,54 @@ internal class Editor(
 
     fun refresh(info: JSONObject) {
         val current = info.getLong("Version")
-        if (dirty || isNew() || version == current || body.hasFocus() || title.hasFocus() || tags.editing) return
-        version = current
+        if (dirty || isNew() || version == current || tags.editing || picker != null) return
         val data = client.note(view(), note.getString("ID"))
+        val editing = body.hasFocus() || title.hasFocus()
         if (data.isEmpty()) {
-            host.goBack()
+            if (!editing) host.goBack()
             return
         }
         val latest = JSONObject(data)
+        conflict.visibility = if (latest.optBoolean("HasConflict")) VISIBLE else GONE
         if (latest.getLong("Updated") != note.getLong("Updated")) {
+            if (editing) return
             note = latest
             updateTitle()
             tags.showTags(note.optJSONArray("Tags").values())
             body.replace(note.getString("Text"))
             updateProgress()
         }
+        version = current
+    }
+
+    private fun resolve() {
+        if (!flush()) return
+        val id = note.getString("ID")
+        val snapshot = client.conflicts(id)
+        val versions = JSONArray(snapshot)
+        if (versions.length() < 2) {
+            conflict.visibility = GONE
+            host.message("This conflict was already resolved.")
+            return
+        }
+        val dialog = ConflictPicker(host, versions, id).dialog { selected ->
+            try {
+                client.resolve(snapshot, JSONArray(selected).toString())
+                val next = if (id in selected) id else selected.first()
+                val saved = client.note("All notes", next).ifEmpty { client.note("Archived", next) }
+                if (saved.isEmpty()) host.goBack() else host.show(Editor(host, JSONObject(saved)))
+            } catch (e: Exception) {
+                host.message(e.message ?: "Could not resolve conflict. Review the versions again.")
+            }
+        }
+        picker = dialog
+        dialog.setOnDismissListener { picker = null }
+        dialog.show()
+    }
+
+    override fun onDetachedFromWindow() {
+        picker?.dismiss()
+        super.onDetachedFromWindow()
     }
 
     private fun actions(popup: PopupMenu) {
@@ -207,6 +245,7 @@ internal class Editor(
                 dirty = false
             }
         }
+        if (conflict.visibility == VISIBLE) action("Resolve conflict", ::resolve)
         if (note.getBoolean("Trashed")) {
             action("Restore") { toggle("Trashed") }
             action("Delete permanently") {
@@ -219,7 +258,7 @@ internal class Editor(
                         } catch (e: Exception) {
                             host.message(e.message ?: "Could not delete note")
                         }
-                    }.show()
+                    }.privateDialog().show()
             }
         } else {
             action(if (note.getBoolean("Pinned")) "Unpin" else "Pin") { toggle("Pinned") }

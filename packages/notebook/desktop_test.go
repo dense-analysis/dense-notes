@@ -30,7 +30,7 @@ func TestDesktopRoundTrip(t *testing.T) {
 
 	s.Drive = "google-drive:unavailable-fixture"
 	home := t.TempDir()
-	local, err := Open(home)
+	local, err := Open(home, testPassword, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +52,8 @@ func TestDesktopRoundTrip(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, binary)
+	cmd := exec.CommandContext(ctx, binary, "--password-stdin")
+	cmd.Stdin = strings.NewReader(testPassword + "\n")
 	cmd.Env = append(os.Environ(), "DENSE_NOTES_HOME="+nativePath(home))
 	var output bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &output, &output
@@ -90,7 +91,69 @@ func TestDesktopRoundTrip(t *testing.T) {
 		t.Fatalf("desktop failed to push offline note: %v", peer.notes)
 	}
 	data, err := os.ReadFile(filepath.Join(home, "notes", remote.ID+".md"))
-	if err != nil || !bytes.Equal(data, encode(remote)) {
-		t.Fatalf("desktop failed to save fetched note: %v", err)
+	if err != nil || bytes.Contains(data, []byte(remote.Text)) {
+		t.Fatalf("expected an encrypted fetched note on disk: %v", err)
 	}
+	reopened, err := Open(home, testPassword, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	if !same(reopened.notes[remote.ID], remote) {
+		t.Fatal("desktop failed to save fetched note")
+	}
+}
+
+// The Wayland test enters a password and pastes HTML into the packaged app.
+// Verify the saved Markdown by opening the encrypted notebook offline.
+func TestWaylandPaste(t *testing.T) {
+	home := os.Getenv("DENSE_TEST_WAYLAND")
+	if home == "" {
+		t.Skip("run make wayland-check in a dedicated display")
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		b, err := Open(home, testPassword, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		notes := b.List("All notes", "Pack lunch")
+		b.Close()
+		if len(notes) == 1 {
+			n := notes[0]
+			if n.Title != "Trip" || !strings.Contains(n.Text, "**Lake**") ||
+				!strings.Contains(n.Text, "- [x] Pack lunch") || strings.Contains(n.Text, "color=") {
+				t.Fatalf("unexpected pasted note: %+v", n)
+			}
+			data, err := os.ReadFile(filepath.Join(home, "notes", n.ID+".md"))
+			if err != nil || bytes.Contains(data, []byte("Pack lunch")) {
+				t.Fatalf("expected encrypted Markdown on disk: %v", err)
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("pasted note did not appear")
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+}
+
+func TestDesktopLockAfterWrongPassword(t *testing.T) {
+	t.Setenv("DENSE_NOTES_HOME", t.TempDir())
+	b, err := OpenDesktop(testPassword, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = OpenDesktop(testPassword, false); err == nil {
+		t.Fatal("second desktop window opened")
+	}
+	b.Close()
+	if _, err = OpenDesktop("incorrect", false); err == nil {
+		t.Fatal("wrong password accepted")
+	}
+	b, err = OpenDesktop(testPassword, false)
+	if err != nil {
+		t.Fatal("failed unlock held the desktop lock", err)
+	}
+	b.Close()
 }

@@ -38,7 +38,7 @@ weston --backend=x11-backend.so --socket="$WAYLAND_DISPLAY" \
     --width=1400 --height=900 --idle-time=0 >"$work/weston.log" 2>&1 &
 compositor=$!
 wait_for test -S "$work/$WAYLAND_DISPLAY"
-WAYLAND_DEBUG=client DISPLAY= "out/DenseNotes-$(uname -m).AppImage" \
+WAYLAND_DEBUG=client DISPLAY='' "out/DenseNotes-$(uname -m).AppImage" \
     --appimage-extract-and-run >"$work/client.log" 2>&1 &
 app=$!
 wait_for grep -Fq 'set_app_id("app.densenotes")' "$work/client.log"
@@ -51,6 +51,12 @@ sleep 1
 root=$(xdotool search --onlyvisible --name '.*' | head -1)
 xdotool windowfocus "$root" mousemove --window "$root" 670 450
 sleep 0.3
+xdotool type "dense-fixture-42"
+xdotool key Return
+xdotool type "dense-fixture-42"
+xdotool key Return
+wait_for test -s "$DENSE_NOTES_HOME/notes/2e965580-4b54-4c25-97d6-bb7c12dd36ba.md"
+sleep 0.6
 xdotool key ctrl+n
 sleep 0.3
 xdotool type "Trip"
@@ -60,7 +66,5 @@ printf '%s' '<p><font color="red"><b>Lake</b></font></p>' \
     | wl-copy --type text/html 2>"$work/clipboard.log"
 sleep 0.4
 xdotool key ctrl+v
-wait_for grep -rFq -- '- [x] Pack lunch' "$DENSE_NOTES_HOME/notes"
-grep -hF '**Lake**' "$DENSE_NOTES_HOME"/notes/*.md
-if grep -q 'color=' "$DENSE_NOTES_HOME"/notes/*.md; then exit 1; fi
-echo "Wayland identity, icon, keyboard entry and rich paste passed"
+DENSE_TEST_WAYLAND="$DENSE_NOTES_HOME" go test -count=1 -run '^TestWaylandPaste$' ./packages/notebook
+echo "Wayland identity, icon, password setup, encrypted save and rich paste passed"
