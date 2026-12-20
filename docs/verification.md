@@ -236,10 +236,11 @@ code, the caret position and surrounding paragraphs in both modes.
 ## Changing heading levels
 
 [Heading tests](../cmd/dense-notes/heading_test.go) cover levels one
-through six, a seventh hash, undo, redo and navigation. We also checked
-formatted Unicode titles, pasted hashes, selections, source mode and
-Enter with a following paragraph. Android tests cover an input method
-sending several hashes together.
+through six, changing the prefix before Space, a seventh hash, undo,
+redo and navigation. We also checked formatted Unicode titles, pasted
+hashes, selections, source mode and Enter with a following paragraph.
+Android tests cover an input method sending several hashes together.
+The original level stays in effect until Space replaces the marker.
 
 ## Completed tasks
 

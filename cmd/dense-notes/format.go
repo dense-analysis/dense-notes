@@ -11,51 +11,34 @@ import (
 	"fyne.io/fyne/v2/widget"
 )
 
-type headingSequence struct {
-	level    int
-	original string
-}
-
-// At the beginning of a formatted heading the existing # prefix is
-// hidden. Replace it as the user types and consume one optional space.
-func (d *document) retypeHeading(r rune) bool {
-	seq := d.heading
-	d.heading = nil
-	if r != '#' && r != ' ' || d.marker == nil || d.marker.Kind != "heading" {
-		return false
-	}
-	e := d.ui.body
-	if e.CursorTextOffset() != 0 || e.SelectedText() != "" || e.Disabled() {
-		return false
-	}
-	if r == ' ' {
-		return seq != nil
-	}
+// Until space is typed, hashes are ordinary editable title text.
+func (d *document) retypeHeading(edit markdown.Edit) bool {
 	start, text := d.marker.Start, d.ui.selected.Text
-	old := text[start:d.from]
-	if seq == nil {
-		seq = &headingSequence{original: strings.Clone(old)}
+	prefix := text[start:d.from]
+	if strings.HasSuffix(prefix, "#") { // An empty ATX heading can omit its separator.
+		prefix += " "
 	}
-	seq.level = min(6, seq.level+1)
-	edit := markdown.RetypeHeading(text[start:d.to], seq.level)
-	if edit.End == 0 {
+	line := markdown.RetypeHeading(prefix+edit.Text, len(prefix)+edit.End)
+	if line.End == 0 {
 		return false
 	}
-	if prefix := edit.Text[:edit.End]; prefix != old {
-		// A run of hashes is one undo step. Returning to the original
-		// level leaves no redundant step at all.
-		if old != seq.original {
-			d.undoStack = d.undoStack[:len(d.undoStack)-1]
+	// Coalesce the typed hashes and the prefix change into one undo step.
+	end := d.from + edit.End - 1
+	for n := len(d.undoStack); n > 0 && end > d.from; n-- {
+		last := d.undoStack[n-1]
+		if last.old != "" || last.at < d.from || last.at+len(last.next) != end || strings.Trim(last.next, "#") != "" {
+			break
 		}
-		if prefix != seq.original {
-			d.pushUndo(change{at: start, old: seq.original, next: strings.Clone(prefix)})
-		}
-		d.lastEdit = time.Time{}
-		d.redoStack = nil
-		d.store(text[:start] + edit.Text + text[d.to:])
-		d.place(start+edit.End, false)
+		d.undoStack = d.undoStack[:n-1]
+		end = last.at
 	}
-	d.heading = seq
+	if old, next := text[start:end], line.Text[:line.End]; old != next {
+		d.pushUndo(change{at: start, old: strings.Clone(old), next: strings.Clone(next)})
+	}
+	d.lastEdit = time.Time{}
+	d.redoStack = nil
+	d.store(text[:start] + line.Text + text[d.to:])
+	d.place(start+line.End, false)
 	return true
 }
 

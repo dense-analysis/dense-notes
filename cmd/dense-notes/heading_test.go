@@ -27,11 +27,15 @@ func TestRetypeHeadingLevels(t *testing.T) {
 	}
 	shift := &fyne.KeyEvent{Name: desktop.KeyShiftLeft}
 	e.KeyDown(shift)
-	for level := 1; level <= 7; level++ {
+	for level := 1; level <= 6; level++ {
 		// A desktop layout can send a physical key before every rune.
 		e.TypedKey(&fyne.KeyEvent{Name: fyne.Key3})
 		e.TypedRune('#')
-		check(min(level, 6))
+		hashes := strings.Repeat("#", level)
+		if e.Text != hashes+"Café 🍵" || e.byteOffset() != level || d.marker.Level != 3 ||
+			ui.selected.Text != before+"###\t"+hashes+title+after {
+			t.Fatalf("before space: %q, visible %q at %d", ui.selected.Text, e.Text, e.byteOffset())
+		}
 	}
 	e.KeyUp(shift)
 	e.TypedKey(&fyne.KeyEvent{Name: fyne.KeySpace})
@@ -52,32 +56,37 @@ func TestRetypeHeadingLevels(t *testing.T) {
 	}
 }
 
-func TestRetypeHeadingSequenceEnds(t *testing.T) {
+func TestRetypeHeadingUsesVisiblePrefix(t *testing.T) {
 	ui, _ := testWindow(t)
 	ui.create()
 	ui.focusBody()
 	d, e := ui.doc, ui.body
 	d.store("### Title")
 	d.place(len("### "), false)
-	test.Type(e, "###")
+	test.Type(e, "### ")
 	if len(d.undoStack) != 0 || ui.selected.Text != "### Title" {
 		t.Fatalf("returning to same level added an undo step: %+v", d.undoStack)
 	}
-	for _, reset := range []func(){
-		func() { e.TypedKey(&fyne.KeyEvent{Name: fyne.KeyHome}) },
-		func() {
-			e.TypedKey(&fyne.KeyEvent{Name: fyne.KeyRight})
-			e.TypedKey(&fyne.KeyEvent{Name: fyne.KeyLeft})
-		},
-		func() { e.FocusLost(); e.FocusGained() },
-		func() { e.TypedRune(' ') },
-	} {
-		reset()
-		e.TypedRune('#')
-		if ui.selected.Text != "# Title" || e.byteOffset() != 0 {
-			t.Fatalf("stale heading sequence: %q", ui.selected.Text)
-		}
-		e.TypedRune('#')
+	test.Type(e, "#tag ")
+	if ui.selected.Text != "### #tag Title" || e.Text != "#tag Title" {
+		t.Fatalf("lost literal hash: %q", ui.selected.Text)
+	}
+	e.TypedKey(&fyne.KeyEvent{Name: fyne.KeyHome})
+	test.Type(e, "###")
+	e.TypedKey(&fyne.KeyEvent{Name: fyne.KeyBackspace})
+	e.TypedRune(' ')
+	if ui.selected.Text != "## #tag Title" || e.Text != "#tag Title" || e.byteOffset() != 0 {
+		t.Fatalf("ignored edited prefix: %q, visible %q", ui.selected.Text, e.Text)
+	}
+	test.Type(e, "####### ")
+	if ui.selected.Text != "## ####### #tag Title" {
+		t.Fatalf("accepted invalid prefix: %q", ui.selected.Text)
+	}
+	d.store("###")
+	d.place(3, false)
+	test.Type(e, "# ")
+	if ui.selected.Text != "# " || e.Text != "" {
+		t.Fatalf("empty heading: %q, visible %q", ui.selected.Text, e.Text)
 	}
 }
 
@@ -115,5 +124,23 @@ func TestRetypeHeadingScope(t *testing.T) {
 	e.TypedRune('#')
 	if ui.selected.Text != "### ### Name" {
 		t.Fatal("source mode intercepted hash", ui.selected.Text)
+	}
+}
+
+func TestSpaceReplacingHeadingSelection(t *testing.T) {
+	ui, _ := testWindow(t)
+	ui.create()
+	ui.focusBody()
+	d, e := ui.doc, ui.body
+	d.store("### ##abcd")
+	d.place(4, false)
+	e.selectBytes(2, 4)
+	e.TypedRune(' ')
+	if ui.selected.Text != "### ## cd" {
+		t.Fatalf("space changed a heading instead of replacing selected text: %q", ui.selected.Text)
+	}
+	e.TypedShortcut(&fyne.ShortcutUndo{})
+	if ui.selected.Text != "### ##abcd" {
+		t.Fatalf("undo lost selected text: %q", ui.selected.Text)
 	}
 }

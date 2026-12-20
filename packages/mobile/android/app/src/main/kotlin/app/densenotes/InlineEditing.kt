@@ -22,8 +22,7 @@ internal class InlineEditing(
     private var projected = false
     private var editEnd = 0
     private var typedStar = false
-    private var headingHashes = 0
-    private var priorHashes = -1
+    private var typedSpace = false
     private val styles = mutableListOf<CharacterStyle>()
     var lastCaret = 0
         private set
@@ -45,26 +44,20 @@ internal class InlineEditing(
         return Mobile.inlineSelection(source, (from + prefix).toLong(), (to + prefix).toLong())
     }
 
-    fun resetHeadingSequence() { headingHashes = 0 }
-
-    override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {
-        if (rendering) return
-        // Capture the previous run before Android moves the selection for
-        // this insertion. A replacement or paste always edits the title.
-        priorHashes = if (level > 0 && start == 0 && count == 0 && after > 0 && !field.pasting)
-            headingHashes else -1
-        resetHeadingSequence()
-    }
+    override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
 
     override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
         if (rendering) return
         editEnd = start + count
+        // IMEs may commit the hashes and space together. Space alone
+        // replacing a selection is an ordinary edit.
+        typedSpace = level > 0 && !field.pasting && count > 0 && (before == 0 || count > 1) &&
+            editEnd in 2..7 && s?.get(editEnd - 1) == ' '
         typedStar = count == 1 && s?.get(start) == '*' && !field.pasting
     }
 
     override fun afterTextChanged(s: Editable) {
         if (rendering) return
-        if (priorHashes >= 0 && retypeHeading(s)) return
         if (projected || typedStar) {
             val value = source.take(prefix) + s
             val caret = (editEnd + prefix).toLong()
@@ -72,29 +65,19 @@ internal class InlineEditing(
                 else Mobile.inlineEdit(source, value, caret))
             source = edit.getString("Text")
             editEnd = edit.getInt("Start")
+            if (typedSpace) {
+                val heading = JSONObject(Mobile.retypeHeading(source, editEnd.toLong()))
+                if (heading.getInt("Start") > 0) {
+                    source = heading.getString("Text")
+                    editEnd = heading.getInt("Start")
+                }
+            }
         } else source = s.toString()
         render(editEnd, select = false)
         changed(source)
     }
 
-    // An IME may commit several hashes and the separator in one edit.
-    private fun retypeHeading(text: Editable): Boolean {
-        val space = text[editEnd - 1] == ' '
-        val count = if (space) editEnd - 1 else editEnd
-        if (count == 0 && priorHashes == 0 || (0 until count).any { text[it] != '#' }) return false
-        val next = (priorHashes + count).coerceAtMost(6)
-        val edit = JSONObject(Mobile.retypeHeading(source, next.toLong()))
-        if (edit.getInt("Start") == 0) return false
-        val old = source
-        source = edit.getString("Text")
-        render(edit.getInt("Start"), select = true)
-        headingHashes = if (space) 0 else next
-        if (old != source) changed(source)
-        return true
-    }
-
     fun clearHeading(): Boolean {
-        resetHeadingSequence()
         if (prefix == 0 || field.selectionStart != 0 || field.selectionEnd != 0) return false
         source = source.drop(prefix)
         render(0, select = true)
@@ -103,7 +86,6 @@ internal class InlineEditing(
     }
 
     fun insertBreak() {
-        resetHeadingSequence()
         val start = sourceOffset(field.selectionStart.coerceAtLeast(0))
         val end = sourceOffset(field.selectionEnd.coerceAtLeast(0))
         val edit = JSONObject(Mobile.inlineBreak(source, start.toLong(), end.toLong()))

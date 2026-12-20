@@ -111,22 +111,22 @@ func lineStyle(match []string) string {
 	return ""
 }
 
-// RetypeHeading replaces the hidden ATX marker of a formatted heading.
-// Keep the original indentation, separator and title, including any other
-// inline Markdown. A zero caret means this is not an editable heading.
-func RetypeHeading(source string, level int) Edit {
+// RetypeHeading consumes one to six leading hashes and the typed space
+// immediately before caret in an existing ATX heading's title. A zero caret
+// signals an ordinary edit. The original separator and title markup survive.
+func RetypeHeading(source string, caret int) Edit {
 	line, _, _ := strings.Cut(source, "\n")
 	match := linePrefix.FindStringSubmatch(strings.TrimSuffix(line, "\r"))
-	indent, marker := match[1], match[4]
-	if level < 1 || level > 6 || marker == "" || len(indent) > 3 || strings.Trim(indent, " ") != "" {
+	prefix, indent, marker := match[0], match[1], match[4]
+	level := caret - len(prefix) - 1
+	if marker == "" || len(indent) > 3 || strings.Trim(indent, " ") != "" ||
+		level < 1 || level > 6 || caret > len(line) || line[caret-1] != ' ' ||
+		strings.Trim(line[len(prefix):caret-1], "#") != "" {
 		return Edit{Text: source}
 	}
-	sep := match[0][len(indent)+len(marker):]
-	if sep == "" {
-		sep = " "
-	}
-	prefix := indent + strings.Repeat("#", level) + sep
-	return Edit{prefix + source[len(match[0]):], len(prefix), len(prefix)}
+	sep := prefix[len(indent)+len(marker):]
+	prefix = indent + line[len(prefix):caret-1] + sep
+	return Edit{prefix + source[caret:], len(prefix), len(prefix)}
 }
 
 func (e Edit) formatLines(action string) Edit {

@@ -48,9 +48,10 @@ and text entered in source mode follow standard Markdown rules, so a
 single pair of asterisks there still means italics.
 
 To change an existing heading, put the cursor before its first letter
-in **Formatted** mode. Type `#` for level one, `##` for level two and
-so on up to six. You can add a space after the last `#`. The title and
-its formatting stay in place.
+in **Formatted** mode. Type one to six `#` characters, then press Space.
+For example, typing `## ` changes a level four heading to level two.
+You can edit the hashes before pressing Space. The title and its formatting
+stay in place. A word like `#travel` stays part of the title.
 
 Press Enter to insert a line at the cursor, even with more text below.
 Press it again to add a blank line. Click or tap an empty line to write

@@ -222,7 +222,6 @@ func (e *input) entryPoint(p fyne.Position) fyne.Position {
 
 func (e *input) MouseDown(event *desktop.MouseEvent) {
 	if e.doc != nil {
-		e.doc.heading = nil
 		if event.Button == desktop.MouseButtonPrimary {
 			e.doc.clearRange()
 		}

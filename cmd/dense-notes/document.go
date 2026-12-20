@@ -31,9 +31,8 @@ type document struct {
 	writeHTML             func(string, string) error
 	writeImage            func(string, string, []byte) error
 	marker                *markdown.Block
-	heading               *headingSequence
 	inline                *markdown.Rich
-	typingStar            bool
+	typing                rune
 	literal               bool
 	cell                  *tableCell
 	formatBar, cellBar    *fyne.Container
@@ -185,7 +184,6 @@ func (d *document) placeAt(pos int, tail bool, target *tableCell) {
 }
 
 func (d *document) mount(text string, pos int, blocks []markdown.Block) {
-	d.heading = nil
 	d.clearRange()
 	d.loading = true
 	defer func() { d.loading = false }()
@@ -432,10 +430,13 @@ func (d *document) changed(value string) {
 		return
 	}
 	replace := d.inline.Replace
-	if d.typingStar {
+	if d.typing == '*' {
 		replace = d.inline.TypeStar
 	}
 	edit := replace(value, d.ui.body.byteOffset())
+	if d.typing == ' ' && d.marker != nil && d.marker.Kind == "heading" && d.retypeHeading(edit) {
+		return
+	}
 	d.saveEntry(edit.Text)
 	if d.cell == nil && d.newMarker(edit) {
 		d.place(d.from+edit.End, false)
@@ -545,7 +546,6 @@ func (d *document) reveal() {
 // Keep a compact undo history across block changes, checkbox taps and
 // source toggles. Switching the native entry's text clears its private undo.
 func (d *document) record(next string, rendered bool) {
-	d.heading = nil
 	text := d.ui.selected.Text
 	if next == text {
 		return
@@ -637,9 +637,6 @@ func (e *input) FocusGained() {
 }
 
 func (e *input) FocusLost() {
-	if e.doc != nil {
-		e.doc.heading = nil
-	}
 	e.focused = false
 	e.shift = false
 	e.Entry.FocusLost()
@@ -684,15 +681,11 @@ func (e *input) TypedRune(r rune) {
 		d := e.doc
 		defer func() { d.place(d.cursor(), false); d.reveal() }()
 	}
-	if e.doc != nil && e.doc.retypeHeading(r) {
-		e.doc.reveal()
-		return
-	}
-	// Entry delivers OnChanged synchronously. Only a typed star
-	// is a shortcut. Pasted or loaded Markdown keeps its original meaning.
-	if e.doc != nil && r == '*' && e.doc.inline != nil {
-		e.doc.typingStar = true
-		defer func() { e.doc.typingStar = false }()
+	// Entry delivers OnChanged synchronously. Pasted or loaded Markdown
+	// skips the shortcuts for typed stars and heading separators.
+	if e.doc != nil && e.doc.inline != nil && (r != ' ' || e.SelectedText() == "") {
+		e.doc.typing = r
+		defer func() { e.doc.typing = 0 }()
 	}
 	e.Entry.TypedRune(r)
 	if e.doc != nil {
@@ -713,7 +706,6 @@ func (e *input) TypedKey(key *fyne.KeyEvent) {
 		fyne.KeyPageUp, fyne.KeyPageDown, fyne.KeyDelete, fyne.KeyBackspace, fyne.KeyTab,
 		fyne.KeyEscape, fyne.KeyEnter, fyne.KeyReturn:
 		defer d.reveal()
-		d.heading = nil
 	}
 	if d.selectKey(key) {
 		return

@@ -130,31 +130,33 @@ func FuzzFormatOffsets(f *testing.F) {
 
 func TestRetypeHeading(t *testing.T) {
 	for _, tc := range []struct {
-		source string
-		level  int
-		want   string
-		caret  int
+		input, want string
+		caret       int
 	}{
-		{"## **Trip** _today_", 1, "# **Trip** _today_", 2},
-		{"# Trip #2", 6, "###### Trip #2", 7},
-		{"   #####\tCafé 🍵\r\nNext", 3, "   ###\tCafé 🍵\r\nNext", 7},
-		{"##  Title  ##", 2, "##  Title  ##", 4},
-		{"###", 1, "# ", 2},
-		{"## \nMore", 4, "#### \nMore", 5},
+		{"## # ¦**Trip** _today_", "# **Trip** _today_", 2},
+		{"# ###### ¦Trip #2", "###### Trip #2", 7},
+		{"   #####\t### ¦Café 🍵\r\nNext", "   ###\tCafé 🍵\r\nNext", 7},
+		{"##  ## ¦Title  ##", "##  Title  ##", 4},
+		{"### # ¦", "# ", 2},
+		{"## #### ¦\nMore", "#### \nMore", 5},
 	} {
-		got := RetypeHeading(tc.source, tc.level)
+		left, right, _ := strings.Cut(tc.input, "¦")
+		got := RetypeHeading(left+right, len(left))
 		if got.Text != tc.want || got.Start != tc.caret || got.End != tc.caret {
-			t.Errorf("retyping %q at level %d returned %+v", tc.source, tc.level, got)
+			t.Errorf("retyping %q returned %+v", tc.input, got)
 		}
 	}
-	for _, text := range []string{"#tag", "##no space", "####### Too many", "- [ ] # Task", "Title\n---", "> # Quote", "    # code", "\t# code", "word # Title"} {
-		if edit := RetypeHeading(text, 1); edit != (Edit{Text: text}) {
-			t.Errorf("changed %q to %+v", text, edit)
+	for _, input := range []string{"## #¦Title", "# #tag ¦", "# old # ¦Title", "### ¦Title",
+		"# ####### ¦Title", "- [ ] # ¦Task", "> # ## ¦Quote", "    # ## ¦code",
+		"\t# ## ¦code", "Title\n## ¦", "# **## ¦Title**", "### ##\t¦Title"} {
+		left, right, _ := strings.Cut(input, "¦")
+		if edit := RetypeHeading(left+right, len(left)); edit != (Edit{Text: left + right}) {
+			t.Errorf("changed %q to %+v", input, edit)
 		}
 	}
-	for _, level := range []int{0, 7} {
-		if edit := RetypeHeading("# Title", level); edit != (Edit{Text: "# Title"}) {
-			t.Errorf("accepted invalid level %d", level)
+	for _, caret := range []int{-1, 0, 500} {
+		if edit := RetypeHeading("# # ", caret); edit != (Edit{Text: "# # "}) {
+			t.Errorf("accepted invalid caret %d", caret)
 		}
 	}
 }

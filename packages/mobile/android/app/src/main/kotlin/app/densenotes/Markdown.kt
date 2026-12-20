@@ -72,7 +72,6 @@ internal class MarkdownInput(context: Context) : EditText(context) {
 
     override fun onSelectionChanged(selStart: Int, selEnd: Int) {
         super.onSelectionChanged(selStart, selEnd)
-        if (selStart != 0 || selEnd != 0) rich?.resetHeadingSequence()
         if (selectedNote != null && (selStart != 0 || selEnd != length())) selectedNote = null
     }
 
@@ -126,7 +125,6 @@ internal class MarkdownInput(context: Context) : EditText(context) {
     init {
         showCaret()
         setOnFocusChangeListener { _, focused ->
-            rich?.resetHeadingSequence()
             if (!focused) selectedNote = null
         }
         // Physical keys and composing keyboards can edit the Editable

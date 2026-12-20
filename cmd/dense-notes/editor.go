@@ -40,9 +40,6 @@ type pasteText struct {
 func (p pasteText) Content() string { return p.text }
 
 func (e *input) TypedShortcut(shortcut fyne.Shortcut) {
-	if e.doc != nil {
-		e.doc.heading = nil
-	}
 	// Fyne routes shortcuts to either the focused entry or the canvas.
 	e.commands.TypedShortcut(shortcut)
 	if e.doc != nil {

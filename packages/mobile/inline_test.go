@@ -48,7 +48,7 @@ func TestMobileTypedStarAndPaste(t *testing.T) {
 
 func TestMobileRetypeHeading(t *testing.T) {
 	var e markdown.Edit
-	if err := json.Unmarshal([]byte(RetypeHeading("##### **🍵**", 2)), &e); err != nil || e.Text != "## **🍵**" || e.Start != 3 || e.End != 3 {
+	if err := json.Unmarshal([]byte(RetypeHeading("##### ## **🍵**", 9)), &e); err != nil || e.Text != "## **🍵**" || e.Start != 3 || e.End != 3 {
 		t.Errorf("replacing a heading prefix: %+v, %v", e, err)
 	}
 }
