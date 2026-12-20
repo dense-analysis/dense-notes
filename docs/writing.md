@@ -1,0 +1,107 @@
+# Writing and organizing notes
+
+Start with **All notes** and choose **+**. Give the note a title such as
+`Island weekend`, enter `Travel, Summer` in the tags field and write in the
+body. Dense Notes saves changes on this device as you type, even offline.
+Look for **Saved locally** before closing the app.
+
+- **Desktop** has three panes. Select a view or tag on the left, choose a
+  note in the middle and work on the right. Drag the dividers to make more
+  room. Press Enter in the title field to move to the body.
+- **Android** shows one pane at a time. Tap a note to open it. Use **Edit**
+  to change its title, tags or body. Tap the back arrow to return to the
+  list. To choose a view or tag, tap the menu or the current view name.
+
+## Try a checklist and a table
+
+Paste this example into the body and choose **Preview**.
+
+```markdown
+## Saturday
+
+- [x] Book the ferry
+- [ ] Pack lunch
+  - Sandwiches
+  - Fruit
+
+| Stop | Time |
+| --- | --- |
+| Harbor | 09:15 |
+| Museum | 10:30 |
+
+Meet at the **north gate** near the ~~red~~ blue sign.[^gate]
+
+> Keep the ticket code `A42` handy.
+
+[Timetable](https://example.org/ferry)
+
+[^gate]: The south gate is closed for repairs.
+```
+
+Check **Pack lunch** in the preview, then choose **Edit**. The source now
+reads `- [x] Pack lunch`. To add another task, start a line with `- [ ]`
+and a space. For a table, keep the row of dashes below the column names.
+
+On desktop, choose **…** then **Live preview** to see the source and the
+result side by side as you type. On Android, switch between **Edit** and
+**Preview**. Swipe sideways across a wide table to see more columns.
+
+Both clients use [Goldmark](https://github.com/yuin/goldmark) to read
+GitHub Flavored Markdown and footnotes. They also recognize bare web
+addresses. Only HTTP, HTTPS and email links can open in other apps.
+The preview never runs HTML or downloads remote images. An image appears
+as a link using its description.
+
+## Paste and share
+
+Copy a table or list from a browser or office app. In **Edit**, paste into
+the note body. When the clipboard includes HTML, Dense Notes converts its
+structure to Markdown and discards scripts, fonts, colors and other styles.
+Plain Markdown stays editable. A pasted HTML fragment such as
+`<p><strong>Bring lunch</strong></p>` becomes `**Bring lunch**`.
+
+- **Desktop** opens live preview after a rich paste. Use **Copy Markdown**
+  in the note menu to copy the body without the title or tags.
+- **Linux** needs `xclip` on X11 or `wl-paste` from `wl-clipboard` on
+  Wayland to read the HTML clipboard format. Plain text works without them.
+- **Android** also accepts text from another app's share menu. Choose
+  **Dense Notes**, review the excerpt and tap **Add note**. To send the
+  Markdown body to another app, open **…** and choose **Share Markdown**.
+
+## Find and organize notes
+
+**Search notes** matches text in titles, bodies and tags within the current
+view. It ignores letter case. Switching views clears the search. If a note
+is missing from **All notes**, check **Archived** and **Trash** separately.
+
+- Separate tags with commas. A leading `#` is optional. Select **Travel**
+  and choose **+** to start another note with that tag. **Untagged** shows
+  active notes without tags.
+- Use the pin icon on desktop or **…** then **Pin** on Android. Pinned
+  notes appear first. The **Pinned** view shows just those active notes.
+  On desktop, the sort button beside **+** lets you order notes by last
+  change, creation date or title.
+- Open **…** for note actions. On desktop you can also right-click a note
+  in the list. Choose **Duplicate** on desktop to reuse a checklist with
+  the same tags.
+- Choose **Archive** to put a note aside. Open it in **Archived** and choose
+  **Unarchive** to bring it back.
+- Choose **Move to trash** to remove a note from the list. In **Trash**, use
+  **Restore** or confirm **Delete permanently**. Restoring an archived note
+  returns it to **Archived**. Permanent deletion leaves earlier Git commits
+  and existing backup copies intact.
+
+## Desktop shortcuts
+
+| Action | Windows and Linux | macOS |
+| --- | --- | --- |
+| New note | Ctrl+N | ⌘N |
+| Search | Ctrl+F | ⌘F |
+| Edit or preview | Ctrl+E | ⌘E |
+| Live preview | Ctrl+Shift+E | ⌘Shift+E |
+| Run sync and backup now | Ctrl+S | ⌘S |
+| Settings | Ctrl+, | ⌘, |
+
+Local saving is automatic. See [Sync and recovery](sync.md) to connect a
+Git repository over SSH, set up optional Google Drive backups or recover
+an earlier copy.

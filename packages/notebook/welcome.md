@@ -14,8 +14,10 @@ Write in **Markdown** and keep your notes on this device. You can start offline.
 | `*italic*` | *italic* |
 | `~~done~~` | ~~done~~ |
 
-Paste a table or a list from a web page. The structure stays, and the fonts and colors go.
+Paste a table or a list from a web page. The structure stays, and the fonts
+and colors go.
 
 ## Keep your own copies
 
-Open **Settings** to connect a private Git repository over SSH. Google Drive backups are optional. Your Markdown files are plain text.
+Open **Settings** to connect a private Git repository over SSH. Google Drive
+backups are optional. Your Markdown files are plain text.

@@ -1,4 +1,4 @@
-.PHONY: desktop run test desktop-check android android-check
+.PHONY: desktop run test docs-check desktop-check android android-check
 
 ANDROID_DIR := packages/mobile/android
 APK_DIR := $(ANDROID_DIR)/app/build/outputs/apk
@@ -12,6 +12,11 @@ run: desktop
 test:
 	go test ./...
 	go vet ./...
+
+docs-check:
+	@if git grep --untracked -nIE '.{81}' -- ':(icase)*.md' ':(icase)*.markdown'; then \
+		echo "Wrap the Markdown lines above at 80 characters." >&2; exit 1; \
+	else test $$? -eq 1; fi
 
 desktop-check: desktop
 	DENSE_TEST_DESKTOP="$(CURDIR)/out/dense-notes" go test -count=1 -run TestDesktopRoundTrip -v ./packages/notebook
