@@ -21,6 +21,11 @@ Notes saves changes on this device as you type, even offline. Look for
   arrow to return to the list. To choose a view or tag, tap the menu or the
   current view name.
 
+Each note has a one-line title. The second line shows the local date and
+time of the last edit and the tags that fit. Open the note for the full
+set. The untouched guide has no personal edit time yet. A small ring next
+to a title shows how many tasks are complete.
+
 ## Edit formatted text
 
 The toolbar has two actions, **Checklist** and **Table**. For other
@@ -90,8 +95,8 @@ checkmark. Press Enter on an empty item to leave the list. Bulleted and
 numbered lists also continue on Enter.
 
 To make tasks from existing text, select the lines and choose **Checklist**.
-Click or tap a checkbox to mark the task complete. The count in the note
-list updates as you go.
+Click or tap a checkbox to mark the task complete. The ring in the note
+list fills as you go. It disappears when there are no tasks.
 
 ## Edit a table
 
@@ -133,12 +138,17 @@ not started editing. In **Markdown**, they go below the cursor's line.
 Drag files from a file manager. If an app offers only image pixels,
 save the image to a file and use **Insert image**.
 
-- Click or tap an image to enlarge it. Zoom in and drag to look around.
-  On Android you can pinch or tap to change the zoom.
-- Adjust the width slider to set a percentage of the note's width. The
-  height follows automatically, even when the window changes size.
-- Remove an image to take its link out of this note. Other references,
-  backups and earlier commits can still contain the original.
+- Drag a corner in the note to resize the picture. Its shape stays the
+  same. Its width follows the note when you resize the window.
+- Drag the middle of the picture to move it between blocks. On a touch
+  screen, press and hold first so an ordinary swipe still scrolls.
+  On desktop, press Escape during a drag to cancel it.
+- Click or tap to enlarge a picture. Hold Ctrl and scroll over the image
+  to zoom. Drag to pan. On Android you can also pinch or tap.
+  Zooming leaves the size in the note unchanged.
+- Open the picture and press Delete or use the remove action to remove
+  its link. Other notes, backups and earlier commits can still contain
+  the original. On desktop, Undo restores the link.
 
 Use JPEG, PNG, GIF, WebP, BMP or TIFF files up to 20 MiB and 24 megapixels
 each. The app displays still previews and preserves the original bytes,
@@ -160,7 +170,11 @@ flowchart LR
 
 Formatted mode displays the diagram. Click or tap it to zoom and pan.
 Choose **Edit source** to change the Mermaid text. Leave the block to see
-the updated drawing. You can also use **Markdown** mode at any time.
+the updated drawing. Use **Copy image** in the enlarged view to paste
+the entire rendering into a document. Desktop also accepts Ctrl+C or
+Command+C there. In **Markdown**, select and copy the fenced source
+to paste the code instead. On Android, paste the image before closing
+Dense Notes or replacing the clipboard.
 
 Previews work offline. The renderer covers common diagram types including
 flowcharts, sequences, classes, states, pie charts and mind maps. If a
@@ -195,8 +209,8 @@ Meet at the **north gate** near the ~~red~~ blue sign.[^gate]
 [^gate]: The south gate is closed for repairs.
 ```
 
-Check **Pack lunch**. The note summary changes from **1 of 2 checked**
-to **2 of 2 checked**. The source now reads `- [x] Pack lunch`. Select
+Check **Pack lunch**. The half-filled ring in the list fills completely.
+The source now reads `- [x] Pack lunch`. Select
 the time next to **Museum** and change it. Dense Notes maintains the
 column dividers and the row of dashes under the headings.
 
@@ -205,6 +219,23 @@ GitHub Flavored Markdown and footnotes. They also recognize bare web
 addresses. Only HTTP, HTTPS and email links can open in other apps.
 The editor never runs HTML or downloads remote images. An image appears
 as a link using its description unless it is a local Dense Notes image.
+
+## Select and copy
+
+Drag over text on desktop, or hold Shift and click or use the arrow
+keys to extend the selection. On Android, press and hold a word, then
+adjust the selection handles. Delete, cut or type over selected text.
+Android handles work within one block or cell. Use **Select all** for
+the whole note or switch to **Markdown** to select parts of several
+paragraphs on Android.
+
+**Formatted** copies HTML for rich text destinations, including emphasis,
+lists and tables. A selection containing a diagram embeds its drawing in
+the HTML. For a diagram alone, Dense Notes also offers an image format.
+**Markdown** copies the selected text exactly as written, including
+formatting marks. The receiving app decides which format to use.
+Clipboard data can leave the encrypted notebook. Take care when copying
+sensitive material, especially with clipboard history enabled.
 
 ## Paste and share
 

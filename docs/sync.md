@@ -42,10 +42,14 @@ new devices, moved notebooks and recovery. If secure storage is unavailable,
 locked or cleared, enter the password again. The app retries saving access
 after a successful manual unlock.
 
-To require the password next time, choose **Settings → Forget saved unlock**.
-Your notes stay open until you close the desktop window or use Back from
-the main Android list. This affects only this device. The next successful
-password entry remembers it again.
+There is no sign-in setting to enable. If Linux has no Secret Service,
+Dense Notes also tries the system's user credential service. A locked
+keyring still needs to be unlocked. If neither service is available, the
+notebook stays usable and encrypted. You will need the password again.
+
+On desktop, choose the sync icon to check both destinations. If neither
+is set up, **Open Settings** leads to the repository and backup options.
+You can also close the dialog and continue working offline.
 
 ### Upgrade a plaintext notebook
 
@@ -309,7 +313,7 @@ Start-Process .\out\dense-notes.exe -Wait
 - **Asked for the password again.** Check that your system credential
   store is unlocked and accessible. On Linux, check for a default Secret
   Service keyring that unlocks at login. On desktop, moving the notebook
-  changes its identity. To force a manual unlock if Settings is unavailable,
+  changes its identity. If a saved unlock record is damaged,
   close Dense Notes and remove only `device.unlock` from the notebook
   folder. Keep `notes/vault` intact. This cannot reset a lost password.
 - **Unlock failed.** Check the password, keyboard layout and saved entry.

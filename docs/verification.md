@@ -4,6 +4,75 @@ This page records which checks ran for each Dense Notes build and how
 to repeat the checks. See [Build Dense Notes](build.md) for the required
 tools and [How Dense Notes works](implementation.md) for the source history.
 
+## Automatic unlock and editing
+
+We used a private D-Bus session and a test Secret Service under Weston.
+Setup enrolled the desktop without a preference change. Opening the app
+again survived a brief service failure. A locked keyring blocked fallback.
+After deleting or damaging a local record, entering the password restored
+automatic unlock. A piped password left saved access alone.
+
+On X11 we set up a fresh notebook with an isolated GNOME Keyring 48.
+Two cold starts opened the welcome note without another password prompt.
+Under Wine we stored, read, replaced and deleted a test credential.
+
+We ran [the restart test][restart] as an unprivileged user with no
+Secret Service. A private instance of systemd 257 served credentials
+over its Unix socket with a disposable host key. Reopening worked offline.
+Another Unix user and a different notebook ID could not use the credential.
+Use `DENSE_TEST_SYSTEMD_CREDENTIALS=1` only with an isolated store.
+
+[restart]: ../packages/notebook/desktop_linux_test.go
+
+On X11 we dragged images by the middle and corners, zoomed with Ctrl and
+the wheel, then used Delete and Undo. In the desktop test driver we ran
+ten Enter and Backspace pairs above a 3200 by 1200 PNG. The number of
+preview reloads fell from 20 to zero. Across three runs, median time fell
+from 4.49 seconds to 95 milliseconds with synchronous preview loading.
+These measurements cover the test driver. Real window timings vary.
+The [regression tests][pictures] check reuse, duplicate links, changed
+notes during a drag and Windows line endings.
+
+[pictures]: ../cmd/dense-notes/image_drag_test.go
+
+On Wayland we selected styled text across paragraphs, copied HTML,
+deleted the selection and undid the edit. Markdown copy kept the exact
+source. Native clipboard tests covered X11, Weston and Windows under
+Wine. We opened the Mermaid viewer on X11 and copied a diagram using
+both the button and Ctrl+C. The PNGs matched. We pasted into LibreOffice
+Writer, saved a DOCX and reopened it. It contained one graphic with all
+1158 by 240 pixels matching the original rendering.
+
+The AppImage initially lost plain Markdown on Wayland when checking
+for HTML took keyboard focus. The [Wayland test][wayland] now pastes
+a diagram, replaces the clipboard and copies the source back. It passed
+after the editor started reading the plain text first. We also checked
+the formatted PNG against the X11 rendering, reopened the AppImage with
+GNOME Keyring and made a new offline edit.
+
+[wayland]: ../packaging/check-wayland.sh
+
+We checked offline sync setup and Settings at 820 by 512 pixels. We
+resized the two-line note rows, checked progress rings and tested long
+tags with two-digit overflow counts. The packaged AppImage passed the
+native Wayland checks. Linux and Windows under Wine synced over test SSH
+with an unavailable backup destination. We cross-compiled both macOS
+architectures. We did not test native Windows, macOS or Microsoft Word.
+
+The Android 10 emulator caught two errors. Long press read the wrong
+text to find word boundaries, and image accessibility controls used
+invalid action IDs. After both fixes, instrumentation passed selection,
+image gestures, diagram copy, compact rows, Keystore restart, encrypted
+backup, export and a two-way Git exchange over SSH with a desktop peer.
+APK signature and 16 KiB alignment checks passed. Lint reported nine
+existing warnings and no errors. We did not use a physical phone or
+live Drive or GitHub LFS credentials.
+
+We ran the Go suite, vet and race checks. Each of the ten patches passed
+focused Go tests. The Android and test sources compiled at each Kotlin
+change using the final Go bindings. We replayed the patches on a clean
+archive of `8f10e69` and compared all 256 files with the working tree.
+
 ## Combined editor workflow
 
 A [desktop test](../cmd/dense-notes/welcome_test.go) edits the actual

@@ -27,6 +27,15 @@ make desktop
 session with OpenGL support. For HTML paste, install `xclip` on X11 or
 `wl-clipboard` on Wayland. Plain text paste works without these helpers.
 
+For formatted copy, the Linux client loads GTK 3 at runtime to offer
+HTML, text and diagram PNGs together. Without GTK 3 it tries `xclip`
+or `wl-copy` for a single format. There is no new build dependency.
+
+For automatic unlock, use a Secret Service keyring that opens at login.
+When the service is absent, the client can also use `systemd-creds`
+with user credentials on systemd 256 or newer. This requires a working
+credentials service. See [automatic unlock](sync.md#automatic-unlock).
+
 ### Linux icon and installation
 
 Wayland matches the window to `app.densenotes.desktop`. The portable

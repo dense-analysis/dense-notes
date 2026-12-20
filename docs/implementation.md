@@ -63,6 +63,15 @@ disk write fails, the editor keeps the draft and retries before closing or
 switching notes. A file lock prevents two desktop windows from writing to
 the same notebook.
 
+Desktop toolbars and action groups follow the [eight-unit gap][spacing]
+between adjacent buttons. Main controls sit at least 12 units from the
+window edge. The [desktop panels](../cmd/dense-notes/panel.go) give the
+title, scrollable body and actions the same side margins. Android uses
+[48 dp action targets and 8 dp spacing][targets].
+
+[spacing]: https://learn.microsoft.com/windows/apps/design/basics/content-basics
+[targets]: https://support.google.com/accessibility/android/answer/7101858
+
 [Window resizing](../cmd/dense-notes/resize.go) applies the latest pane
 size once per frame. Short single-line labels keep their measured text
 width while there is space. The widget still fills its assigned area
@@ -82,7 +91,10 @@ The native editor starts with formatted blocks and uses a text field for
 the active block. There is no read-only mode. A source switch expands the
 editable region to the whole note. Chips let users add, edit or remove
 individual tags. The list uses the Markdown parser to count only actual
-task markers, skipping examples in code blocks.
+task markers, skipping examples in code blocks. The two-line note rows
+reserve space for the title and last edit and show a progress ring for
+tasks. Rounded tag labels follow `ListItemTags` in [Standard Notes][source].
+The untouched guide keeps its sentinel timestamp across devices.
 
 [Desktop editing](../cmd/dense-notes/document.go) uses UTF-8 byte ranges.
 The app splices the changed span into the source and adjusts offsets of
@@ -171,6 +183,14 @@ that file before inserting an ordinary Markdown image with a title such as
 `"width=75%"`. Resizing changes this percentage. It never resamples the
 stored original. Image file names omit the original name and directory.
 
+[Dragging](../cmd/dense-notes/image_drag.go) previews a width or insertion
+point. Release commits a single Markdown change if the original note is
+still active and unchanged. Moving a link keeps its path, caption and
+width. Each client reuses previews within a note as line offsets change.
+On desktop, repeated links have distinct widgets. Joining lines avoids
+temporarily mounting the whole note in the entry. Neither a line break
+nor a redraw of the parent invalidates an unchanged image texture.
+
 On native Wayland, GLFW ignores drag motion and Fyne reports the pointer
 position from before the drag. [Desktop drops](../cmd/dense-notes/images.go)
 check the native window type and use the active note and editing position
@@ -195,6 +215,23 @@ Diagram editing uses Mermaid source. We may revisit a diagram button if
 we build a visual diagram editor in the future.
 
 [mermaid]: https://github.com/arlintdev/go-mermaid
+
+## Selection and copy
+
+The desktop [selection](../cmd/dense-notes/selection.go) stores cross-block
+endpoints in Markdown bytes. Dragging uses rendered glyph positions.
+The selected blocks stay in place until a replacement needs the native
+text entry. Android uses native selection handles in the active field
+and UTF-16 offsets through the Go bridge.
+
+[Copy conversion](../packages/markdown/copy.go) balances partial inline
+styles, renders safe HTML and embeds local Mermaid drawings in mixed
+selections. A standalone drawing offers PNG, plus a device-independent
+bitmap on Windows. Linux serves clipboard requests from a helper process
+until another owner takes over. It receives data over a pipe. Android
+grants read access to one in-memory PNG through a private content provider.
+The image expires on another Dense Notes copy or process exit. Source
+mode copies ordinary Markdown text without running the HTML renderer.
 
 ## From paste to formatted text
 
@@ -225,7 +262,7 @@ conflict with an edited guide.
 The [guide installer](../packages/notebook/welcome.go) encrypts a copy
 of the original Dense Analysis illustration before saving the note.
 Stable note and image IDs let new devices share the example. An exact
-match for either previous guide, including metadata, qualifies for a
+match for a previous guide, including metadata, qualifies for a
 refresh on unlock. Sync treats this refresh as an unchanged guide when
 a peer has edited or deleted it. A failed refresh leaves the old guide
 available and retries on the next unlock.
@@ -299,12 +336,22 @@ local record permits recovery of that password. Protect the OS login.
 
 Startup authenticates the record, then opens the existing vault with the
 usual password checks. Automatic unlock cannot initiate setup. Failure
-returns to the password form. [Forgetting access][forget] removes the
-local record and the system credential while keeping the session open.
+returns to password recovery. Setup and recovery enroll automatically.
+The desktop worker retries a fast service failure once at login. Android
+retries failed enrollment on resume.
+
+If Linux has no Secret Service, the [credential helper][creds] can seal the
+random device key as a [systemd user credential][systemd]. The client
+checks that decryption works before it writes `device.credential` beside
+`device.unlock`. Both files stay outside the synced and exported data.
+A locked or faulty keyring prevents this fallback. Dense Notes stores
+no plaintext fallback key. See [automatic unlock][automatic] for recovery.
 
 [device]: ../packages/notebook/device.go
 [keystore]: https://developer.android.com/privacy-and-security/keystore
-[forget]: sync.md#automatic-unlock
+[automatic]: sync.md#automatic-unlock
+[creds]: ../packages/credentials/systemd_linux.go
+[systemd]: https://www.freedesktop.org/software/systemd/man/systemd-creds.html
 
 ## How Git reconciles edits
 
