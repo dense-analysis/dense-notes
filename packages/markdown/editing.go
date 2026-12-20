@@ -17,7 +17,7 @@ type Edit struct {
 	Start, End int
 }
 
-// Format applies a toolbar action or handles Enter in a list or heading. An unchanged
+// Format applies a toolbar action or handles a structural newline. An unchanged
 // Text for Enter means the client should insert its ordinary newline.
 func Format(source string, start, end int, action string) Edit {
 	if start > end {
@@ -234,6 +234,16 @@ func (e Edit) enter() Edit {
 	line := strings.TrimSuffix(e.Text[from:to], "\r")
 	match := linePrefix.FindStringSubmatch(line)
 	start, end := from+len(match[0]), from+len(line)
+	if e.Start == end && e.End == end {
+		info := line[len(match[0]):]
+		if strings.HasPrefix(info, "```") || strings.HasPrefix(info, "~~~") {
+			if fence, ok := blockMarker(e.Text, start, ast.KindFencedCodeBlock).(*ast.FencedCodeBlock); ok {
+				// Continue a quote or list without repeating its bullet.
+				indent := match[1] + strings.Repeat(" ", len(match[0])-len(match[1]))
+				return e.openFence(fence, info, indent)
+			}
+		}
+	}
 	if match[2] == "" && match[4] == "" || e.Start < start || e.End > end {
 		return e
 	}
@@ -265,6 +275,43 @@ func (e Edit) enter() Edit {
 		insert += "[ ] "
 	}
 	return e.splitLine(start, end, insert)
+}
+
+func (e Edit) openFence(fence *ast.FencedCodeBlock, info, indent string) Edit {
+	data := []byte(e.Text)
+	_, end := blockRange(data, fence)
+	insert := newline(e.Text) + indent
+	caret := e.Start + len(insert)
+	// The parser may have used a later example's closing line for this
+	// opener. Reuse a closing line only if the following complete blocks
+	// would still be intact without the opener.
+	closed := hasClosingFence(data, fence, end)
+	if closed && strings.Count(e.Text[e.Start:], info[:3]) > 1 {
+		rest := data[e.Start:]
+		doc := parser.Parse(text.NewReader(rest))
+		closed = countFences(doc, rest, 0) <= countFences(fence.OwnerDocument(), data, end)
+	}
+	if !closed {
+		length := 3
+		for length < len(info) && info[length] == info[0] {
+			length++
+		}
+		insert += insert + info[:length]
+	}
+	return Edit{e.Text[:e.Start] + insert + e.Text[e.End:], caret, caret}
+}
+
+func countFences(doc ast.Node, data []byte, from int) int {
+	count := 0
+	_ = ast.Walk(doc, func(node ast.Node, entering bool) (ast.WalkStatus, error) {
+		if f, ok := node.(*ast.FencedCodeBlock); entering && ok && f.Pos() >= from {
+			if _, end := blockRange(data, f); hasClosingFence(data, f, end) {
+				count++
+			}
+		}
+		return ast.WalkContinue, nil
+	})
+	return count
 }
 
 // InlineBreak inserts a line break at source offsets in the active text.

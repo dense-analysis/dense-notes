@@ -400,6 +400,30 @@ class SmokeTest : Instrumentation() {
         check(source == "- [ ] ## Task" && field().text.toString() == "## Task")
     }
 
+    private fun codeFences(context: ContextThemeWrapper) {
+        var source = ""
+        val page = MarkdownEditor(context, "") { source = it }
+        fun field() = page.descendants().filterIsInstance<MarkdownInput>().single()
+        fun type(text: String) {
+            val ime = checkNotNull(field().onCreateInputConnection(EditorInfo()))
+            for (c in text) check(ime.commitText(c.toString(), 1))
+        }
+        for (raw in listOf(false, true)) for (opener in listOf("```python", "~~~typescript")) {
+            page.replace("")
+            page.restore(raw, 0, true)
+            type(opener + "\n")
+            val fence = opener.take(3)
+            check(source == "$opener\n\n$fence" && page.caret == opener.length + 1) { source }
+            type("*literal*\n")
+            check(source == "$opener\n*literal*\n\n$fence" && field().text.toString() == source)
+            check(page.caret == source.indexOf("\n$fence"))
+            // Enter on an already paired opener inserts just one line.
+            page.restore(raw, opener.length, true)
+            type("\n")
+            check(source == "$opener\n\n*literal*\n\n$fence" && page.caret == opener.length + 1)
+        }
+    }
+
     private fun newlines(context: ContextThemeWrapper) {
         var text = ""
         val page = MarkdownEditor(context, "") { text = it }
@@ -761,6 +785,7 @@ class SmokeTest : Instrumentation() {
                     typedStars(themed)
                     checkedTasks(themed)
                     retypeHeading(themed)
+                    codeFences(themed)
                     newlines(themed)
                     formatting(themed)
                     val page = MarkdownEditor(themed, source) { edited = it }

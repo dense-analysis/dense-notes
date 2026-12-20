@@ -64,6 +64,16 @@ same Markdown. Opening a different note starts in formatted mode.
 You can scroll past the last line to leave room for the cursor above
 the bottom edge. The extra space adds no text to your note.
 
+## Start a code block
+
+Type three backticks or three tildes at the start of a line. You can
+include a language, as in ```` ```python ```` or `~~~typescript`.
+Press Enter at the end of that line. The editor puts the cursor inside
+the block and adds a matching closing line if one is missing.
+
+This works in both modes. To continue writing below the block, move to
+the end of its closing line and press Enter.
+
 ## Make a checklist
 
 Choose **Checklist** on a blank line and type a task. Ticking the checkbox

@@ -132,6 +132,13 @@ between UTF-16 and UTF-8. The Enter action checks for a list item with
 the Markdown parser so examples in code blocks stay literal. For a task
 it keeps the existing marker and starts the next item unchecked.
 
+Enter after an opening code fence inserts a blank line and, if needed,
+a matching closing fence. The parser distinguishes an opening fence from
+an example inside code or a closing line. If more fences follow, the
+editor checks whether reusing a closing line would swallow an existing
+code block or diagram. Tables and pictures also use the fence boundaries
+when choosing an insertion point.
+
 Completed tasks use a strikethrough on the label in both the editor and
 the preview. Toggling a checkbox only changes the task marker in the
 source. The clients keep explicit inline strikethrough independent of

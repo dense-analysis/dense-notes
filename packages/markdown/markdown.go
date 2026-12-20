@@ -91,6 +91,16 @@ func lineEnd(data []byte, pos int) int {
 	return len(data)
 }
 
+// Goldmark excludes the closing fence from the content lines. Only a
+// closed block has non-whitespace after its final line inside blockRange.
+func hasClosingFence(data []byte, fence *ast.FencedCodeBlock, end int) bool {
+	last := fence.Pos()
+	if lines := fence.Lines(); lines.Len() > 0 {
+		last = lines.At(lines.Len() - 1).Start
+	}
+	return len(bytes.TrimSpace(data[lineEnd(data, last):end])) != 0
+}
+
 // Goldmark's segments hold the content, without block markers. Extend them
 // to whole source lines so editing a rendered block also edits its syntax.
 func blockRange(data []byte, node ast.Node) (int, int) {

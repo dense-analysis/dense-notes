@@ -4,6 +4,14 @@ This page records which checks ran for each Dense Notes build and how
 to repeat the checks. See [Build Dense Notes](build.md) for the required
 tools and [How Dense Notes works](implementation.md) for the source history.
 
+## Code blocks on Enter
+
+[Shared tests](../packages/markdown/editing_test.go) cover backticks,
+tildes, language names, longer fences, lists, quotes, indentation, CRLF
+and existing closing lines. We tested adding a fence above an existing
+diagram and between examples. Desktop and Android tests checked literal
+code, the caret position and surrounding paragraphs in both modes.
+
 ## Changing heading levels
 
 [Heading tests](../cmd/dense-notes/heading_test.go) cover levels one

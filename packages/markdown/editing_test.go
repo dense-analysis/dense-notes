@@ -158,3 +158,39 @@ func TestRetypeHeading(t *testing.T) {
 		}
 	}
 }
+
+func TestOpenCodeFence(t *testing.T) {
+	for _, tc := range []struct{ before, after string }{
+		{"```¦", "```\n¦\n```"},
+		{"~~~¦", "~~~\n¦\n~~~"},
+		{"```python¦", "```python\n¦\n```"},
+		{"~~~typescript¦\nFollowing", "~~~typescript\n¦\n~~~\nFollowing"},
+		{"Before\r\n```` c++ title=hello¦\r\nNext", "Before\r\n```` c++ title=hello\r\n¦\r\n````\r\nNext"},
+		{"  ~~~~text¦", "  ~~~~text\n  ¦\n  ~~~~"},
+		{"> ```mermaid¦", "> ```mermaid\n> ¦\n> ```"},
+		{"- ~~~sh¦", "- ~~~sh\n  ¦\n  ~~~"},
+		{"~~~go¦\n~~~", "~~~go\n¦\n~~~"},
+		{"~~~go¦\nx\n~~~\n~~~py\ny\n~~~", "~~~go\n¦\nx\n~~~\n~~~py\ny\n~~~"},
+		{"```¦\n```\n\n```\ny\n```", "```\n¦\n```\n\n```\ny\n```"},
+		{"~~~ts¦\nNext\n~~~py\nx\n~~~", "~~~ts\n¦\n~~~\nNext\n~~~py\nx\n~~~"},
+		{"```¦\nNext\n```\nx\n```", "```\n¦\n```\nNext\n```\nx\n```"},
+		{"```go¦\nNext\n```mermaid\ngraph LR\n```", "```go\n¦\n```\nNext\n```mermaid\ngraph LR\n```"},
+		{"```go¦\ntext\n````  \nAfter", "```go\n¦\ntext\n````  \nAfter"},
+		{"~~~js¦\n```", "~~~js\n¦\n~~~\n```"},
+		{"~~~js¦\n", "~~~js\n¦\n~~~\n"},
+		{"```go\n~~~json¦\n```", "```go\n~~~json¦\n```"},
+		{"```go\nx\n```¦", "```go\nx\n```¦"},
+		{"```py¦thon", "```py¦thon"},
+		{"```a`b¦", "```a`b¦"},
+		{"text ~~~¦", "text ~~~¦"},
+		{"~~¦", "~~¦"},
+		{"    ```¦", "    ```¦"},
+	} {
+		before, after, _ := strings.Cut(tc.before, "¦")
+		edit := Format(before+after, len(before), len(before), "enter")
+		got := edit.Text[:edit.Start] + "¦" + edit.Text[edit.End:]
+		if got != tc.after || edit.Start != edit.End {
+			t.Errorf("Enter at %q produced %q, want %q", tc.before, got, tc.after)
+		}
+	}
+}

@@ -232,15 +232,8 @@ func insertionOffset(source string, pos int) int {
 				return ast.WalkSkipChildren, nil
 			}
 			at = end
-			if fence, ok := node.(*ast.FencedCodeBlock); ok {
-				// Goldmark excludes the closing fence from the content lines.
-				last := fence.Pos()
-				if lines := fence.Lines(); lines.Len() > 0 {
-					last = lines.At(lines.Len() - 1).Start
-				}
-				if strings.TrimSpace(source[lineEnd(data, last):end]) == "" {
-					at = start
-				}
+			if fence, ok := node.(*ast.FencedCodeBlock); ok && !hasClosingFence(data, fence, end) {
+				at = start
 			}
 			return ast.WalkStop, nil
 		}

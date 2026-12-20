@@ -115,8 +115,8 @@ func TestLiveBlockStyles(t *testing.T) {
 		if e.live.active() || !strings.Contains(e.Text, "_literal_ *text*") {
 			t.Fatalf("rewrote %s source: %q", language, e.Text)
 		}
-		enter()
-		test.Type(e, "```")
+		e.TypedKey(&fyne.KeyEvent{Name: fyne.KeyDown})
+		e.TypedKey(&fyne.KeyEvent{Name: fyne.KeyEnd})
 		enter()
 		test.Type(e, "_styled_")
 		if e.Text != "styled" || !e.live.active() {
@@ -226,5 +226,84 @@ func TestTypedOpeningStar(t *testing.T) {
 	test.Type(e, "Before ")
 	if ui.selected.Text != "Before **label**" {
 		t.Fatalf("typing before a styled span changed it to %q", ui.selected.Text)
+	}
+}
+
+func TestFenceBeforeFollowingParagraph(t *testing.T) {
+	ui, _ := testWindow(t)
+	ui.create()
+	ui.focusBody()
+	e, d := ui.body, ui.doc
+	press := func(key fyne.KeyName) { e.TypedKey(&fyne.KeyEvent{Name: key}) }
+	const before, after = "Above\n\n", "\nBelow"
+	for _, tc := range []struct{ open, close string }{
+		{"```", "```"}, {"~~~", "~~~"}, {"````go", "````"}, {"~~~text", "~~~"},
+	} {
+		d.store(before + after)
+		d.place(len(before), false)
+		test.Type(e, tc.open)
+		press(fyne.KeyReturn)
+		inside := before + tc.open + "\n"
+		if !d.literal || e.live.active() || ui.selected.Text != inside+"\n"+tc.close+after ||
+			d.cursor() != len(inside) || e.CursorRow != 1 || e.CursorColumn != 0 {
+			t.Fatalf("opening %q gave %q at %d, visible row %d col %d", tc.open, ui.selected.Text, d.cursor(), e.CursorRow, e.CursorColumn)
+		}
+		test.Type(e, "- [x] *literal*")
+		press(fyne.KeyEnter)
+		test.Type(e, "_also_")
+		code := inside + "- [x] *literal*\n_also_\n" + tc.close
+		if ui.selected.Text != code+after || !d.literal || e.live.active() {
+			t.Fatalf("Enter modified literal content for %q: %q", tc.open, ui.selected.Text)
+		}
+		press(fyne.KeyDown)
+		press(fyne.KeyEnd)
+		if d.cursor() != len(code) {
+			t.Fatalf("failed to reach closing %q at %d, got %d", tc.close, len(code), d.cursor())
+		}
+		press(fyne.KeyReturn)
+		test.Type(e, "_styled_")
+		if ui.selected.Text != code+"\n_styled_"+after || !e.live.active() || d.literal {
+			t.Fatalf("exit from %q gave %q", tc.open, ui.selected.Text)
+		}
+	}
+}
+
+func TestSourceFenceEnter(t *testing.T) {
+	ui, _ := testWindow(t)
+	ui.create()
+	ui.focusBody()
+	ui.toggleSource()
+	e := ui.body
+	test.Type(e, "~~~go")
+	e.TypedKey(&fyne.KeyEvent{Name: fyne.KeyReturn})
+	if e.Text != "~~~go\n\n~~~" || ui.selected.Text != e.Text || e.byteOffset() != len("~~~go\n") {
+		t.Fatalf("source fence %q at %d", e.Text, e.byteOffset())
+	}
+	e.TypedShortcut(&fyne.ShortcutUndo{})
+	if e.Text != "~~~go" || e.byteOffset() != len(e.Text) {
+		t.Fatalf("undo did not restore opening fence: %q at %d", e.Text, e.byteOffset())
+	}
+}
+
+func TestEnterWithExistingClosingFence(t *testing.T) {
+	ui, _ := testWindow(t)
+	ui.create()
+	ui.focusBody()
+	e, d := ui.body, ui.doc
+	for _, source := range []bool{false, true} {
+		if d.source != source {
+			ui.toggleSource()
+		}
+		for _, parts := range [][2]string{
+			{"Intro\n\n```go", "\nfmt.Println(42)\n````\nAfter"},
+			{"Intro\n~~~", "\n~~~\nAfter"},
+		} {
+			d.store(parts[0] + parts[1])
+			d.place(len(parts[0]), false)
+			e.TypedKey(&fyne.KeyEvent{Name: fyne.KeyReturn})
+			if ui.selected.Text != parts[0]+"\n"+parts[1] || d.cursor() != len(parts[0])+1 || !d.literal {
+				t.Errorf("source=%t, Enter duplicated a fence or moved the caret: %q at %d", source, ui.selected.Text, d.cursor())
+			}
+		}
 	}
 }
