@@ -29,3 +29,18 @@ func TestCFHTMLFallback(t *testing.T) {
 		}
 	}
 }
+
+func TestCFHTMLDocument(t *testing.T) {
+	const fragment = "<p>🍃 <em>café 茶</em></p>"
+	doc := cfHTMLDocument(fragment)
+	if cfHTMLFragment(doc) != fragment {
+		t.Fatal("could not read the written fragment", doc)
+	}
+	var start, end, first, last int
+	if _, err := fmt.Sscanf(doc, "Version:1.0\r\nStartHTML:%d\r\nEndHTML:%d\r\nStartFragment:%d\r\nEndFragment:%d\r\n", &start, &end, &first, &last); err != nil {
+		t.Fatal(err)
+	}
+	if doc[first:last] != fragment || doc[start:start+6] != "<html>" || doc[end-7:end] != "</html>" || doc[end:] != "\x00" {
+		t.Fatal("Windows byte offsets disagree with UTF-8 data", doc)
+	}
+}

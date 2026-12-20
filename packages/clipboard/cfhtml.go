@@ -1,6 +1,7 @@
 package clipboard
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -39,4 +40,16 @@ func cfHTMLFragment(data string) string {
 		return data[len(header):]
 	}
 	return ""
+}
+
+// Windows offsets are UTF-8 byte counts measured from the start of the
+// fixed-width header. Do not count the final NUL as part of the document.
+func cfHTMLDocument(fragment string) string {
+	const header = "Version:1.0\r\nStartHTML:%010d\r\nEndHTML:%010d\r\nStartFragment:%010d\r\nEndFragment:%010d\r\n"
+	const before = "<html><head><meta charset=\"utf-8\"></head><body><!--StartFragment-->"
+	const after = "<!--EndFragment--></body></html>"
+	start := len(fmt.Sprintf(header, 0, 0, 0, 0))
+	first := start + len(before)
+	last := first + len(fragment)
+	return fmt.Sprintf(header, start, last+len(after), first, last) + before + fragment + after + "\x00"
 }
