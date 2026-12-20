@@ -5,6 +5,15 @@ These instructions apply throughout this repository.
 ## Commits
 
 - Use Conventional Commit style.
+- Offer a patch and a matching commit message for each proposed commit.
+  Save both files in `.ignored/` at the repository root.
+- Check the working tree and index before giving commands. For edits already
+  in the working tree, use `git apply --cached` to stage only the patch.
+  Verify it first with `git apply --cached --check`. Use `git apply --index`
+  only when the edits still need to be applied to both the files and index.
+- Write the exact staging and `git commit -F` commands in chat using the
+  paths in `.ignored/`. If the patch is already staged, skip the apply step.
+  Keep unrelated staged changes out of the proposed commit.
 
 ## Documentation
 

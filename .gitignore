@@ -7,3 +7,4 @@ packages/mobile/android/**/build/
 packages/mobile/android/app/libs/
 *.log
 .DS_Store
+.ignored/
