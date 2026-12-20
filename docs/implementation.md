@@ -216,6 +216,14 @@ existing notebook, the original guide is a known common version. This
 keeps a fresh installation from restoring a deleted guide or creating a
 conflict with an edited guide.
 
+The [guide installer](../packages/notebook/welcome.go) encrypts a copy
+of the original Dense Analysis illustration before saving the note.
+Stable note and image IDs let new devices share the example. An exact
+match for either previous guide, including metadata, qualifies for a
+refresh on unlock. Sync treats this refresh as an unchanged guide when
+a peer has edited or deleted it. A failed refresh leaves the old guide
+available and retries on the next unlock.
+
 [The vault](../packages/notebook/vault.go) derives a 256-bit AES key with
 Argon2id using the second [RFC 9106 profile][argon]. Version 1 fixes the
 cost at 64 MiB, three passes and four lanes with a random 16-byte salt.

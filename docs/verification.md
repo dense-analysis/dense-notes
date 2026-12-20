@@ -4,6 +4,16 @@ This page records which checks ran for each Dense Notes build and how
 to repeat the checks. See [Build Dense Notes](build.md) for the required
 tools and [How Dense Notes works](implementation.md) for the source history.
 
+## Welcome note
+
+[Guide tests](../packages/notebook/welcome_test.go) checked the sample
+blocks, diagram rendering, encrypted files, plaintext ZIP contents and
+first sync over SSH. We reopened both earlier templates with saved unlock,
+kept edits, pins and deletions, and left a different image at the same
+path untouched. The upgrade converged without an extra Git commit.
+We also opened the sample on desktop and checked the Android image and
+diagram previews.
+
 ## Scrolling across tables
 
 [Desktop scroll tests](../cmd/dense-notes/scroll_test.go) reproduced

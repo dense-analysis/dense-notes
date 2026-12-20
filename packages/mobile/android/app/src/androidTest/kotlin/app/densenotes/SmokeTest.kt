@@ -55,6 +55,7 @@ import javax.crypto.SecretKeyFactory
 // In-process only. No test documents provider is registered on the device.
 private const val AUTHORITY = "app.densenotes.test.documents"
 private const val PASSWORD = "dense-fixture-42"
+private const val WELCOME_IMAGE = "images/9551c555-9ed6-4dec-a0f6-9c994ca4b672.png"
 
 private class BackupProvider(private val destination: File) : DocumentsProvider() {
     override fun onCreate() = true
@@ -633,8 +634,13 @@ class SmokeTest : Instrumentation() {
         check(progress == (0L..5L).toList())
         ZipFile(archive).use { zip ->
             val entries = zip.entries().asSequence().toList()
-            check(entries.size == 5 && entries.all { it.name.startsWith("notes/") && it.name.endsWith(".md") })
-            val files = entries.map { entry -> zip.getInputStream(entry).bufferedReader().use { it.readText() } }
+            val notes = entries.filter { it.name.startsWith("notes/") && it.name.endsWith(".md") }
+            check(entries.size == 6 && notes.size == 5)
+            val image = requireNotNull(zip.getEntry("notes/$WELCOME_IMAGE"))
+            val png = zip.getInputStream(image).use { it.readBytes() }
+            check(decodePicture(png, 1_000_000).width > 0)
+            check(!png.contentEquals(File(folder, image.name).readBytes()))
+            val files = notes.map { entry -> zip.getInputStream(entry).bufferedReader().use { it.readText() } }
             check(files.any { it.endsWith("First version") && "\"Trashed\":true" in it })
             check(files.any { it.endsWith("Older note") && "\"Archived\":true" in it })
             check(files.any { "Simple text" in it } && files.none { PASSWORD in it || "\"Revision\":" in it })
@@ -752,6 +758,26 @@ class SmokeTest : Instrumentation() {
         }
     }
 
+    private fun welcome(client: Client) {
+        val source = JSONArray(client.list("All notes", "")).getJSONObject(0).getString("Text")
+        check(WELCOME_IMAGE in source)
+        val blocks = JSONArray(Mobile.parse(source))
+        val diagram = (0 until blocks.length()).map(blocks::getJSONObject).first { it.getString("Kind") == "mermaid" }
+        val code = diagram.getJSONArray("Runs").getJSONObject(0).getString("Text")
+        check(decodePicture(client.thumbnail(WELCOME_IMAGE), 1_000_000).width > 0)
+        check(decodePicture(Mobile.diagram(code), 1_000_000).width > 0)
+        var failure: Throwable? = null
+        runOnMainSync {
+            failure = runCatching {
+                val page = MarkdownEditor(ContextThemeWrapper(targetContext, R.style.AppTheme), source, client) {}
+                for (action in listOf("View image", "View Mermaid diagram")) {
+                    check(page.descendants().any { it.contentDescription == action && it.isClickable })
+                }
+            }.exceptionOrNull()
+        }
+        failure?.let { throw it }
+    }
+
     private fun offlineMarkdown() {
         val credits = Mobile.credits()
         check("Standard Notes" in credits && "Dense Analysis" in credits && "Free Software Foundation" in credits)
@@ -823,6 +849,7 @@ class SmokeTest : Instrumentation() {
             check(Mobile.needsSetup(folder.absolutePath))
             val client = Mobile.open(folder.absolutePath, PASSWORD, true, uploader)
             try {
+                welcome(client)
                 val note = JSONObject(client.create("test")).put("Title", "Offline check").put("Text", edited)
                 val saved = client.save(note.toString())
                 val path = "notes/" + JSONObject(saved).getString("ID") + ".md"
@@ -840,8 +867,10 @@ class SmokeTest : Instrumentation() {
                     awaitBackup(client, "Updated ")
                     ZipFile(output).use { zip ->
                         val entries = zip.entries().asSequence().toList()
-                        check(entries.size == 3 && zip.getEntry("notes/vault") != null)
+                        check(entries.size == 4 && zip.getEntry("notes/vault") != null)
                         check(entries.count { it.name.startsWith("notes/") && it.name.endsWith(".md") } == 2)
+                        val image = requireNotNull(zip.getEntry("notes/$WELCOME_IMAGE"))
+                        check(zip.getInputStream(image).use { it.readBytes() }.contentEquals(File(folder, image.name).readBytes()))
                         val entry = requireNotNull(zip.getEntry(path))
                         val backup = zip.getInputStream(entry).bufferedReader().use { it.readText() }
                         check("Offline check" !in backup && "Simple text" !in backup && PASSWORD !in backup)

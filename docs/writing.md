@@ -4,6 +4,11 @@
 If a note shows **Conflict**, [compare versions](sync.md#resolve-a-conflict)
 and choose the ones to keep.
 
+Open **Welcome to Dense Notes** to try the editor on a sample trip.
+You can change the checklist, route table, picture and Mermaid diagram
+in that note. It saves and syncs like your other notes. An update can
+refresh an untouched sample. Your edits and deletions stay in place.
+
 Start with **All notes** and choose **+**. Give the note a title such as
 `Island weekend`, add a tag such as `Travel` and write in the body. Dense
 Notes saves changes on this device as you type, even offline. Look for

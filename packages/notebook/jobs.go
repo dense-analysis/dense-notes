@@ -3,7 +3,6 @@ package notebook
 import (
 	"archive/zip"
 	"context"
-	_ "embed"
 	"errors"
 	"fmt"
 	"maps"
@@ -226,24 +225,16 @@ func openApp(dir string, password []byte, setup bool, upload Upload) (*Book, err
 	if err != nil {
 		return nil, err
 	}
-	if first {
-		if err = b.write(initialWelcome()); err != nil {
+	if first || isPreviousWelcome(b.notes[welcomeID]) {
+		// Failure to refresh an old example must never block access to
+		// existing notes. The old guide stays intact for the next open.
+		if err := b.writeWelcome(); err != nil && first {
 			b.Close()
 			return nil, err
 		}
 	}
 	b.Start(upload)
 	return b, nil
-}
-
-const welcomeID = "2e965580-4b54-4c25-97d6-bb7c12dd36ba"
-
-//go:embed welcome.md
-var welcome string
-
-// Every installation starts with this exact note, including its timestamp.
-func initialWelcome() Note {
-	return Note{ID: welcomeID, Tags: []string{"Guide"}, Title: "Welcome to Dense Notes", Text: welcome, Updated: 1}
 }
 
 // A fresh device has not fetched the branch yet, but both sides already

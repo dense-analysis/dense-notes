@@ -220,11 +220,10 @@ func TestWindowsTextStableAcrossGitAndRestart(t *testing.T) {
 func TestFreshInstallJoinsExistingGuide(t *testing.T) {
 	s, repo := sshRepository(t)
 	desktop := testBook(t, s)
-	n := initialWelcome()
-	if err := desktop.write(n); err != nil {
+	if err := desktop.writeWelcome(); err != nil {
 		t.Fatal(err)
 	}
-	n = desktop.notes[welcomeID]
+	n := desktop.notes[welcomeID]
 	for _, action := range []string{"edited", "trashed", "deleted"} {
 		switch action {
 		case "edited":
@@ -241,7 +240,7 @@ func TestFreshInstallJoinsExistingGuide(t *testing.T) {
 		syncNow(t, desktop)
 		before := gitCommand(t, repo, "rev-parse", "main")
 		device := testBook(t, s)
-		if err := device.write(initialWelcome()); err != nil {
+		if err := device.writeWelcome(); err != nil {
 			t.Fatal(err)
 		}
 		syncNow(t, device)

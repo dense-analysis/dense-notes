@@ -252,6 +252,14 @@ func same(a, b Note) bool {
 // Stamping legacy Trash independently on two devices isn't a user edit.
 // Prefer a shared timestamp over a local migration of the same note.
 func unchanged(a, b Note) bool {
+	// A device updating its untouched guide has made no user edit.
+	// Keep strict equality for Git blobs and backup file verification.
+	if isPreviousWelcome(a) {
+		a = initialWelcome()
+	}
+	if isPreviousWelcome(b) {
+		b = initialWelcome()
+	}
 	a.TrashedAt = b.TrashedAt
 	return same(a, b)
 }
@@ -334,6 +342,9 @@ func (b *Book) merge(base, remote map[string]Note) error {
 			continue
 		}
 		l, old := b.notes[id], base[id]
+		if isPreviousWelcome(r) && same(l, initialWelcome()) {
+			continue
+		}
 		if same(l, r) || same(r, old) || (unchanged(r, old) && !unchanged(l, old)) {
 			continue
 		}

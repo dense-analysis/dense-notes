@@ -1,24 +1,79 @@
-Write in **Markdown** and keep your notes on this device. You can start offline.
+# A morning on the lake
 
-## Try a checklist
+Try editing this note. Your changes save **on this device**, even offline.
+Switch to **Markdown** to see the source. Switch back to **Formatted** to
+keep working here.
 
-- [x] Open your first note
-- [ ] Check this task
-- [ ] Create a note with the + button
+![Sunrise](images/9551c555-9ed6-4dec-a0f6-9c994ca4b672.png "width=85%")
 
-## Markdown at a glance
+Open the picture to zoom and pan. Drag the slider to resize it. Drop in
+another picture or choose **Insert image** from the note menu.
 
-| Type | Result |
-| --- | --- |
-| `**bold**` | **bold** |
-| `*italic*` | *italic* |
-| `~~done~~` | ~~done~~ |
+## Pack for two
 
-Paste a table or a list from a web page. The structure stays, and the fonts
-and colors go.
+- [x] Book the **red canoe**
+- [ ] Fill two water bottles
+- [ ] Pack _apples_ and ~~cake~~ sandwiches
 
-## Keep your own copies
+Tick a box to cross out a task. Press Enter after a task to add another.
+Press Enter on an empty item to leave the list.
 
-Open **Settings** to connect a private Git repository over SSH. Google Drive
-backups are optional. Use the same notebook password on every device.
-Save it in your password manager. Dense Notes cannot recover it.
+## Plan the route
+
+| Stop | Arrive | Bring |
+| --- | ---: | --- |
+| Boat house | 07:00 | Paddles |
+| Pine Island | 07:30 | Breakfast |
+| Lookout | 08:15 | Camera |
+
+Select a cell to edit it. Add a row or column, or use **Remove**.
+The **Checklist** and **Table** buttons start new ones.
+
+```mermaid
+flowchart LR
+    A[Boat house] --> B[Pine Island]
+    B --> C[Lookout]
+    C --> A
+```
+
+Open the diagram to look around. Choose **Edit source** to change the route.
+
+### Try the editor
+
+1. Type `*lake*` for **bold** or `_sunrise_` for _italics_.
+2. Type `~~late~~` for ~~late~~ or use backticks for `inline code`.
+3. Put the cursor before the first letter of this heading and type `##`
+   to make it a second-level heading.
+
+> Leave the shore a little cleaner than you found it.[^shore]
+
+Start a line with three backticks or tildes and a language name. Press
+Enter to add the closing line and start typing code.
+
+~~~python
+stops = ["Boat house", "Pine Island", "Lookout"]
+for stop in stops:
+    print(stop)
+~~~
+
+Paste a table or list from a web page to keep the structure without the
+fonts and colors. Try a [Markdown guide](https://commonmark.org/help/)
+or a plain link like https://commonmark.org/.
+
+---
+
+## Find, sync and export
+
+- Search for `canoe` or open the **Guide** tag. Add a tag of your own.
+- Pin a favorite note, archive it or move it to Trash. Restore it there
+  before the retention period ends.
+- In **Settings**, connect your own Git repository for automatic sync.
+  - If two versions conflict, compare them and choose which ones to keep.
+- Google Drive backups are optional and encrypted. **Export** makes a
+  readable ZIP of all notes and their pictures. Keep that ZIP private.
+
+Use the same notebook password on every device. Save it in a password
+manager. Dense Notes cannot reset it. **Forget saved unlock** in Settings
+requires the password the next time you open this notebook.
+
+[^shore]: Bring a spare bag to collect litter on the way back.

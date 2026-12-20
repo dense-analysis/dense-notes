@@ -210,14 +210,6 @@ func decode(file string, data []byte) (Note, error) {
 	n.HasConflict = false
 	n.Revision = revisionID(data)
 	n.Text = string(lines[3])
-	// Avoid a conflict with the old built-in guide on the next fresh
-	// device. Only the exact, untouched earlier guide is eligible.
-	if n.ID == welcomeID && n.Updated == 1 {
-		prefix, _, _ := strings.Cut(welcome, "backups are optional.")
-		if n.Text == prefix+"backups are optional. Your Markdown files are plain text.\n" {
-			n.Text = welcome
-		}
-	}
 	return n, nil
 }
 
