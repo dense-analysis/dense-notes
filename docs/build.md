@@ -89,12 +89,14 @@ these copies. The versions and checksums come from go.mod and go.sum.
 - Workers send UI updates through `fyne.Do`. The app declares this in
   Fyne metadata and packaging sets the `migrated_fynedo` build tag.
   This avoids inspecting the call stack on every widget refresh.
-- On Linux the tool adjusts the staged Fyne resize handler. Wayland
-  updates layout immediately and binds the graphics context at paint
-  time. Binding it during each resize can allocate a buffer at an
-  intermediate size. The build stops if the expected call site changes.
-  Check that Linux `platformResize` still only updates the canvas before
-  carrying the change to a new Fyne release. Run `make wayland-check`.
+- Linux packaging adjusts Fyne's Wayland resize and paint paths. The
+  notebook keeps its graphics context current on the UI thread between
+  frames. A driver can otherwise wait until the next swap to resize
+  the drawing surface. Rebinding on each resize event can allocate a
+  buffer too early, so those events only change the canvas layout.
+  GLFW releases the binding when the window is destroyed. X11 keeps
+  Fyne's original behavior. Check both call sites and the single-window
+  assumption when upgrading Fyne. Run `make wayland-check`.
 - The tool losslessly compresses all seven embedded fonts, including
   emoji. It decompresses and compares every byte before building. The
   application restores the original resources at startup. This trades

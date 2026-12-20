@@ -46,7 +46,12 @@ weston --backend=x11-backend.so --socket="$WAYLAND_DISPLAY" \
     --width=1400 --height=900 --idle-time=0 >"$work/weston.log" 2>&1 &
 compositor=$!
 wait_for test -S "$work/$WAYLAND_DISPLAY"
-TMPDIR="$work" WAYLAND_DEBUG=client DISPLAY='' "out/DenseNotes-$(uname -m).AppImage" \
+# Check the actual AppImage against the system EGL implementation. Only
+# this test process loads the forwarding library from the private directory.
+cc -shared -fPIC packaging/testdata/wayland-egl.c -ldl -lEGL \
+    -o "$work/libwayland-egl.so.1"
+TMPDIR="$work" WAYLAND_DEBUG=client DISPLAY='' LD_LIBRARY_PATH="$work" \
+    "out/DenseNotes-$(uname -m).AppImage" \
     --appimage-extract-and-run >"$work/client.log" 2>&1 &
 app=$!
 wait_for grep -Fq 'set_app_id("app.densenotes")' "$work/client.log"
@@ -68,12 +73,19 @@ sleep 0.6
 
 # Resize the illustrated welcome note using Weston's corner drag. Keep
 # the pointer inside the window so this also works without decorations.
+start=$(wc -l <"$work/client.log")
 xdotool mousemove 1100 680 sleep 0.1 keydown Super_L mousedown 3 sleep 0.1
 for step in $(seq 1 20) $(seq 19 -1 0); do
     xdotool mousemove "$((1100 - 10*step))" "$((680 - 7*step))" sleep 0.02
 done
 xdotool mouseup 3 keyup Super_L
 sleep 0.5
+tail -n "+$((start+1))" "$work/client.log" >"$work/drag.log"
+if ! grep -q 'EGL resize current' "$work/drag.log" ||
+    grep -q 'EGL resize detached' "$work/drag.log"; then
+    echo "Wayland must keep the EGL surface current during a drag" >&2
+    exit 1
+fi
 # In this 1x software session the EGL buffer must match GLFW's current
 # opaque region. Ignore tiny cursor and decoration surfaces.
 awk -F '[(),]' '

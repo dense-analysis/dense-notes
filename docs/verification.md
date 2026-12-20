@@ -6,11 +6,38 @@ tools and [How Dense Notes works](implementation.md) for the source history.
 
 ## Live desktop resize
 
+The second Linux recording showed all three headers shifting together
+under a stationary title bar. The first test below checked dimensions
+on Mesa, which can resize a detached drawing surface in time for paint.
+Other drivers can display one frame at the previous height. See the
+[driver notes][egl-resize] for an example of this behavior.
+
+We repeated the drag in KWin 6.3.6 under Xvfb with software rendering.
+
+- At 150% scale a test build delayed a detached resize until the next
+  buffer swap. This reproduced the blank band and clipped headers. With
+  the context kept current, all three headers stayed on the same pixel
+  rows across 101 captures. This simulated the driver behavior. We did
+  not test the original GPU.
+- With the packaged executable at 2880 by 2160 and 172.5% scale, we
+  tracked text relative to the window top in 63 bottom-right and 58
+  top-left drag captures. None of the three headers moved vertically.
+- The updated AppImage test failed on the previous executable and passed
+  on the new package. The X11 desktop round trip passed as well.
+
+KWin can report a rounded scale before the first frame and restore that
+initial size during fast unlock. The notebook can therefore open smaller
+than the target on a fractionally scaled display.
+
+[egl-resize]: https://github.com/NVIDIA/egl-wayland2#readme
+
+### Initial Weston measurements
+
 During fast drags in the Linux recording, content shifted vertically
 and the right edge got cut off. We reproduced this with the illustrated
 welcome note in Weston under Xvfb. The old build sometimes submitted a
-buffer sized for an earlier resize event. The new Linux package waits
-until paint to bind the graphics context.
+buffer sized for an earlier resize event. The first fix avoided binding
+the graphics context during each intermediate resize event.
 
 We used the same 1180 by 760 starting size, 120 pointer moves at roughly
 20 ms intervals and software rendering. We compared attached buffers
@@ -910,7 +937,11 @@ with a temporary notebook, clipboard and desktop session. It runs the
 AppImage on the Wayland socket, verifies its identity, resizes the
 welcome note and checks the Markdown produced by a rich HTML paste.
 At 1× scale the test compares the dimensions of the software buffers
-attached during the drag with the window's opaque region.
+attached during the drag with the window's opaque region. It also
+compiles a [test probe](../packaging/testdata/wayland-egl.c) in a
+private directory. This forwards GLFW's calls to the system Wayland
+library and checks for a current EGL draw surface during each resize.
+Only the test process loads the probe. It is absent from the AppImage.
 
 [appimage]: build.md#build-a-linux-appimage
 

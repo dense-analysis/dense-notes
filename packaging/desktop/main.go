@@ -56,12 +56,12 @@ func copyFile(src, dst, name string) error {
 	return os.WriteFile(filepath.Join(dst, name), data, 0600)
 }
 
-// On Wayland, making the GL context current can allocate an EGL buffer
-// at the first size in a burst of configure events. Later events change
-// the viewport, but that buffer stays at the old size until the swap.
-// Fyne's Linux platformResize only does layout. Leave binding the context
-// to drawSingleFrame, after event processing and the compositor frame gate.
-func deferWaylandGL(path string) error {
+// Keep the Wayland surface current between paints on Fyne's locked UI
+// thread. Some EGL drivers defer a resize of a detached surface until
+// after the next swap. Conversely, binding during every resize can make
+// Mesa allocate a buffer at the first intermediate size. Linux's
+// platformResize only needs layout. GLFW detaches on window destruction.
+func patchWaylandGL(path string) error {
 	src, err := os.ReadFile(path)
 	if err != nil {
 		return err
@@ -69,7 +69,8 @@ func deferWaylandGL(path string) error {
 	const bind = `	w.RunWithContext(func() {
 		w.platformResize(canvasSize)
 	})`
-	if bytes.Count(src, []byte(bind)) != 1 {
+	const detach = `	w.DetachCurrentContext()`
+	if bytes.Count(src, []byte(bind)) != 1 || bytes.Count(src, []byte(detach)) != 1 {
 		return fmt.Errorf("review Wayland resize handling in %s", path)
 	}
 	const layout = `	if build.IsWayland {
@@ -77,7 +78,12 @@ func deferWaylandGL(path string) error {
 		return
 	}
 `
-	return os.WriteFile(path, bytes.Replace(src, []byte(bind), []byte(layout+bind), 1), 0644)
+	const release = `	if !build.IsWayland {
+		w.DetachCurrentContext()
+	}`
+	src = bytes.Replace(src, []byte(bind), []byte(layout+bind), 1)
+	src = bytes.Replace(src, []byte(detach), []byte(release), 1)
+	return os.WriteFile(path, src, 0644)
 }
 
 func build(target, arch, output string) error {
@@ -107,7 +113,7 @@ func build(target, arch, output string) error {
 		return err
 	}
 	if target == "linux" {
-		if err := deferWaylandGL(filepath.Join(ui, "internal/driver/glfw/window.go")); err != nil {
+		if err := patchWaylandGL(filepath.Join(ui, "internal/driver/glfw/window.go")); err != nil {
 			return err
 		}
 	}
