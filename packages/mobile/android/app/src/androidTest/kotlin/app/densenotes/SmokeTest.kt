@@ -27,7 +27,6 @@ import android.text.method.PasswordTransformationMethod
 import android.text.style.StrikethroughSpan
 import android.text.style.StyleSpan
 import android.text.style.TypefaceSpan
-import android.util.Base64
 import android.view.ContextThemeWrapper
 import android.view.InputDevice
 import android.view.KeyEvent
@@ -49,6 +48,7 @@ import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileNotFoundException
+import java.io.InputStream
 import java.nio.file.Files
 import java.security.KeyStore
 import java.util.UUID
@@ -95,7 +95,7 @@ class SmokeTest : Instrumentation() {
         sendStatus(1, result)
         val failure = runCatching {
             offlineMarkdown()
-            if (params.containsKey("port")) roundTrip()
+            if (params.getString("ssh") == "on") roundTrip()
         }.exceptionOrNull()
         if (failure != null) {
             result.putString("stack", failure.stackTraceToString())
@@ -111,9 +111,14 @@ class SmokeTest : Instrumentation() {
     // The host integration test provides an ephemeral key and forwarded SSH port.
     private fun roundTrip() {
         val folder = Files.createTempDirectory(targetContext.cacheDir.toPath(), "roundtrip-").toFile()
-        val client = Mobile.open(folder.absolutePath, PASSWORD, true, Uploader { _, _ -> error("Unexpected backup") })
+        val client = Mobile.open(folder.absolutePath, PASSWORD.toByteArray(), true, Uploader { _, _ -> error("Unexpected backup") })
         try {
-            val key = client.importKey(Base64.decode(params.getString("key"), Base64.DEFAULT))
+            val file = File(targetContext.filesDir, "smoke-key")
+            val key = try {
+                readSSHKey(file.inputStream()).consume(client::importKey)
+            } finally {
+                check(file.delete())
+            }
             val port = requireNotNull(params.getString("port")).toInt()
             val settings = JSONObject(client.settings())
                 .put("Repository", "ssh://git@127.0.0.1:${port}/notes.git")
@@ -148,7 +153,7 @@ class SmokeTest : Instrumentation() {
 
     private fun passwordFields(context: ContextThemeWrapper) {
         for (setup in listOf(false, true)) {
-            var submitted: String? = null
+            var submitted: SecretString? = null
             val form = Unlock(context, setup) { submitted = it }
             val labels = form.descendants().filterIsInstance<TextView>().map { it.text.toString() }.toList()
             check(labels.any { "automatically" in it } && labels.none { "forget" in it.lowercase() })
@@ -168,12 +173,53 @@ class SmokeTest : Instrumentation() {
                 fields.last().onEditorAction(EditorInfo.IME_ACTION_DONE)
                 check(submitted == null)
             }
-            fields.forEach { it.autofill(AutofillValue.forText(PASSWORD)) }
+            val password = "  密碼 🔐 $PASSWORD "
+            fields.forEach { it.autofill(AutofillValue.forText(password)) }
+            check(fields.all { it.autofillValue?.textValue?.toString() == password })
             fields.last().onEditorAction(EditorInfo.IME_ACTION_DONE)
-            check(submitted == PASSWORD && form.creating == setup)
+            val secret = checkNotNull(submitted)
+            check(secret.toString() == "[REDACTED]" && form.creating == setup)
+            val bytes = secret.consume { it.also { check(it.contentEquals(password.toByteArray())) } }
+            check(bytes.all { it == 0.toByte() })
             form.commitAutofill()
             check(!form.creating)
-            check(fields.all { it.isEnabled && it.autofillValue?.textValue?.toString() == PASSWORD })
+            check(fields.all { it.isEnabled && it.text.isEmpty() })
+
+            fields.forEach { it.setText(password) }
+            fields.last().onEditorAction(EditorInfo.IME_ACTION_DONE)
+            val queued = checkNotNull(submitted)
+            check(queued !== secret)
+            form.clearSecrets()
+            check(fields.all { it.text.isEmpty() })
+            check(runCatching { queued.consume {} }.isFailure)
+            fields.forEach { it.onTextContextMenuItem(android.R.id.undo) }
+            check(fields.all { it.text.isEmpty() })
+        }
+    }
+
+    private fun secretCleanup() {
+        val cancelled = PASSWORD.toByteArray()
+        SecretString(cancelled).close()
+        check(cancelled.all { it == 0.toByte() })
+        val failed = PASSWORD.toByteArray()
+        check(runCatching { SecretString(failed).consume { error("cancelled") } }.isFailure)
+        check(failed.all { it == 0.toByte() })
+        for (limit in listOf(0, 65536, 65537)) {
+            lateinit var scratch: ByteArray
+            val input = object : InputStream() {
+                override fun read(): Int = error("unexpected scalar read")
+                override fun read(data: ByteArray, offset: Int, length: Int): Int {
+                    if (offset > 0) return -1
+                    scratch = data
+                    data.fill(42)
+                    if (limit == 0) throw FileNotFoundException("simulated read error")
+                    return limit
+                }
+            }
+            val result = runCatching { readSSHKey(input) }
+            check(scratch.all { it == 0.toByte() })
+            if (limit == 65536) result.getOrThrow().consume { check(it.size == limit && it.all { b -> b == 42.toByte() }) }
+            else check(result.isFailure)
         }
     }
 
@@ -193,7 +239,9 @@ class SmokeTest : Instrumentation() {
         val original = file.readBytes()
         check(runCatching { Mobile.needsSetup(dir) }.isFailure)
         for (setup in listOf(true, false)) {
-            check(runCatching { Mobile.open(dir, PASSWORD, setup, uploader).close() }.isFailure)
+            val input = PASSWORD.toByteArray()
+            check(runCatching { Mobile.open(dir, input, setup, uploader).close() }.isFailure)
+            check(input.all { it == 0.toByte() })
             check(notes.listFiles()?.single() == file && file.readBytes().contentEquals(original))
         }
         check(file.delete() && Mobile.needsSetup(dir))
@@ -207,7 +255,7 @@ class SmokeTest : Instrumentation() {
         val record = File(folder, "device.unlock")
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         fun withPassword(block: (Client) -> Unit) {
-            val client = Mobile.open(dir, PASSWORD, false, uploader)
+            val client = Mobile.open(dir, PASSWORD.toByteArray(), false, uploader)
             try {
                 block(client)
             } finally {
@@ -1026,6 +1074,7 @@ class SmokeTest : Instrumentation() {
     }
 
     private fun offlineMarkdown() {
+        secretCleanup()
         val credits = Mobile.credits()
         check("Standard Notes" in credits && "Dense Analysis" in credits && "Free Software Foundation" in credits)
         targetContext.assets.open("THIRD-PARTY.txt").use { check(it.read() >= 0) }
@@ -1097,8 +1146,10 @@ class SmokeTest : Instrumentation() {
             renderFailure?.let { throw it }
             check("- [x] Done" in edited)
             encryptedSetup(folder, uploader)
-            val client = Mobile.open(folder.absolutePath, PASSWORD, true, uploader)
+            val input = PASSWORD.toByteArray()
+            val client = Mobile.open(folder.absolutePath, input, true, uploader)
             try {
+                check(input.all { it == 0.toByte() })
                 welcome(client)
                 val note = JSONObject(client.create("test")).put("Title", "Offline check").put("Text", edited)
                 val saved = client.save(note.toString())
@@ -1129,14 +1180,17 @@ class SmokeTest : Instrumentation() {
                 val unavailable = DocumentsContract.buildDocumentUri(AUTHORITY, "unavailable")
                 client.configure(settings.put("Drive", unavailable.toString()).toString())
                 awaitBackup(client, "backup failed")
+                if (Build.VERSION.SDK_INT >= 29) check("Simulated provider failure" !in client.status())
                 client.configure(settings.put("Drive", "").toString())
                 client.save(saved)
             } finally {
                 client.close()
             }
             check(!Mobile.needsSetup(folder.absolutePath))
-            check(runCatching { Mobile.open(folder.absolutePath, "incorrect password", false, uploader).close() }.isFailure)
-            val reopened = Mobile.open(folder.absolutePath, PASSWORD, false, uploader)
+            val wrong = "incorrect password".toByteArray()
+            check(runCatching { Mobile.open(folder.absolutePath, wrong, false, uploader).close() }.isFailure)
+            check(wrong.all { it == 0.toByte() })
+            val reopened = Mobile.open(folder.absolutePath, PASSWORD.toByteArray(), false, uploader)
             try {
                 check(JSONObject(reopened.settings()).getInt("TrashDays") == 14)
                 val found = JSONArray(reopened.list("#test", "Offline check"))

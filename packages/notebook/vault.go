@@ -12,6 +12,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"dense.notes/packages/secret"
 	"golang.org/x/crypto/argon2"
 )
 
@@ -40,24 +41,29 @@ func (b *Book) sessionVault() (*vault, error) {
 	return b.vault, nil
 }
 
-func derive(password, salt []byte) (cipher.AEAD, error) {
-	// RFC 9106, section 4, second recommended Argon2id profile.
-	key := argon2.IDKey(password, salt, 3, 64*1024, 4, 32)
-	defer clear(key)
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return nil, err
-	}
-	return cipher.NewGCMWithRandomNonce(block)
+func derive(password *secret.SecretString, salt []byte, setup bool) (cipher.AEAD, error) {
+	var aead cipher.AEAD
+	err := password.WithBytes(func(raw []byte) error {
+		if setup && (!utf8.Valid(raw) || utf8.RuneCount(raw) < 12 || len(bytes.TrimSpace(raw)) == 0) {
+			return errors.New("choose a password of at least 12 characters")
+		}
+		// RFC 9106, section 4, second recommended Argon2id profile.
+		key := argon2.IDKey(raw, salt, 3, 64*1024, 4, 32)
+		defer clear(key)
+		block, err := aes.NewCipher(key)
+		if err != nil {
+			return err
+		}
+		aead, err = cipher.NewGCMWithRandomNonce(block)
+		return err
+	})
+	return aead, err
 }
 
-func newVault(password []byte) (*vault, error) {
-	if !utf8.Valid(password) || utf8.RuneCount(password) < 12 || len(bytes.TrimSpace(password)) == 0 {
-		return nil, errors.New("choose a password of at least 12 characters")
-	}
+func newVault(password *secret.SecretString) (*vault, error) {
 	salt := make([]byte, saltSize)
 	rand.Read(salt)
-	aead, err := derive(password, salt)
+	aead, err := derive(password, salt, true)
 	if err != nil {
 		return nil, err
 	}
@@ -73,11 +79,11 @@ func validHeader(header []byte) bool {
 		bytes.HasPrefix(header, []byte(vaultMagic)) && header[reservedIndex] == 0
 }
 
-func unlockVault(password, header []byte) (*vault, error) {
+func unlockVault(password *secret.SecretString, header []byte) (*vault, error) {
 	if !validHeader(header) {
 		return nil, errors.New("invalid or unsupported Dense Notes vault")
 	}
-	aead, err := derive(password, header[len(vaultMagic):reservedIndex])
+	aead, err := derive(password, header[len(vaultMagic):reservedIndex], false)
 	if err != nil {
 		return nil, err
 	}
@@ -109,6 +115,7 @@ func (v *vault) open(file string, data []byte) (Note, error) {
 	if err != nil {
 		return Note{}, fmt.Errorf("cannot authenticate note %q", file)
 	}
+	defer clear(plain)
 	return decode(file, plain)
 }
 
@@ -126,9 +133,8 @@ func (b *Book) remoteVault(header []byte) (*vault, error) {
 			return v, nil
 		}
 	}
-	password := bytes.Clone(b.password)
+	password := b.password
 	b.mu.Unlock()
-	defer clear(password)
 	v, err := unlockVault(password, header)
 	if err != nil {
 		return nil, fmt.Errorf("Git notebook: %w", err)

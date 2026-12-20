@@ -7,4 +7,7 @@
         <item name="android:navigationBarColor">#FFFFFF</item>
         <item name="android:windowBackground">#FFFFFF</item>
     </style>
+    <style name="PasswordField" parent="android:style/Widget.Material.Light.EditText">
+        <item name="android:allowUndo">false</item>
+    </style>
 </resources>

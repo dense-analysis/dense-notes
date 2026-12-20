@@ -23,6 +23,7 @@ import mobile.Mobile
 import mobile.Uploader
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.Executors
 
 // Serialize opening, saving the device key and closing across activity recreation.
@@ -33,9 +34,15 @@ private val opener = Executors.newSingleThreadExecutor()
 internal fun documentBackup(resolver: ContentResolver) = Uploader { target, path ->
     val uri = Uri.parse(target)
     require(uri.scheme == ContentResolver.SCHEME_CONTENT) { "Choose a backup document" }
-    File(path).inputStream().use { input ->
-        val output = resolver.openOutputStream(uri, "wt") ?: error("Cannot open backup file")
-        output.use { input.copyTo(it) }
+    try {
+        File(path).inputStream().use { input ->
+            val output = resolver.openOutputStream(uri, "wt") ?: error("Cannot open backup file")
+            output.use { input.copyTo(it) }
+        }
+    } catch (_: Exception) {
+        // Provider diagnostics may contain private URLs. Only a fixed message
+        // should cross JNI into the long-lived backup status.
+        throw IOException("Cannot write the backup. Check access to the chosen document.")
     }
 }
 
@@ -119,10 +126,12 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun open(state: Bundle?, password: String, setup: Boolean) {
+    private fun open(state: Bundle?, password: SecretString, setup: Boolean) {
         opener.execute {
             val result = runCatching {
-                Mobile.open(filesDir.absolutePath, password, setup, documentBackup(applicationContext.contentResolver))
+                password.consume {
+                    Mobile.open(filesDir.absolutePath, it, setup, documentBackup(applicationContext.contentResolver))
+                }
             }
             val saved = result.getOrNull()?.let { savedUnlock.remember(filesDir.absolutePath, it) } == true
             handler.post {
@@ -133,6 +142,7 @@ class MainActivity : Activity() {
                 val form = page as Unlock
                 client = result.getOrElse {
                     getSystemService(AutofillManager::class.java)?.cancel()
+                    form.clearSecrets()
                     val error = it.message ?: "Could not open notes"
                     // Setup can fail after writing the vault. Retry as an unlock in that case.
                     if (setup) prompt(state, error) else form.showError(error)
@@ -182,6 +192,7 @@ class MainActivity : Activity() {
                     return
                 }
                 getSystemService(AutofillManager::class.java)?.cancel()
+                (current as? Unlock)?.clearSecrets()
                 finish()
             }
         }
@@ -232,6 +243,9 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        // A replacement activity waits on the same worker. Let an already
+        // submitted unlock finish and save its Keystore entry across rotation.
+        (page as? Unlock)?.clearSecrets(discardPending = !isChangingConfigurations)
         if (isFinishing) (page as? Preferences)?.discard()
         if (::client.isInitialized) opener.execute { client.close() }
         super.onDestroy()

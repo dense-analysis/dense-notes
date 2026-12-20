@@ -45,11 +45,8 @@ internal class DeviceUnlock(context: Context, private val alias: String = "dense
         val cipher = Cipher.getInstance(CIPHER)
         cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, data, 0, IV_BYTES))
         cipher.updateAAD(identity(dir))
-        val secret = cipher.doFinal(data, IV_BYTES, data.size - IV_BYTES)
-        try {
-            Mobile.openRemembered(dir, secret, uploader)
-        } finally {
-            secret.fill(0)
+        SecretString(cipher.doFinal(data, IV_BYTES, data.size - IV_BYTES)).consume {
+            Mobile.openRemembered(dir, it, uploader)
         }
     }.getOrNull()
 
@@ -76,12 +73,13 @@ internal class DeviceUnlock(context: Context, private val alias: String = "dense
         cipher.init(Cipher.ENCRYPT_MODE, generator.generateKey())
         cipher.updateAAD(id)
         val iv = cipher.iv
-        val secret = client.deviceKey()
-        val wrapped = try {
-            require(secret.size == KEY_BYTES && iv.size == IV_BYTES)
-            cipher.doFinal(secret)
-        } finally {
-            secret.fill(0)
+        require(iv.size == IV_BYTES)
+        lateinit var wrapped: ByteArray
+        client.deviceKey { bytes ->
+            wrapped = SecretString(bytes).consume {
+                require(it.size == KEY_BYTES)
+                cipher.doFinal(it)
+            }
         }
         val stream = record.startWrite()
         try {

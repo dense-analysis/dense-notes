@@ -12,7 +12,7 @@ import (
 func reopen(t *testing.T, b *Book) *Book {
 	t.Helper()
 	b.Close()
-	next, err := Open(b.dir, testPassword, false)
+	next, err := openTest(b.dir, testPassword, false)
 	if err != nil {
 		t.Fatal(err)
 	}

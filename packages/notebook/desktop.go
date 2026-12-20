@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 
 	"dense.notes/packages/credentials"
+	"dense.notes/packages/secret"
 )
 
 var errAlreadyOpen = errors.New("this notebook is already open in another window")
@@ -34,15 +35,15 @@ func DesktopNeedsSetup() (bool, error) {
 	return NeedsSetup(dir)
 }
 
-func OpenDesktop(password string, setup bool) (*Book, error) {
+func OpenDesktop(password *secret.SecretString, setup bool) (*Book, error) {
 	dir, err := desktopDir()
 	if err != nil {
 		return nil, err
 	}
-	return openDesktop(dir, []byte(password), setup)
+	return openDesktop(dir, password, setup)
 }
 
-func openDesktop(dir string, password []byte, setup bool) (*Book, error) {
+func openDesktop(dir string, password *secret.SecretString, setup bool) (*Book, error) {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
@@ -56,7 +57,7 @@ func openDesktop(dir string, password []byte, setup bool) (*Book, error) {
 		lock.Close()
 		return nil, err
 	}
-	b, err := openApp(dir, password, setup, uploadDrive)
+	b, err := OpenApp(dir, password, setup, uploadDrive)
 	if err != nil {
 		lock.Close()
 		return nil, err
@@ -93,19 +94,20 @@ func trySavedDesktop(load func(string) ([]byte, error)) (*Book, error) {
 	if err != nil || id == "" {
 		return nil, err
 	}
-	key, err := load(id)
+	raw, err := load(id)
+	key := secret.Take(raw)
+	defer key.Destroy()
 	if err != nil {
 		return nil, err
 	}
-	if len(key) == 0 {
+	if key.Len() == 0 {
 		return nil, errors.New("The desktop wallet has no saved key for this notebook. Enter your password to save a new key.")
 	}
-	defer clear(key)
 	password, err := devicePassword(dir, key)
 	if err != nil {
 		return nil, err
 	}
-	defer clear(password)
+	defer password.Destroy()
 	return openDesktop(dir, password, false)
 }
 
@@ -119,8 +121,8 @@ func (b *Book) rememberDesktop(store func(string, []byte) error, remove func(str
 	if err != nil {
 		return err
 	}
-	defer clear(key)
-	if err := store(id, key); err != nil {
+	defer key.Destroy()
+	if err := key.WithBytes(func(buf []byte) error { return store(id, buf) }); err != nil {
 		return err
 	}
 	if err := atomicWrite(filepath.Join(b.dir, unlockRecord), wrapped); err != nil {
@@ -164,6 +166,7 @@ func desktopCredentialStore(dir string) desktopKeys {
 func (s desktopKeys) load(id string) ([]byte, error) {
 	key, err := s.read(id)
 	if err != nil && !errors.Is(err, credentials.ErrNoService) {
+		clear(key)
 		// Never bypass a locked or malfunctioning primary keyring.
 		return nil, err
 	}
@@ -202,6 +205,10 @@ func (s desktopKeys) store(id string, key []byte) error {
 		return err
 	}
 	ciphertext, err := s.credential(id, key, true)
+	// A broken provider may return the borrowed key itself.
+	if len(ciphertext) > 0 && len(key) > 0 && &ciphertext[0] != &key[0] {
+		defer clear(ciphertext)
+	}
 	if err != nil {
 		return err
 	}

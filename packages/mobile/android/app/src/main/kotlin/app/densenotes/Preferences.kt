@@ -13,10 +13,32 @@ import mobile.Client
 import mobile.Mobile
 import org.json.JSONObject
 import java.io.File
+import java.io.InputStream
 
 private const val KEY = 1
 private const val DRIVE = 2
 private const val EXPORT = 3
+
+// Read one extra byte to distinguish an exact 64 KiB key from an oversized
+// one. Wipe the scratch array even if the provider throws on read or close.
+internal fun readSSHKey(input: InputStream): SecretString {
+    val data = ByteArray(65537)
+    try {
+        var size = 0
+        input.use {
+            while (size < data.size) {
+                val read = it.read(data, size, data.size - size)
+                if (read < 0) break
+                require(read != 0)
+                size += read
+            }
+        }
+        require(size < data.size)
+        return SecretString(data.copyOf(size))
+    } finally {
+        data.fill(0)
+    }
+}
 
 internal class Preferences(private val host: MainActivity, private val settings: JSONObject) : LinearLayout(host) {
     private val client: Client = host.client
@@ -212,22 +234,7 @@ internal class Preferences(private val host: MainActivity, private val settings:
                 }
                 KEY -> {
                     val input = resolver.openInputStream(uri) ?: error("Cannot read key")
-                    val bytes = input.use {
-                        val data = ByteArray(65537)
-                        var size = 0
-                        while (size < data.size) {
-                            val read = it.read(data, size, data.size - size)
-                            if (read < 0) break
-                            size += read
-                        }
-                        require(size < data.size) { "Key file exceeds 64 KiB" }
-                        data.copyOf(size)
-                    }
-                    try {
-                        replace("KeyPath", client.importKey(bytes))
-                    } finally {
-                        bytes.fill(0)
-                    }
+                    replace("KeyPath", readSSHKey(input).consume(client::importKey))
                 }
                 DRIVE -> {
                     resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
@@ -236,7 +243,9 @@ internal class Preferences(private val host: MainActivity, private val settings:
             }
             labels()
         } catch (e: Exception) {
-            host.message(e.message ?: "Cannot use this document")
+            // A provider exception can contain part of the document or its URI.
+            host.message(if (request == KEY) "Choose an unencrypted SSH private key up to 64 KiB."
+                else e.message ?: "Cannot use this document")
         }
     }
 }

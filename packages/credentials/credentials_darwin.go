@@ -35,12 +35,12 @@ static OSStatus loadKey(const char *fingerprint, void *key, CFIndex size) {
     }
 }
 
-static OSStatus storeKey(const char *fingerprint, const void *key, NSUInteger size) {
+static OSStatus storeKey(const char *fingerprint, void *key, NSUInteger size) {
     @autoreleasepool {
         NSMutableDictionary *q = query(fingerprint);
         NSDictionary *attrs = @{
             (id)kSecAttrLabel: @"Dense Notes",
-            (id)kSecValueData: [NSData dataWithBytes:key length:size],
+            (id)kSecValueData: [NSData dataWithBytesNoCopy:key length:size freeWhenDone:NO],
         };
         OSStatus status = SecItemUpdate((CFDictionaryRef)q, (CFDictionaryRef)attrs);
         if (status == errSecItemNotFound) {

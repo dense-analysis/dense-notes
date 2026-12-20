@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"dense.notes/packages/secret"
 )
 
 // This record belongs to one device and one exact notebook, never to the
@@ -48,11 +50,12 @@ func DeviceID(dir string) (string, error) {
 	return deviceID(dir, header)
 }
 
-func deviceAEAD(key []byte) (cipher.AEAD, error) {
-	if len(key) != 32 {
+func deviceAEAD(key *secret.SecretString) (cipher.AEAD, error) {
+	if key.Len() != 32 {
 		return nil, errDevice
 	}
-	block, err := aes.NewCipher(key)
+	var block cipher.Block
+	err := key.WithBytes(func(raw []byte) error { var e error; block, e = aes.NewCipher(raw); return e })
 	if err != nil {
 		return nil, errDevice
 	}
@@ -61,7 +64,7 @@ func deviceAEAD(key []byte) (cipher.AEAD, error) {
 
 // A fresh, random key protects the local record. Only the platform
 // credential store receives the key and no user password is handed to it.
-func (b *Book) enrollment() (string, []byte, []byte, error) {
+func (b *Book) enrollment() (string, *secret.SecretString, []byte, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.closed {
@@ -71,25 +74,34 @@ func (b *Book) enrollment() (string, []byte, []byte, error) {
 	if err != nil {
 		return "", nil, nil, err
 	}
-	key := make([]byte, 32)
-	rand.Read(key)
-	aead, err := deviceAEAD(key)
+	key, err := secret.Build(32, func(dst []byte) error { _, err := rand.Read(dst); return err })
 	if err != nil {
 		return "", nil, nil, err
 	}
-	wrapped := aead.Seal(nil, nil, b.password, []byte(deviceDomain+id))
+	aead, err := deviceAEAD(key)
+	var wrapped []byte
+	if err == nil {
+		err = b.password.WithBytes(func(raw []byte) error {
+			wrapped = aead.Seal(nil, nil, raw, []byte(deviceDomain+id))
+			return nil
+		})
+	}
+	if err != nil {
+		key.Destroy()
+		return "", nil, nil, err
+	}
 	return id, key, wrapped, nil
 }
 
 // DeviceKey is for platforms that perform their own native keystore write.
 // If it fails the caller removes the unusable record with ClearDeviceKey.
-func (b *Book) DeviceKey() ([]byte, error) {
+func (b *Book) DeviceKey() (*secret.SecretString, error) {
 	_, key, wrapped, err := b.enrollment()
 	if err != nil {
 		return nil, err
 	}
 	if err := atomicWrite(filepath.Join(b.dir, unlockRecord), wrapped); err != nil {
-		clear(key)
+		key.Destroy()
 		return nil, err
 	}
 	return key, nil
@@ -103,7 +115,7 @@ func (b *Book) ClearDeviceKey() error {
 	return err
 }
 
-func devicePassword(dir string, key []byte) ([]byte, error) {
+func devicePassword(dir string, key *secret.SecretString) (*secret.SecretString, error) {
 	id, err := DeviceID(dir)
 	if id == "" || err != nil {
 		return nil, errDevice
@@ -120,19 +132,25 @@ func devicePassword(dir string, key []byte) ([]byte, error) {
 	if err != nil {
 		return nil, errDevice
 	}
-	password, err := aead.Open(nil, nil, data, []byte(deviceDomain+id))
+	if len(data) <= aead.Overhead() {
+		return nil, errDevice
+	}
+	password, err := secret.Build(len(data)-aead.Overhead(), func(dst []byte) error {
+		_, err := aead.Open(dst[:0], nil, data, []byte(deviceDomain+id))
+		return err
+	})
 	if err != nil {
 		return nil, errDevice
 	}
 	return password, nil
 }
 
-func OpenRemembered(dir string, key []byte, upload Upload) (*Book, error) {
+func OpenRemembered(dir string, key *secret.SecretString, upload Upload) (*Book, error) {
 	password, err := devicePassword(dir, key)
 	if err != nil {
 		return nil, err
 	}
-	defer clear(password)
+	defer password.Destroy()
 	// A saved credential can only open an existing, authenticated vault.
-	return openApp(dir, password, false, upload)
+	return OpenApp(dir, password, false, upload)
 }

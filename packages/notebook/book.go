@@ -16,6 +16,8 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"dense.notes/packages/secret"
 )
 
 var errClosed = errors.New("notebook closed")
@@ -52,7 +54,7 @@ type Settings struct {
 
 type Book struct {
 	vault, remote *vault
-	password      []byte
+	password      *secret.SecretString
 	gitCache      *gitCache
 	mu            sync.Mutex
 	dir           string
@@ -64,13 +66,9 @@ type Book struct {
 	closed        bool
 }
 
-func Open(dir, password string, setup bool) (*Book, error) {
-	return openBook(dir, []byte(password), setup)
-}
-
 // The caller owns password. The book keeps a separate session buffer that
 // is cleared on close. Automatic unlock never needs an immutable string.
-func openBook(dir string, password []byte, setup bool) (*Book, error) {
+func Open(dir string, password *secret.SecretString, setup bool) (*Book, error) {
 	b := &Book{dir: dir, notes: make(map[string]Note), settings: Settings{Branch: "main"}, git: newJob(), drive: newJob()}
 	data, err := os.ReadFile(filepath.Join(dir, "settings.json"))
 	if err == nil {
@@ -83,9 +81,12 @@ func openBook(dir string, password []byte, setup bool) (*Book, error) {
 	if b.settings.TrashDays < MinTrashDays {
 		b.settings.TrashDays = DefaultTrashDays
 	}
-	b.password = bytes.Clone(password)
+	b.password, err = password.Clone()
+	if err != nil {
+		return nil, err
+	}
 	if err := b.load(setup); err != nil {
-		clear(b.password)
+		b.password.Destroy()
 		return nil, err
 	}
 	// An unavailable file during cleanup must not prevent offline reading.

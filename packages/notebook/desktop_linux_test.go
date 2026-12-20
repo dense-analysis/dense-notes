@@ -73,7 +73,7 @@ func TestDesktopCredentialFallback(t *testing.T) {
 	if got, err := trySavedDesktop(keys.load); got != nil || err == nil {
 		t.Fatal("accepted a damaged credential")
 	}
-	recovered, err := OpenDesktop(testPassword, false)
+	recovered, err := openTestDesktop(testPassword, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,6 +116,9 @@ func TestDesktopRejectsUnprotectedCredential(t *testing.T) {
 		if err := keys.store(id, key); err == nil {
 			t.Fatal("credential did not protect the original key")
 		}
+		if !bytes.Equal(key, bytes.Repeat([]byte("q"), 32)) {
+			t.Fatal("provider modified the borrowed key")
+		}
 		if _, err := os.Stat(keys.path); !os.IsNotExist(err) {
 			t.Fatal("stored unusable credential")
 		}
@@ -130,7 +133,7 @@ func TestSystemdDesktopRestart(t *testing.T) {
 	t.Setenv("DENSE_NOTES_HOME", dir)
 	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "")
 	t.Setenv("XDG_RUNTIME_DIR", "")
-	b, err := OpenDesktop(testPassword, true)
+	b, err := openTestDesktop(testPassword, true)
 	if err != nil {
 		t.Fatal(err)
 	}

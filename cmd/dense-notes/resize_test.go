@@ -103,7 +103,7 @@ func BenchmarkWindowResize(b *testing.B) {
 	a := test.NewApp()
 	defer a.Quit()
 	a.Settings().SetTheme(notesTheme{Theme: theme.LightTheme()})
-	book, err := notebook.Open(b.TempDir(), "dense-fixture-42", true)
+	book, err := notebook.Open(b.TempDir(), fixturePassword(b), true)
 	if err != nil {
 		b.Fatal(err)
 	}

@@ -5,6 +5,8 @@ package credentials
 import (
 	"bytes"
 	"context"
+	"fmt"
+	"io"
 	"os/exec"
 	"syscall"
 	"time"
@@ -25,6 +27,8 @@ type credentialOutput struct {
 	data  []byte
 	limit int
 }
+
+func (credentialOutput) Format(f fmt.State, _ rune) { _, _ = io.WriteString(f, "[REDACTED]") }
 
 func (w *credentialOutput) Write(p []byte) (int, error) {
 	if len(p) > w.limit-len(w.data) {
@@ -50,7 +54,8 @@ func runCredential(ctx context.Context, helper, id string, input []byte, seal bo
 	// systemd-creds does not support --no-ask-password. A new session
 	// has no controlling terminal, and only the pipes above carry data.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	out := credentialOutput{limit: limit}
+	// Preallocate so short reads never reallocate partial plaintext.
+	out := credentialOutput{data: make([]byte, 0, limit), limit: limit}
 	cmd.Stdout = &out
 	if err := cmd.Run(); err != nil {
 		clear(out.data)

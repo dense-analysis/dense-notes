@@ -5,6 +5,8 @@ package credentials
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -27,6 +29,12 @@ type secret struct {
 	Value       []byte
 	ContentType string
 }
+
+// D-Bus requires the exact (oayays) tuple. Keep byte slices confined to
+// the transport and redact both the request and the wire value.
+func (secret) Format(f fmt.State, _ rune)   { _, _ = io.WriteString(f, "[REDACTED]") }
+func (secret) MarshalText() ([]byte, error) { return []byte("[REDACTED]"), nil }
+func (request) Format(f fmt.State, _ rune)  { _, _ = io.WriteString(f, "[REDACTED]") }
 
 type keyring struct {
 	conn *dbus.Conn
@@ -178,8 +186,11 @@ type request struct {
 
 func load(id string) ([]byte, error) {
 	r := request{op: readKey, id: id}
-	err := withKeyring(r.run)
-	return r.key, err
+	if err := withKeyring(r.run); err != nil {
+		clear(r.key)
+		return nil, err
+	}
+	return r.key, nil
 }
 
 func store(id string, key []byte) error {
@@ -217,6 +228,7 @@ func (r *request) secret(s keyring, items []dbus.ObjectPath) error {
 	if r.op == readKey {
 		var value secret
 		if err = s.call(items[0], "Item.GetSecret", session).Store(&value); err != nil {
+			clear(value.Value)
 			return transferError(err)
 		}
 		if value.Session != session || len(value.Parameters) != 0 || len(value.Value) != keySize {

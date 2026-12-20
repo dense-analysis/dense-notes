@@ -36,7 +36,7 @@ func TestRememberedSyncConflictAndRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	device.Close()
-	defer clear(key)
+	defer key.Destroy()
 	unlock := func() *Book {
 		t.Helper()
 		b, err := OpenRemembered(device.dir, key, nil)

@@ -11,6 +11,8 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"dense.notes/packages/secret"
 )
 
 type Status struct {
@@ -137,7 +139,7 @@ func (b *Book) Close() {
 		return
 	}
 	b.closed = true
-	clear(b.password)
+	b.password.Destroy()
 	b.password, b.notes = nil, nil
 	b.vault, b.remote, b.gitCache = nil, nil, nil
 	close(b.git.stop)
@@ -214,12 +216,8 @@ func (b *Book) backup(s Settings, upload Upload) error {
 	return nil
 }
 
-func OpenApp(dir, password string, setup bool, upload Upload) (*Book, error) {
-	return openApp(dir, []byte(password), setup, upload)
-}
-
-func openApp(dir string, password []byte, setup bool, upload Upload) (*Book, error) {
-	b, err := openBook(dir, password, setup)
+func OpenApp(dir string, password *secret.SecretString, setup bool, upload Upload) (*Book, error) {
+	b, err := Open(dir, password, setup)
 	if err != nil {
 		return nil, err
 	}

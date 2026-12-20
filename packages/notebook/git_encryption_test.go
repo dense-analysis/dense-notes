@@ -49,7 +49,7 @@ func TestGitWrongPasswordAndEmptyBranch(t *testing.T) {
 	a := testBook(t, s)
 	shared := save(t, a, New())
 	syncNow(t, a)
-	b, err := Open(t.TempDir(), "another password", true)
+	b, err := openTest(t.TempDir(), "another password", true)
 	if err != nil {
 		t.Fatal(err)
 	}

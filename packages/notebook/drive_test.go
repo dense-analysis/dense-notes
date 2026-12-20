@@ -147,7 +147,7 @@ func verifySnapshot(t *testing.T, data []byte, n Note) {
 			t.Fatal(err)
 		}
 	}
-	restored, err := Open(dir, testPassword, false)
+	restored, err := openTest(dir, testPassword, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -194,7 +194,7 @@ func TestDriveUpload(t *testing.T) {
 	api.verify(previous, 2)
 	n.Text += " despite Drive failure."
 	n = save(t, b, n)
-	reopened, err := Open(b.dir, testPassword, false)
+	reopened, err := openTest(b.dir, testPassword, false)
 	if err != nil || reopened.snapshot()[n.ID].Text != n.Text {
 		t.Fatalf("local edits lost: %v", err)
 	}
@@ -274,7 +274,7 @@ func TestUntrustedUploadLocation(t *testing.T) {
 func TestAutomaticFolderBackupWithoutGit(t *testing.T) {
 	home, folder := t.TempDir(), t.TempDir()
 	t.Setenv("DENSE_NOTES_HOME", home)
-	b, err := OpenDesktop(testPassword, true)
+	b, err := openTestDesktop(testPassword, true)
 	if err != nil {
 		t.Fatal(err)
 	}

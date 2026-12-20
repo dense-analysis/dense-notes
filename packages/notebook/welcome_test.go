@@ -14,7 +14,7 @@ import (
 )
 
 func TestWelcomeShowcase(t *testing.T) {
-	b, err := OpenApp(t.TempDir(), testPassword, true, nil)
+	b, err := openTestApp(t.TempDir(), testPassword, true, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +116,7 @@ func TestWelcomeUpgrade(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer clear(key)
+			defer key.Destroy()
 			b.Close()
 			app, err := OpenRemembered(b.dir, key, nil)
 			if err != nil {

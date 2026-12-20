@@ -289,6 +289,7 @@ func (w *wallet) defaultLocked(name string) (bool, bool) {
 func (w *wallet) read(id string) ([]byte, error) {
 	var key []byte
 	if w.call("readEntry", w.handle, walletFolder, id, walletApp).Store(&key) != nil {
+		clear(key)
 		return nil, ErrDenied
 	}
 	if len(key) != keySize {

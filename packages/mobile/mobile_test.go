@@ -3,22 +3,71 @@ package mobile
 import (
 	"archive/zip"
 	"bytes"
+	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"io"
 	"io/fs"
+	"os"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
 
 	"dense.notes/packages/notebook"
+	"dense.notes/packages/secret"
+	"golang.org/x/crypto/ssh"
 )
 
 type offline struct{}
 
 func (offline) Upload(string, string) error { panic("unexpected upload") }
+
+func checkWiped(t *testing.T, data []byte) {
+	t.Helper()
+	if len(data) == 0 || !bytes.Equal(data, make([]byte, len(data))) {
+		t.Fatal("mobile input was not wiped")
+	}
+}
+
+func TestImportKeyWipesInput(t *testing.T) {
+	c := Client{dir: t.TempDir()}
+	invalid := []byte("private fixture with no header")
+	if path, err := c.ImportKey(invalid); err == nil || path != "" || strings.Contains(err.Error(), "fixture") {
+		t.Fatal("invalid private key accepted or included in error")
+	}
+	checkWiped(t, invalid)
+	_, private, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	block, err := ssh.MarshalPrivateKey(private, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := pem.EncodeToMemory(block)
+	input := bytes.Clone(data)
+	path, err := c.ImportKey(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkWiped(t, input)
+	if body, err := os.ReadFile(path); err != nil || !bytes.Equal(body, data) || filepath.Dir(path) != c.dir {
+		t.Fatal("private key did not round trip")
+	}
+	if info, err := os.Stat(path); err != nil || (runtime.GOOS != "windows" && info.Mode().Perm() != 0600) {
+		t.Fatal("unexpected key permissions")
+	}
+	c.dir = path // A regular file cannot hold another imported key.
+	if path, err = c.ImportKey(data); err == nil || path != "" {
+		t.Fatal("accepted failed key write")
+	}
+	checkWiped(t, data)
+}
 
 // Exercise the exact JSON boundary used by the Android picker. A stale picker
 // must be rejected even if it requests valid IDs from the same conflict.
@@ -30,7 +79,9 @@ func TestConflictAcrossUnlock(t *testing.T) {
 		if need, err := NeedsSetup(dir); err != nil || need != setup {
 			t.Fatalf("need setup = %v, error %v", need, err)
 		}
-		c, err := Open(dir, password, setup, offline{})
+		input := []byte(password)
+		c, err := Open(dir, input, setup, offline{})
+		checkWiped(t, input)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -55,10 +106,12 @@ func TestConflictAcrossUnlock(t *testing.T) {
 	b := save(start, "second")
 	c.Close()
 
-	if other, err := Open(dir, "Passphrase with 🍃", false, offline{}); err == nil {
+	wrong := []byte("Passphrase with 🍃")
+	if other, err := Open(dir, wrong, false, offline{}); err == nil {
 		other.Close()
 		t.Fatal("accepted a different password")
 	}
+	checkWiped(t, wrong)
 	c = open(false)
 	versions := c.Conflicts(b.ID)
 	keep := encode([]string{a.ID, b.ID})
@@ -100,7 +153,7 @@ func (s *zipSink) Progress(done, total int64) {
 }
 
 func TestExportStream(t *testing.T) {
-	c, err := Open(t.TempDir(), "mobile export test", true, offline{})
+	c, err := Open(t.TempDir(), []byte("mobile export test"), true, offline{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,7 +251,7 @@ func TestTableUTF16(t *testing.T) {
 func TestEditedMarkdownRoundTrip(t *testing.T) {
 	const password = "offline trip checklist"
 	dir := t.TempDir()
-	c, err := Open(dir, password, true, offline{})
+	c, err := Open(dir, []byte(password), true, offline{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -222,7 +275,9 @@ func TestEditedMarkdownRoundTrip(t *testing.T) {
 	}
 	c.Close()
 
-	book, err := notebook.Open(dir, password, false)
+	p := secret.New([]byte(password))
+	book, err := notebook.Open(dir, p, false)
+	p.Destroy()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -245,10 +300,17 @@ func TestEditedMarkdownRoundTrip(t *testing.T) {
 	}
 }
 
+type wrappedKey struct{ key []byte }
+
+func (w *wrappedKey) Wrap(key []byte) error {
+	w.key = bytes.Clone(key)
+	return nil
+}
+
 func TestDeviceKeyRestart(t *testing.T) {
 	dir := t.TempDir()
 	const password = "  密碼 device unlock 🔐 "
-	c, err := Open(dir, password, true, offline{})
+	c, err := Open(dir, []byte(password), true, offline{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -260,12 +322,14 @@ func TestDeviceKeyRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	key, err := c.DeviceKey()
-	if err != nil || len(key) != 32 {
+	var saved wrappedKey
+	if err := c.DeviceKey(&saved); err != nil || len(saved.key) != 32 {
 		t.Fatal("unable to remember", err)
 	}
 	c.Close()
+	key := bytes.Clone(saved.key)
 	c, err = OpenRemembered(dir, key, offline{})
+	checkWiped(t, key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -277,7 +341,8 @@ func TestDeviceKeyRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.Close()
-	if _, err := OpenRemembered(dir, key, offline{}); err == nil {
+	if _, err := OpenRemembered(dir, saved.key, offline{}); err == nil {
 		t.Fatal("saved key still opened forgotten notebook")
 	}
+	checkWiped(t, saved.key)
 }

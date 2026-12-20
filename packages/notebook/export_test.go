@@ -81,7 +81,7 @@ func TestPlaintextExport(t *testing.T) {
 			t.Fatal("export replaced an encrypted note")
 		}
 	}
-	if _, err := Open(dir, testPassword, true); err == nil {
+	if _, err := openTest(dir, testPassword, true); err == nil {
 		t.Fatal("opened plaintext export as a live notebook")
 	}
 	b.Close()

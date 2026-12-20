@@ -14,6 +14,7 @@ import (
 	"dense.notes/packages/markdown"
 	"dense.notes/packages/notebook"
 	"dense.notes/packages/pictures"
+	"dense.notes/packages/secret"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -53,8 +54,11 @@ type Client struct {
 
 func NeedsSetup(dir string) (bool, error) { return notebook.NeedsSetup(dir) }
 
-func Open(dir, password string, setup bool, uploader Uploader) (*Client, error) {
-	b, err := notebook.OpenApp(dir, password, setup, uploader.Upload)
+// Open consumes and wipes the caller's UTF-8 password, including on failure.
+func Open(dir string, password []byte, setup bool, uploader Uploader) (*Client, error) {
+	p := secret.Take(password)
+	defer p.Destroy()
+	b, err := notebook.OpenApp(dir, p, setup, uploader.Upload)
 	if err != nil {
 		return nil, err
 	}
@@ -131,12 +135,29 @@ func (c *Client) Configure(data string) error {
 	return c.book.Configure(s)
 }
 
+// ImportKey consumes and wipes the selected private key.
 func (c *Client) ImportKey(data []byte) (string, error) {
-	if _, err := ssh.ParsePrivateKey(data); err != nil {
-		return "", errors.New("select an unencrypted SSH private key")
-	}
+	key := secret.Take(data)
+	defer key.Destroy()
 	path := filepath.Join(c.dir, "identity-"+notebook.NewID())
-	return path, os.WriteFile(path, data, 0600)
+	err := key.WithBytes(func(pem []byte) error {
+		if _, err := ssh.ParsePrivateKey(pem); err != nil {
+			return errors.New("select an unencrypted SSH private key")
+		}
+		f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0600)
+		if err != nil {
+			return err
+		}
+		_, err = f.Write(pem)
+		if err = errors.Join(err, f.Close()); err != nil {
+			os.Remove(path)
+		}
+		return err
+	})
+	if err != nil {
+		return "", err
+	}
+	return path, nil
 }
 
 func (c *Client) RunNow()                   { c.book.Run() }
@@ -288,11 +309,28 @@ func Diagram(source string) ([]byte, error) { return diagrams.PNG(source) }
 
 func DeviceID(dir string) (string, error) { return notebook.DeviceID(dir) }
 
-func (c *Client) DeviceKey() ([]byte, error) { return c.book.DeviceKey() }
-func (c *Client) ForgetDevice() error        { return c.book.ClearDeviceKey() }
+// DeviceKeySink wraps a borrowed device key using Android Keystore. A
+// synchronous callback avoids gomobile's extra native copy of slice returns.
+type DeviceKeySink interface {
+	Wrap(key []byte) error
+}
 
+func (c *Client) DeviceKey(sink DeviceKeySink) error {
+	key, err := c.book.DeviceKey()
+	if err != nil {
+		return err
+	}
+	defer key.Destroy()
+	return key.WithBytes(sink.Wrap)
+}
+
+func (c *Client) ForgetDevice() error { return c.book.ClearDeviceKey() }
+
+// OpenRemembered consumes and wipes the unwrapped device key.
 func OpenRemembered(dir string, key []byte, uploader Uploader) (*Client, error) {
-	b, err := notebook.OpenRemembered(dir, key, uploader.Upload)
+	k := secret.Take(key)
+	defer k.Destroy()
+	b, err := notebook.OpenRemembered(dir, k, uploader.Upload)
 	if err != nil {
 		return nil, err
 	}

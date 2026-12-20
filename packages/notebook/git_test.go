@@ -169,7 +169,7 @@ func servePack(ch ssh.Channel, requests <-chan *ssh.Request, dir string) {
 
 func testBook(t *testing.T, s Settings) *Book {
 	t.Helper()
-	b, err := Open(t.TempDir(), testPassword, true)
+	b, err := openTest(t.TempDir(), testPassword, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -199,7 +199,7 @@ func save(t *testing.T, b *Book, n Note) Note {
 func readGitNote(t *testing.T, dir, ref, id string) Note {
 	t.Helper()
 	header := gitCommand(t, dir, "cat-file", "blob", ref+":notes/"+vaultFile)
-	v, err := unlockVault([]byte(testPassword), []byte(header))
+	v, err := unlockVault(testSecret(t, testPassword), []byte(header))
 	if err != nil {
 		t.Fatal(err)
 	}

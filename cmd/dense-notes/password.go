@@ -11,6 +11,7 @@ import (
 	"dense.notes/packages/credentials"
 	"dense.notes/packages/icons"
 	"dense.notes/packages/notebook"
+	"dense.notes/packages/secret"
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
@@ -20,16 +21,25 @@ import (
 
 // Read one line only on explicit request. Refuse terminals, which could echo
 // the password, and never use piped input to create a notebook.
-func pipedPassword(input *os.File) (string, error) {
+func pipedPassword(input *os.File) (*secret.SecretString, error) {
 	info, err := input.Stat()
 	if err != nil || info.Mode()&os.ModeNamedPipe == 0 {
-		return "", errors.New("Use a pipe to supply the password.")
+		return nil, errors.New("Use a pipe to supply the password.")
 	}
-	scanner := bufio.NewScanner(input)
-	if !scanner.Scan() || len(scanner.Bytes()) == 0 {
-		return "", errors.New("Could not read a password from the pipe.")
-	}
-	return scanner.Text(), nil
+	// Supply a single bounded buffer so Scanner cannot leave earlier
+	// copies behind on growth. Wipe the entire read, including any second line.
+	var password *secret.SecretString
+	scratch, err := secret.Build(bufio.MaxScanTokenSize, func(buf []byte) error {
+		scanner := bufio.NewScanner(input)
+		scanner.Buffer(buf, len(buf))
+		if !scanner.Scan() || len(scanner.Bytes()) == 0 {
+			return errors.New("Could not read a password from the pipe.")
+		}
+		password = secret.New(scanner.Bytes())
+		return nil
+	})
+	scratch.Destroy()
+	return password, err
 }
 
 func requestPassword(w fyne.Window, method unlockMethod, previous error) {
@@ -52,12 +62,13 @@ func requestPassword(w fyne.Window, method unlockMethod, previous error) {
 		method = manualUnlock
 	}
 
-	open := func(password string) {
+	open := func(password *secret.SecretString) {
 		progress := "Unlocking notes…"
 		if setup {
 			progress = "Creating notebook…"
 		}
 		openNotebook(w, progress, method, func() (*notebook.Book, error) {
+			defer password.Destroy()
 			return notebook.OpenDesktop(password, setup)
 		}, func(err error) {
 			requestPassword(w, method, err)
@@ -156,7 +167,7 @@ func openNotebook(w fyne.Window, progress string, method unlockMethod,
 	}()
 }
 
-func passwordForm(w fyne.Window, setup bool, previous error, submit func(string)) {
+func passwordForm(w fyne.Window, setup bool, previous error, submit func(*secret.SecretString)) {
 	title, action := "Unlock Dense Notes", "Unlock"
 	description := "Enter your notebook password or paste it from your password manager."
 	height := float32(345)
@@ -191,30 +202,38 @@ func passwordForm(w fyne.Window, setup bool, previous error, submit func(string)
 		status.SetText(previous.Error())
 	}
 	form.Add(status)
+	reset := func() {
+		password.SetText("")
+		confirm.SetText("")
+	}
+	w.SetCloseIntercept(func() {
+		reset()
+		w.SetCloseIntercept(nil)
+		w.Close()
+	})
 	send := widget.NewButton(action, func() {
-		value := password.Text
 		switch {
-		case strings.TrimSpace(value) == "" || setup && utf8.RuneCountInString(value) < 12:
+		case strings.TrimSpace(password.Text) == "" || setup && utf8.RuneCountInString(password.Text) < 12:
 			if setup {
 				status.SetText("Choose a password of at least 12 characters.")
 			} else {
 				status.SetText("Enter your notebook password.")
 			}
 			w.Canvas().Focus(password)
-		case setup && value != confirm.Text:
+		case setup && password.Text != confirm.Text:
 			status.SetText("Passwords do not match. Confirm your password again.")
 			confirm.SetText("")
 			w.Canvas().Focus(confirm)
 		default:
-			password.SetText("")
-			confirm.SetText("")
+			value := secret.FromString(password.Text)
+			reset()
 			submit(value)
 		}
 	})
 	send.Importance = widget.HighImportance
 	if retry {
 		form.Add(buttonRow(widget.NewButton("Retry automatic unlock", func() {
-			password.SetText("")
+			reset()
 			requestPassword(w, savedUnlock, nil)
 		}), send))
 	} else {

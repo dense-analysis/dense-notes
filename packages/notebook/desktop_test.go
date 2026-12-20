@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"dense.notes/packages/secret"
 )
 
 // The packaged desktop process must pull the other client's note, publish
@@ -31,7 +33,7 @@ func TestDesktopRoundTrip(t *testing.T) {
 
 	s.Drive = "google-drive:unavailable-fixture"
 	home := t.TempDir()
-	local, err := Open(home, testPassword, true)
+	local, err := openTest(home, testPassword, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +97,7 @@ func TestDesktopRoundTrip(t *testing.T) {
 	if err != nil || bytes.Contains(data, []byte(remote.Text)) {
 		t.Fatalf("expected an encrypted fetched note on disk: %v", err)
 	}
-	reopened, err := Open(home, testPassword, false)
+	reopened, err := openTest(home, testPassword, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +116,7 @@ func TestWaylandPaste(t *testing.T) {
 	}
 	deadline := time.Now().Add(10 * time.Second)
 	for {
-		b, err := Open(home, testPassword, false)
+		b, err := openTest(home, testPassword, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -141,22 +143,28 @@ func TestWaylandPaste(t *testing.T) {
 
 func TestDesktopLockAfterWrongPassword(t *testing.T) {
 	t.Setenv("DENSE_NOTES_HOME", t.TempDir())
-	b, err := OpenDesktop(testPassword, true)
+	b, err := openTestDesktop(testPassword, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = OpenDesktop(testPassword, false); err == nil {
+	if _, err = openTestDesktop(testPassword, false); err == nil {
 		t.Fatal("second desktop window opened")
 	}
 	b.Close()
-	if _, err = OpenDesktop("incorrect", false); err == nil {
+	if _, err = openTestDesktop("incorrect", false); err == nil {
 		t.Fatal("wrong password accepted")
 	}
-	b, err = OpenDesktop(testPassword, false)
+	b, err = openTestDesktop(testPassword, false)
 	if err != nil {
 		t.Fatal("failed unlock held the desktop lock", err)
 	}
 	b.Close()
+}
+
+func openTestDesktop(password string, setup bool) (*Book, error) {
+	s := secret.FromString(password)
+	defer s.Destroy()
+	return OpenDesktop(s, setup)
 }
 
 func TestDesktopLockBetweenProcesses(t *testing.T) {
@@ -174,7 +182,7 @@ func TestDesktopLockBetweenProcesses(t *testing.T) {
 	}
 	dir := t.TempDir()
 	t.Setenv("DENSE_NOTES_HOME", dir)
-	book, err := OpenDesktop(testPassword, true)
+	book, err := openTestDesktop(testPassword, true)
 	if err != nil {
 		t.Fatal(err)
 	}

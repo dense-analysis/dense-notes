@@ -7,13 +7,17 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.autofill.AutofillManager
 import android.view.inputmethod.EditorInfo
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import java.nio.CharBuffer
+import java.nio.charset.CharacterCodingException
 
-internal class Unlock(context: Context, private val setup: Boolean, private val open: (String) -> Unit) :
+internal class Unlock(context: Context, private val setup: Boolean, private val open: (SecretString) -> Unit) :
     ScrollView(context) {
 
-    private fun field(id: Int, hint: String) = context.field("", hint).apply {
+    private fun field(id: Int, hint: String) = EditText(context, null, 0, R.style.PasswordField).apply {
+        styleField("", hint)
         this.id = id
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
         isSaveEnabled = false
@@ -27,6 +31,7 @@ internal class Unlock(context: Context, private val setup: Boolean, private val 
     private val confirm = if (setup) field(R.id.confirm_password, "Confirm password") else null
     private val status = context.label("", 15, danger)
     private val button = context.button(if (setup) "Create notebook" else "Unlock", ::submit)
+    private var submitted: SecretString? = null
     val creating get() = setup && !button.isEnabled
 
     init {
@@ -71,21 +76,40 @@ internal class Unlock(context: Context, private val setup: Boolean, private val 
 
     private fun submit() {
         if (!button.isEnabled) return
-        val secret = password.text.toString()
-        if (secret.isBlank() || (setup && secret.codePointCount(0, secret.length) < 12)) {
+        val input = password.text
+        if (input.isBlank() || (setup && Character.codePointCount(input, 0, input.length) < 12)) {
             showError(if (setup) "Use at least 12 characters." else "Enter your notes password.")
             return
         }
-        if (confirm != null && secret != confirm.text.toString()) {
+        if (confirm != null && !matches(input, confirm.text)) {
             status.setText(R.string.password_mismatch)
             confirm.requestFocus()
             confirm.selectAll()
             return
         }
+        val secret = try {
+            SecretString.encode(input)
+        } catch (_: CharacterCodingException) {
+            showError("Enter a password with valid Unicode characters.")
+            return
+        }
+        submitted = secret
         setBusy(true)
         status.setTextColor(neutral)
         status.text = if (setup) "Creating notebook…" else "Unlocking…"
-        open(secret)
+        try {
+            open(secret)
+        } catch (failure: Throwable) {
+            clearSecrets()
+            throw failure
+        }
+    }
+
+    private fun matches(a: CharSequence, b: CharSequence): Boolean {
+        if (a.length != b.length) return false
+        var difference = 0
+        for (i in a.indices) difference = difference or (a[i].code xor b[i].code)
+        return difference == 0
     }
 
     private fun setBusy(busy: Boolean) {
@@ -97,7 +121,24 @@ internal class Unlock(context: Context, private val setup: Boolean, private val 
     fun commitAutofill() {
         // Disabled EditTexts can omit their autofill value. Commit before detaching the form.
         setBusy(false)
-        context.getSystemService(AutofillManager::class.java)?.commit()
+        try {
+            context.getSystemService(AutofillManager::class.java)?.commit()
+        } finally {
+            clearSecrets()
+        }
+    }
+
+    fun clearSecrets(discardPending: Boolean = true) {
+        if (discardPending) submitted?.close()
+        submitted = null
+        for (field in listOfNotNull(password, confirm)) {
+            val text = field.text
+            if (text.isNotEmpty()) {
+                // clear() alone can leave the old contents in a gap buffer.
+                text.replace(0, text.length, CharBuffer.allocate(text.length))
+                text.clear()
+            }
+        }
     }
 
     fun showError(message: String) {

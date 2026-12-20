@@ -3,7 +3,9 @@
 package credentials
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -19,6 +21,19 @@ func TestUnavailableSessionBus(t *testing.T) {
 		}
 		if !errors.Is(Store(id, make([]byte, keySize)), errUnavailable) || !errors.Is(Delete(id), errUnavailable) {
 			t.Fatal("unavailable store reported a successful write")
+		}
+	}
+}
+
+func TestCredentialRedaction(t *testing.T) {
+	key := []byte("wallet-fixture")
+	for _, v := range []any{secret{Value: key}, request{key: key}, credentialOutput{data: key}} {
+		if fmt.Sprintf("%#v", v) != "[REDACTED]" || fmt.Sprint(v) != "[REDACTED]" {
+			t.Fatal("printed device credential")
+		}
+		data, err := json.Marshal(v)
+		if err != nil || (string(data) != "{}" && string(data) != `"[REDACTED]"`) {
+			t.Fatal("serialized device credential")
 		}
 	}
 }

@@ -127,7 +127,7 @@ func TestArchivesWithImagesAndMermaid(t *testing.T) {
 		if err := os.CopyFS(dir, z); err != nil {
 			t.Fatal(err)
 		}
-		restored, err := Open(dir, testPassword, false)
+		restored, err := openTest(dir, testPassword, false)
 		if err != nil {
 			t.Fatal(err)
 		}

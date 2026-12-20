@@ -18,7 +18,7 @@ func TestOfflineRestart(t *testing.T) {
 	note.Text = "---\n# A title\n\n- [x] Write\n\n**Après**\n"
 	note.Pinned = true
 	saved := save(t, b, note)
-	reopened, err := Open(b.dir, testPassword, false)
+	reopened, err := openTest(b.dir, testPassword, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +87,7 @@ func TestRememberedNotebookWithoutBackupProvider(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer clear(key)
+	defer key.Destroy()
 	b.Close()
 	restarted, err := OpenRemembered(b.dir, key, nil)
 	if err != nil {

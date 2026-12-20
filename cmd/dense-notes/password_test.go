@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"errors"
 	"os"
 	"strings"
@@ -9,6 +10,7 @@ import (
 
 	"dense.notes/packages/credentials"
 	"dense.notes/packages/notebook"
+	"dense.notes/packages/secret"
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/test"
 	"fyne.io/fyne/v2/widget"
@@ -107,7 +109,7 @@ func TestWalletRefusalGivesOneRecoveryPrompt(t *testing.T) {
 		err   error
 		retry bool
 	}{{credentials.ErrDenied, true}, {credentials.ErrUnavailable, true}, {nil, false}, {errors.New("incorrect password"), false}} {
-		passwordForm(w, false, tc.err, func(string) {})
+		passwordForm(w, false, tc.err, func(p *secret.SecretString) { p.Destroy() })
 		retry := false
 		for _, item := range test.LaidOutObjects(w.Content()) {
 			if button, ok := item.(*widget.Button); ok && button.Text == "Retry automatic unlock" {
@@ -206,8 +208,8 @@ func TestPasswordForm(t *testing.T) {
 	defer a.Quit()
 	w := a.NewWindow("Dense Notes")
 	defer w.Close()
-	var received []string
-	submit := func(value string) { received = append(received, value) }
+	var received []*secret.SecretString
+	submit := func(value *secret.SecretString) { t.Cleanup(value.Destroy); received = append(received, value) }
 	focused := func() *widget.Entry {
 		t.Helper()
 		e, ok := w.Canvas().Focused().(*widget.Entry)
@@ -244,7 +246,7 @@ func TestPasswordForm(t *testing.T) {
 	enter()
 	first.Undo()
 	second.Undo()
-	if len(received) != 1 || received[0] != password || first.Text != "" || second.Text != "" {
+	if len(received) != 1 || !matchesInput(received[0], password) || first.Text != "" || second.Text != "" {
 		t.Fatal("setup changed the password or retained field contents")
 	}
 
@@ -252,7 +254,7 @@ func TestPasswordForm(t *testing.T) {
 	unlock := focused()
 	unlock.TypedShortcut(&fyne.ShortcutPaste{Clipboard: a.Clipboard()})
 	enter()
-	if len(received) != 2 || received[1] != password || unlock.Text != "" {
+	if len(received) != 2 || !matchesInput(received[1], password) || unlock.Text != "" {
 		t.Fatal("unlock did not accept the pasted password via Enter")
 	}
 }
@@ -267,7 +269,9 @@ func TestPipedPassword(t *testing.T) {
 	if _, err := w.WriteString("  off line  \r\nextra\n"); err != nil {
 		t.Fatal(err)
 	}
-	if value, err := pipedPassword(r); err != nil || value != "  off line  " {
+	value, err := pipedPassword(r)
+	defer value.Destroy()
+	if err != nil || !matchesInput(value, "  off line  ") {
 		t.Fatal("password pipe did not preserve spaces or strip CRLF", err)
 	}
 	file, err := os.CreateTemp(t.TempDir(), "input")
@@ -277,5 +281,39 @@ func TestPipedPassword(t *testing.T) {
 	defer file.Close()
 	if _, err := pipedPassword(file); err == nil {
 		t.Fatal("accepted a file in place of a pipe")
+	}
+}
+
+func matchesInput(value *secret.SecretString, want string) bool {
+	var match bool
+	err := value.WithString(func(text string) error { match = text == want; return nil })
+	return err == nil && match
+}
+
+func fixturePassword(t testing.TB) *secret.SecretString {
+	p := secret.FromString("dense-fixture-42")
+	t.Cleanup(p.Destroy)
+	return p
+}
+
+func TestPipedPasswordRejectsTruncatedLines(t *testing.T) {
+	for _, data := range []string{"", "\n", "\r\n", strings.Repeat("x", bufio.MaxScanTokenSize+1)} {
+		r, w, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			defer w.Close()
+			_, _ = w.WriteString(data)
+		}()
+		value, err := pipedPassword(r)
+		r.Close()
+		<-done
+		if err == nil || value != nil {
+			value.Destroy()
+			t.Fatal("accepted empty or oversized input")
+		}
 	}
 }

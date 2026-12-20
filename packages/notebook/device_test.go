@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"dense.notes/packages/secret"
 )
 
 // Inject a store so ordinary tests never touch a real login keyring.
@@ -47,7 +49,7 @@ func TestDesktopRememberAndForget(t *testing.T) {
 	if b, err := trySavedDesktop(load); b != nil || err != nil {
 		t.Fatal("unexpected automatic setup", err)
 	}
-	b, err := OpenDesktop(testPassword, true)
+	b, err := openTestDesktop(testPassword, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +80,7 @@ func TestDesktopRememberAndForget(t *testing.T) {
 		}
 		b.Close()
 	}
-	if b, err = OpenDesktop("different password", false); b != nil || err == nil {
+	if b, err = openTestDesktop("different password", false); b != nil || err == nil {
 		t.Fatal("explicit password bypassed")
 	}
 	b, err = trySavedDesktop(load)
@@ -96,7 +98,7 @@ func TestDesktopRememberAndForget(t *testing.T) {
 	if b, err := trySavedDesktop(load); b != nil || err != nil {
 		t.Fatal("expected manual unlock after forgetting", err)
 	}
-	b, err = OpenDesktop(testPassword, false)
+	b, err = openTestDesktop(testPassword, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,6 +139,7 @@ func TestDeviceUnlockFailures(t *testing.T) {
 		t.Fatal(err)
 	}
 	key, err := b.DeviceKey()
+	defer key.Destroy()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,7 +160,7 @@ func TestDeviceUnlockFailures(t *testing.T) {
 	if b, err := trySavedDesktop(func(string) ([]byte, error) { return nil, nil }); b != nil || err == nil || !strings.Contains(err.Error(), "no saved key") {
 		t.Fatal("missing credential did not explain the password prompt")
 	}
-	for _, invalid := range [][]byte{nil, key[:16], make([]byte, 32)} {
+	for _, invalid := range []*secret.SecretString{nil, testSecret(t, strings.Repeat("x", 16)), testSecret(t, strings.Repeat("x", 32))} {
 		if _, err := OpenRemembered(b.dir, invalid, nil); !errors.Is(err, errDevice) {
 			t.Fatal("accepted a wrong key")
 		}
@@ -170,7 +173,7 @@ func TestDeviceUnlockFailures(t *testing.T) {
 	record[len(record)-1] ^= 1
 	putBytes(t, path, record)
 	vaultPath := filepath.Join(b.dir, header)
-	otherVault, err := newVault([]byte(testPassword))
+	otherVault, err := newVault(testSecret(t, testPassword))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,6 +201,7 @@ func TestRememberedDeviceJoinsExistingGitBranch(t *testing.T) {
 	draft := save(t, local, New())
 	putBytes(t, desktopCredentialStore(local.dir).path, []byte("private device credential"))
 	key, err := local.DeviceKey()
+	defer key.Destroy()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -232,6 +236,7 @@ func TestDeviceUnlockExcludedFromArchives(t *testing.T) {
 	b := testBook(t, Settings{Drive: "google-drive:fixture"})
 	n := save(t, b, New())
 	key, err := b.DeviceKey()
+	defer key.Destroy()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -240,7 +245,7 @@ func TestDeviceUnlockExcludedFromArchives(t *testing.T) {
 	check := func(data []byte, count int) {
 		t.Helper()
 		r, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
-		if err != nil || len(r.File) != count || bytes.Contains(data, key) || bytes.Contains(data, record) {
+		if err != nil || len(r.File) != count || containsSecret(t, data, key) || bytes.Contains(data, record) {
 			t.Fatal("unexpected archive content", err)
 		}
 		for _, f := range r.File {
@@ -260,4 +265,13 @@ func TestDeviceUnlockExcludedFromArchives(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(dst.Bytes(), 1)
+}
+
+func containsSecret(t *testing.T, data []byte, key *secret.SecretString) bool {
+	t.Helper()
+	var found bool
+	if err := key.WithBytes(func(raw []byte) error { found = bytes.Contains(data, raw); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	return found
 }

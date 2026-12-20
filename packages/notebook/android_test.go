@@ -3,7 +3,6 @@
 package notebook
 
 import (
-	"encoding/base64"
 	"net/url"
 	"os"
 	"os/exec"
@@ -29,11 +28,21 @@ func TestAndroidRoundTrip(t *testing.T) {
 		t.Fatalf("adb reverse: %v %s", err, out)
 	}
 	defer exec.Command("adb", "reverse", "--remove", port).Run()
-	data, err := os.ReadFile(s.KeyPath)
+	file, err := os.Open(s.KeyPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.CommandContext(t.Context(), "adb", "shell", "am", "instrument", "-w", "-e", "port", u.Port(), "-e", "key", base64.StdEncoding.EncodeToString(data), "app.densenotes.test/app.densenotes.SmokeTest")
+	defer file.Close()
+	// Stream the temporary identity to app-private storage. Command lines
+	// and instrumentation arguments are visible in logs and process lists.
+	const app = "app.densenotes"
+	defer exec.Command("adb", "shell", "run-as", app, "rm", "-f", "files/smoke-key").Run()
+	push := exec.CommandContext(t.Context(), "adb", "shell", "-T", "run-as", app, "sh", "-c", "'umask 077 && mkdir -p files && cat > files/smoke-key'")
+	push.Stdin = file
+	if err := push.Run(); err != nil {
+		t.Fatalf("send test identity: %v", err)
+	}
+	cmd := exec.CommandContext(t.Context(), "adb", "shell", "am", "instrument", "-w", "-e", "port", u.Port(), "-e", "ssh", "on", "app.densenotes.test/app.densenotes.SmokeTest")
 	out, err := cmd.CombinedOutput()
 	t.Log(string(out))
 	if err != nil || !strings.Contains(string(out), "OK (") {

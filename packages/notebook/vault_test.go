@@ -28,7 +28,7 @@ func putBytes(t *testing.T, path string, data []byte) {
 func TestVaultAuth(t *testing.T) {
 	dir := t.TempDir()
 	for _, invalid := range []string{"", "            ", "密碼太短"} {
-		if _, err := Open(dir, invalid, true); err == nil {
+		if _, err := openTest(dir, invalid, true); err == nil {
 			t.Fatal("weak password accepted")
 		}
 	}
@@ -36,17 +36,17 @@ func TestVaultAuth(t *testing.T) {
 		t.Fatal("initial state", err)
 	}
 	const password = "  dépôt 密碼 👋🏽 42 !  "
-	b, err := Open(dir, password, true)
+	b, err := openTest(dir, password, true)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if needs, err := NeedsSetup(dir); needs || err != nil {
 		t.Fatal("expected unlock", err)
 	}
-	if _, err = Open(dir, strings.TrimSpace(password), false); err == nil {
+	if _, err = openTest(dir, strings.TrimSpace(password), false); err == nil {
 		t.Fatal("opened empty notebook with wrong password")
 	}
-	if _, err = Open(dir, testPassword, true); err == nil {
+	if _, err = openTest(dir, testPassword, true); err == nil {
 		t.Fatal("replaced existing password")
 	}
 	n := New("SecretProject")
@@ -78,26 +78,26 @@ func TestVaultAuth(t *testing.T) {
 	original := readBytes(t, header)
 	session := b.password
 	b.Close()
-	if !bytes.Equal(session, make([]byte, len(session))) || len(b.List("All notes", "")) != 0 {
+	if session.Len() != 0 || len(b.List("All notes", "")) != 0 {
 		t.Fatal("closed notebook retained password or notes")
 	}
 	if _, err := b.Save(n); !errors.Is(err, errClosed) {
 		t.Fatal("closed notebook allowed an edit")
 	}
-	if _, err := Open(dir, testPassword, false); err == nil || strings.Contains(err.Error(), testPassword) {
+	if _, err := openTest(dir, testPassword, false); err == nil || strings.Contains(err.Error(), testPassword) {
 		t.Fatal("wrong password accepted or echoed")
 	}
 	if !bytes.Equal(original, readBytes(t, header)) || !bytes.Equal(data, readBytes(t, path)) {
 		t.Fatal("files changed after failed authentication")
 	}
-	b, err = Open(dir, password, false)
+	b, err = openTest(dir, password, false)
 	if err != nil || !same(b.notes[n.ID], n) {
 		t.Fatal("failed to reopen", err)
 	}
 	b.Close()
 	for _, payload := range [][]byte{nil, data[:len(data)-1], encode(n)} {
 		putBytes(t, path, payload)
-		if _, err = Open(dir, password, false); err == nil {
+		if _, err = openTest(dir, password, false); err == nil {
 			t.Fatal("opened truncated ciphertext or accepted plaintext downgrade")
 		}
 	}
@@ -105,11 +105,11 @@ func TestVaultAuth(t *testing.T) {
 	if err := os.Remove(header); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = Open(dir, testPassword, true); err == nil {
+	if _, err = openTest(dir, testPassword, true); err == nil {
 		t.Fatal("reset password despite existing ciphertext")
 	}
 	// Even a correctly authenticated header must use supported v1 flags.
-	v, err := unlockVault([]byte(password), original)
+	v, err := unlockVault(testSecret(t, password), original)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +117,7 @@ func TestVaultAuth(t *testing.T) {
 	prefix[reservedIndex] = 1
 	unsupported := append(prefix, v.aead.Seal(nil, nil, nil, prefix)...)
 	putBytes(t, header, unsupported)
-	if _, err = Open(dir, password, false); err == nil {
+	if _, err = openTest(dir, password, false); err == nil {
 		t.Fatal("accepted unsupported vault flags")
 	}
 	if !bytes.Equal(readBytes(t, header), unsupported) || !bytes.Equal(readBytes(t, path), data) {
@@ -134,7 +134,7 @@ func TestSetupRequiresEmptyNotes(t *testing.T) {
 	if needs, err := NeedsSetup(dir); err != nil || !needs {
 		t.Fatal("expected setup for empty directory", err)
 	}
-	b, err := OpenApp(dir, testPassword, true, nil)
+	b, err := openTestApp(dir, testPassword, true, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,7 +165,7 @@ func TestRejectHeaderlessNotes(t *testing.T) {
 			t.Fatal("offered setup over unprotected data", err)
 		}
 		for _, setup := range []bool{true, false} {
-			if _, err := Open(dir, testPassword, setup); err == nil {
+			if _, err := openTest(dir, testPassword, setup); err == nil {
 				t.Fatal("opened a notebook with no vault header")
 			}
 		}
