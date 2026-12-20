@@ -31,21 +31,34 @@ expose information. Dense Notes cannot import encrypted Standard Notes data.
 
 ### Automatic unlock
 
-After you set up or unlock the notebook, Dense Notes remembers this device.
-The next time you launch the app, your notes open automatically, even
-offline. Anyone using your unlocked session can open them too. Lock your
-computer or phone when stepping away.
+Set up or unlock the notebook once and allow Dense Notes to save a key
+on this device. Future launches can open the notebook offline. Anyone
+using your unlocked session can open it too. Lock your computer or phone
+when stepping away. Keep the notebook password for new devices and
+recovery.
 
-This uses the login keyring on Linux (Secret Service), Credential Manager
-on Windows, Keychain on macOS or Android Keystore. Keep your password for
-new devices, moved notebooks and recovery. If secure storage is unavailable,
-locked or cleared, enter the password again. The app retries saving access
-after a successful manual unlock.
+On KDE Plasma, open Dense Notes normally. If a previous launch could not
+save a key, enter the notebook password once. KDE Wallet may ask you to
+create or open a wallet and allow Dense Notes access. Choose permanent
+access if offered. No separate Secret Service setup is required.
 
-There is no sign-in setting to enable. If Linux has no Secret Service,
-Dense Notes also tries the system's user credential service. A locked
-keyring still needs to be unlocked. If neither service is available, the
-notebook stays usable and encrypted. You will need the password again.
+The wallet password belongs to KDE. To open the default `kdewallet` at
+login, KDE needs a configured `kwallet_pam` module and a wallet password
+matching the login password. Check the [KDE Wallet handbook][kde] and
+your wallet's automatic closing settings if KDE keeps prompting.
+
+Dense Notes can also use a Linux Secret Service keyring, Windows
+Credential Manager, macOS Keychain or Android Keystore. If Linux has no
+keyring, it tries the system's user credential service. If secure storage
+is unavailable, the notebook stays encrypted and usable by password.
+
+If you dismiss a wallet prompt on desktop, choose **Retry automatic
+unlock** to try the wallet again. You can also enter the notebook
+password for this session. After you decline access, Dense Notes leaves
+your saved key alone and waits until the next launch to ask again.
+
+[kde]:
+  https://docs.kde.org/stable_kf6/en/kwalletmanager/kwalletmanager/index.html
 
 On desktop, choose the sync icon to check both destinations. If neither
 is set up, **Open Settings** leads to the repository and backup options.
@@ -290,8 +303,8 @@ Start-Process .\out\dense-notes.exe -Wait
 ## Troubleshooting
 
 - **Asked for the password again.** Check that your system credential
-  store is unlocked and accessible. On Linux, check for a default Secret
-  Service keyring that unlocks at login. On desktop, moving the notebook
+  store is unlocked and accessible. See [automatic unlock](#automatic-unlock)
+  for KDE Wallet and other keyrings. On desktop, moving the notebook
   changes its identity. If a saved unlock record is damaged,
   close Dense Notes and remove only `device.unlock` from the notebook
   folder. Keep `notes/vault` intact. This cannot reset a lost password.

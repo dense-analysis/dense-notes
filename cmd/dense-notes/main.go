@@ -24,7 +24,11 @@ func main() {
 	a.Settings().SetTheme(notesTheme{Theme: theme.LightTheme()})
 	a.SetIcon(icons.Resource("logo"))
 	w := a.NewWindow("Dense Notes")
-	requestPassword(w, len(os.Args) == 2 && os.Args[1] == "--password-stdin", nil)
+	method := savedUnlock
+	if len(os.Args) == 2 && os.Args[1] == "--password-stdin" {
+		method = pipeUnlock
+	}
+	requestPassword(w, method, nil)
 	w.ShowAndRun()
 }
 

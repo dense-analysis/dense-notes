@@ -32,6 +32,9 @@ func TestDesktopRememberPolicy(t *testing.T) {
 		{"password", manualUnlock, book, nil, nil, true, ""},
 		{"invalid password", manualUnlock, nil, fail, nil, false, ""},
 		{"cannot remember", manualUnlock, book, nil, fail, true, "Secure storage unavailable"},
+		{"wallet refused save", manualUnlock, book, nil, credentials.ErrDenied, true, "needs permission"},
+		{"wallet cancelled", recoveryMethod(credentials.ErrDenied), book, nil, nil, false, ""},
+		{"recover missing key", recoveryMethod(nil), book, nil, nil, true, ""},
 		{"stdin", pipeUnlock, book, nil, nil, false, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -50,6 +53,39 @@ func TestDesktopRememberPolicy(t *testing.T) {
 				t.Fatalf("book %p, error %v, saved %t, status %q", got, err, saved, status)
 			}
 		})
+	}
+}
+
+func TestWalletRefusalGivesOneRecoveryPrompt(t *testing.T) {
+	reads := 0
+	b, _, err := savedUnlock.try(func() (*notebook.Book, error) {
+		reads++
+		return nil, credentials.ErrDenied
+	}, func(*notebook.Book) error {
+		t.Fatal("attempted to save a credential after refusal")
+		return nil
+	})
+	if reads != 1 || b != nil || !errors.Is(err, credentials.ErrDenied) {
+		t.Fatalf("wallet opened %d times, error %v", reads, err)
+	}
+	a := test.NewApp()
+	defer a.Quit()
+	w := a.NewWindow("Dense Notes")
+	defer w.Close()
+	for _, tc := range []struct {
+		err   error
+		retry bool
+	}{{credentials.ErrDenied, true}, {credentials.ErrUnavailable, true}, {nil, false}, {errors.New("incorrect password"), false}} {
+		passwordForm(w, false, tc.err, func(string) {})
+		retry := false
+		for _, item := range test.LaidOutObjects(w.Content()) {
+			if button, ok := item.(*widget.Button); ok && button.Text == "Retry automatic unlock" {
+				retry = true
+			}
+		}
+		if retry != tc.retry {
+			t.Errorf("wallet retry visible = %v for %v", retry, tc.err)
+		}
 	}
 }
 

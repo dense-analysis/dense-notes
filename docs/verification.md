@@ -28,6 +28,33 @@ vault blocked opening it. Removing that file restored automatic unlock
 with the original Keystore entry. APK signature and 16 KiB alignment
 checks passed. Android lint reported nine existing warnings and no errors.
 
+## KDE Wallet and automatic unlock
+
+We ran the old and rebuilt `out/dense-notes` in isolated D-Bus sessions
+with disposable KDE Wallet 5.103 and 6.13 daemons. The old build could
+create a notebook but left no `device.unlock`. In the rebuilt app one
+manual unlock enrolled that notebook. Two new processes then opened it
+without another notebook password. We tested with KDE's Secret Service
+interface both enabled and disabled.
+
+- Under nested Weston the native Wayland client reopened twice and saved
+  a new note after each restart. The wallet dialogs ran under Xvfb.
+- We created a new wallet, restarted a wallet daemon and tried a launch
+  without Plasma environment variables. A locked wallet could still ask
+  for its own password. We did not test a real Plasma login or PAM setup.
+- Cancelling, trying a wrong notebook password and then using the correct
+  password left the original saved key usable. **Retry automatic unlock**
+  reopened the wallet without asking for the notebook password.
+- The rebuilt app reused a key saved by the previous build in a separate
+  GNOME Keyring session. [Private bus tests][kwtests] cover missing,
+  disabled and competing providers, locked items and failed writes.
+
+Go tests, vet, race checks, X11 restart and the Wayland AppImage check
+passed. The Windows desktop round trip passed under Wine. We built macOS
+for Intel and Apple silicon without running a Mac or testing Keychain.
+
+[kwtests]: ../packages/credentials/kwallet_linux_test.go
+
 ## Automatic unlock and editing
 
 We used a private D-Bus session and a test Secret Service under Weston.

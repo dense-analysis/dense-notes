@@ -31,8 +31,9 @@ For formatted copy, the Linux client loads GTK 3 at runtime to offer
 HTML, text and diagram PNGs together. Without GTK 3 it tries `xclip`
 or `wl-copy` for a single format. There is no new build dependency.
 
-For automatic unlock, use a Secret Service keyring that opens at login.
-When the service is absent, the client can also use `systemd-creds`
+For automatic unlock, use KDE Wallet 5 or 6 on Plasma or a Secret Service
+keyring that opens at login. The client talks to the wallet over D-Bus.
+If neither is available, the client can also use `systemd-creds`
 with user credentials on systemd 256 or newer. This requires a working
 credentials service. See [automatic unlock](sync.md#automatic-unlock).
 

@@ -16,6 +16,10 @@ const keySize = 32
 // still starting or locked. A missing entry alone returns nil, nil.
 var ErrUnavailable = errUnavailable
 
+// ErrDenied means a user or the desktop declined access. Do not immediately
+// ask again or enroll the key with another provider.
+var ErrDenied = errors.New("access to the desktop wallet was declined")
+
 var (
 	fingerprint    = regexp.MustCompile(`^[0-9a-f]{64}$`)
 	errInvalid     = errors.New("invalid device credential")

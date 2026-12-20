@@ -326,7 +326,7 @@ lives outside `notes/`. The credential name and authenticated data bind
 the record to the absolute notebook path and the complete vault header.
 Git, Drive backups and plaintext exports all exclude the record and key.
 
-Desktop keeps the random key in the signed-in user's Secret Service,
+Desktop keeps the random key in the user's KDE Wallet, Secret Service,
 Credential Manager or Keychain. Android wraps it with a non-exportable
 AES-GCM key in [Android Keystore][keystore] and writes the wrapped bytes
 to private storage excluded from backups. No credential store receives
@@ -339,7 +339,18 @@ returns to password recovery. Setup and recovery enroll automatically.
 The desktop worker retries a fast service failure once at login. Android
 retries failed enrollment on resume.
 
-If Linux has no Secret Service, the [credential helper][creds] can seal the
+On Linux the client uses a local Unix session bus. It looks up existing
+Secret Service entries first. On Plasma the [KDE Wallet client][wallet]
+can open the configured wallet directly, even when KDE's Secret Service
+interface is off. The wallet handles unlocking and permission prompts.
+Dense Notes uses a stable application name and a `Dense Notes` folder,
+flushes the new entry and checks it by reading it back.
+
+Declining wallet access stops automatic retries. Entering the password
+then opens the notebook for this session without changing the saved key.
+The desktop recovery form can also retry the original wallet request.
+
+If Linux has no keyring, the [credential helper][creds] can seal the
 random device key as a [systemd user credential][systemd]. The client
 checks that decryption works before it writes `device.credential` beside
 `device.unlock`. Both files stay outside the synced and exported data.
@@ -347,6 +358,7 @@ A locked or faulty keyring prevents this fallback. Dense Notes stores
 no plaintext fallback key. See [automatic unlock][automatic] for recovery.
 
 [device]: ../packages/notebook/device.go
+[wallet]: ../packages/credentials/kwallet_linux.go
 [keystore]: https://developer.android.com/privacy-and-security/keystore
 [automatic]: sync.md#automatic-unlock
 [creds]: ../packages/credentials/systemd_linux.go

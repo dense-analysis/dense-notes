@@ -32,7 +32,7 @@ func pipedPassword(input *os.File) (string, error) {
 	return scanner.Text(), nil
 }
 
-func requestPassword(w fyne.Window, fromPipe bool, previous error) {
+func requestPassword(w fyne.Window, method unlockMethod, previous error) {
 	setup, err := notebook.DesktopNeedsSetup()
 	if err != nil {
 		w.SetContent(widget.NewLabel("Could not open your notes."))
@@ -40,7 +40,19 @@ func requestPassword(w fyne.Window, fromPipe bool, previous error) {
 		return
 	}
 
-	open := func(password string, method unlockMethod) {
+	if method == savedUnlock {
+		if !setup {
+			w.Resize(fyne.NewSize(510, 310))
+			openNotebook(w, "Opening notes…", savedUnlock, notebook.TryOpenRememberedDesktop,
+				func(err error) {
+					requestPassword(w, recoveryMethod(err), err)
+				})
+			return
+		}
+		method = manualUnlock
+	}
+
+	open := func(password string) {
 		progress := "Unlocking notes…"
 		if setup {
 			progress = "Creating notebook…"
@@ -48,33 +60,18 @@ func requestPassword(w fyne.Window, fromPipe bool, previous error) {
 		openNotebook(w, progress, method, func() (*notebook.Book, error) {
 			return notebook.OpenDesktop(password, setup)
 		}, func(err error) {
-			requestPassword(w, fromPipe, err)
+			requestPassword(w, method, err)
 		})
 	}
-	prompt := func(err error) {
-		method := manualUnlock
-		if fromPipe {
-			method = pipeUnlock
-		}
-		passwordForm(w, setup, err, func(password string) { open(password, method) })
-	}
-	switch {
-	case setup || previous != nil:
-		prompt(previous)
-	case fromPipe:
+	if method == pipeUnlock && !setup && previous == nil {
 		password, err := pipedPassword(os.Stdin)
-		if err != nil {
-			prompt(err)
-		} else {
-			open(password, pipeUnlock)
+		if err == nil {
+			open(password)
+			return
 		}
-	default:
-		// Construct the password fields only if a saved key cannot open
-		// this notebook. A locked or unavailable keychain is recoverable.
-		w.Resize(fyne.NewSize(510, 310))
-		openNotebook(w, "Opening notes…", savedUnlock, notebook.TryOpenRememberedDesktop,
-			func(error) { prompt(nil) })
+		previous = err
 	}
+	passwordForm(w, setup, previous, open)
 }
 
 type unlockMethod int
@@ -83,7 +80,17 @@ const (
 	savedUnlock unlockMethod = iota
 	manualUnlock
 	pipeUnlock
+	sessionUnlock
 )
+
+// A cancelled wallet dialog must not pop up again when the user enters
+// the notebook password, even if the first password attempt was wrong.
+func recoveryMethod(err error) unlockMethod {
+	if errors.Is(err, credentials.ErrDenied) {
+		return sessionUnlock
+	}
+	return manualUnlock
+}
 
 // At desktop login the credential service can start just after the app.
 // Retry a quick service failure once on the opening worker. A missing or
@@ -110,6 +117,9 @@ func (method unlockMethod) try(open func() (*notebook.Book, error), remember fun
 	err = remember(b)
 	if retryCredential(err, started) {
 		err = remember(b)
+	}
+	if errors.Is(err, credentials.ErrDenied) {
+		return b, "Automatic unlock needs permission to save a key in your desktop wallet.", nil
 	}
 	if err != nil {
 		return b, "Secure storage unavailable. You may need your notebook password at next launch.", nil
@@ -164,11 +174,16 @@ func passwordForm(w fyne.Window, setup bool, previous error, submit func(string)
 		form.Add(inset(8, 0, 0, 0, hint("Save this password in a password manager. Dense Notes cannot recover it.")))
 	}
 
-	form.Add(inset(6, 0, 0, 0, hint("This computer will remember the unlock key when secure storage is available.")))
+	retry := !setup && (errors.Is(previous, credentials.ErrDenied) || errors.Is(previous, credentials.ErrUnavailable))
+	if !retry {
+		form.Add(inset(6, 0, 0, 0, hint("Allow access to your system keychain to open this notebook automatically.")))
+	}
 	status := widget.NewLabel("")
 	status.Wrapping = fyne.TextWrapWord
 	status.Importance = widget.DangerImportance
-	if previous != nil {
+	if retry {
+		status.SetText("Couldn’t access your desktop wallet. Try again or enter your notebook password.")
+	} else if previous != nil {
 		status.SetText(previous.Error())
 	}
 	form.Add(status)
@@ -193,7 +208,14 @@ func passwordForm(w fyne.Window, setup bool, previous error, submit func(string)
 		}
 	})
 	send.Importance = widget.HighImportance
-	form.Add(send)
+	if retry {
+		form.Add(buttonRow(widget.NewButton("Retry automatic unlock", func() {
+			password.SetText("")
+			requestPassword(w, savedUnlock, nil)
+		}), send))
+	} else {
+		form.Add(send)
+	}
 	password.OnSubmitted = func(string) {
 		if setup {
 			w.Canvas().Focus(confirm)
