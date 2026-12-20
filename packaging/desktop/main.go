@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"flag"
 	"fmt"
 	"log"
@@ -55,6 +56,30 @@ func copyFile(src, dst, name string) error {
 	return os.WriteFile(filepath.Join(dst, name), data, 0600)
 }
 
+// On Wayland, making the GL context current can allocate an EGL buffer
+// at the first size in a burst of configure events. Later events change
+// the viewport, but that buffer stays at the old size until the swap.
+// Fyne's Linux platformResize only does layout. Leave binding the context
+// to drawSingleFrame, after event processing and the compositor frame gate.
+func deferWaylandGL(path string) error {
+	src, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	const bind = `	w.RunWithContext(func() {
+		w.platformResize(canvasSize)
+	})`
+	if bytes.Count(src, []byte(bind)) != 1 {
+		return fmt.Errorf("review Wayland resize handling in %s", path)
+	}
+	const layout = `	if build.IsWayland {
+		w.platformResize(canvasSize)
+		return
+	}
+`
+	return os.WriteFile(path, bytes.Replace(src, []byte(bind), []byte(layout+bind), 1), 0644)
+}
+
 func build(target, arch, output string) error {
 	if err := os.MkdirAll("out", 0755); err != nil {
 		return err
@@ -80,6 +105,11 @@ func build(target, arch, output string) error {
 	bindings := work + "/gl"
 	if err := stage(fyne, ui); err != nil {
 		return err
+	}
+	if target == "linux" {
+		if err := deferWaylandGL(filepath.Join(ui, "internal/driver/glfw/window.go")); err != nil {
+			return err
+		}
 	}
 	if err := stage(gl, bindings, "v2.1/gl", "v3.1/gles2"); err != nil {
 		return err
@@ -108,7 +138,7 @@ func build(target, arch, output string) error {
 		ld += " -H windowsgui"
 	}
 	cmd := exec.Command("go", "build",
-		"-modfile="+filepath.Join(work, "go.mod"), "-trimpath", "-tags=release", "-ldflags="+ld,
+		"-modfile="+filepath.Join(work, "go.mod"), "-trimpath", "-tags=release,migrated_fynedo", "-ldflags="+ld,
 		"-o", output, "./cmd/dense-notes")
 	cmd.Env = append(os.Environ(), "GOARCH="+arch, "GOOS="+target)
 	if target == "linux" && (arch == "amd64" || arch == "arm64") && os.Getenv("GOEXPERIMENT") == "" {

@@ -89,11 +89,18 @@ The primary output is the initial estimate. After unlock, the surface
 scale helps identify the output. Wayland hides global window positions,
 so several monitors with the same scale can be ambiguous.
 
-[Window resizing](../cmd/dense-notes/resize.go) applies the latest pane
-size once per frame. Short single-line labels keep their measured text
-width while there is space. The widget still fills its assigned area
-and uses native ellipsis when the text no longer fits. The active editor
-stays mounted during a resize.
+[Window resizing](../cmd/dense-notes/resize.go) keeps the sidebar and
+note list at their preferred widths and gives extra space to the editor.
+Dragging a divider changes the preference for this window. The panes
+can shrink when space is tight and regain their widths when it returns.
+Each resize updates the splits in the same layout pass. Waiting for an
+animation callback can leave the panes a frame behind a blinking cursor.
+
+The active editor, selection and decoded pictures stay mounted. The
+graphics driver scales inline previews as the note width changes. Short
+labels keep their measured width while they fit and use an ellipsis in
+narrow panes. See [desktop packaging](build.md#desktop-packaging) for
+the Wayland buffer fix.
 
 Android uses one native screen at a time. The Gradle project links a Go
 library built by [gomobile][mobile]. The generated bindings pass notes,

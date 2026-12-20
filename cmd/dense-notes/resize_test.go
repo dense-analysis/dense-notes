@@ -8,20 +8,17 @@ import (
 	"dense.notes/packages/notebook"
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
+	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/test"
 	"fyne.io/fyne/v2/theme"
 )
 
-// The usual test driver runs animations immediately. Hold its frame here
-// to reproduce several native configure events within one event poll.
+// Hold animations as the native driver can while another one is active.
 type frameDriver struct {
 	fyne.Driver
-	queued []*fyne.Animation
 }
 
-func (d *frameDriver) StartAnimation(a *fyne.Animation) {
-	d.queued = append(d.queued, a)
-}
+func (*frameDriver) StartAnimation(*fyne.Animation) {}
 
 type frameApp struct {
 	fyne.App
@@ -30,30 +27,57 @@ type frameApp struct {
 
 func (a *frameApp) Driver() fyne.Driver { return &a.driver }
 
-func TestResizeCoalescesEachFrame(t *testing.T) {
+func TestResizePanesBeforePaint(t *testing.T) {
 	a := test.NewApp()
 	defer a.Quit()
 	defer fyne.SetCurrentApp(a)
-	held := &frameApp{App: a, driver: frameDriver{Driver: a.Driver()}}
-	fyne.SetCurrentApp(held)
-	panes := canvas.NewRectangle(ink)
-	p := paneLayout{}
-	resize := func(size fyne.Size) { p.Layout([]fyne.CanvasObject{panes}, size) }
-	start := fyne.NewSize(1060, 720)
-	final := fyne.NewSize(1224, 808)
-	resize(start)
-	for _, size := range []fyne.Size{final, start} {
-		for i := range 40 {
-			resize(fyne.NewSize(1100+float32(i), 760))
+	a.Settings().SetTheme(notesTheme{Theme: theme.LightTheme()})
+	fyne.SetCurrentApp(&frameApp{App: a, driver: frameDriver{Driver: a.Driver()}})
+	pane := func(minWidth float32) fyne.CanvasObject {
+		r := canvas.NewRectangle(ink)
+		r.SetMinSize(fyne.NewSize(minWidth, 100))
+		return r
+	}
+	side, list, editor := pane(168), pane(240), pane(385)
+	nav := paneSplit(side, list, 200)
+	root := paneSplit(nav, editor, 532)
+	check := func(size fyne.Size, sidebar, notes float32) {
+		t.Helper()
+		root.Resize(size)
+		if side.Size() != fyne.NewSize(sidebar, size.Height) || list.Size() != fyne.NewSize(notes, size.Height) {
+			t.Fatalf("at %v got sidebar %v, list %v, want widths %v, %v", size, side.Size(), list.Size(), sidebar, notes)
 		}
-		resize(size)
-		if len(held.driver.queued) != 1 || panes.Size() == size {
-			t.Fatal("intermediate sizes were laid out before the frame")
+		if x := editor.Position().X; x != sidebar+notes+8 || editor.Size() != fyne.NewSize(size.Width-x, size.Height) {
+			t.Fatalf("at %v editor starts at %v with size %v", size, x, editor.Size())
 		}
-		held.driver.queued[0].Tick(1)
-		held.driver.queued = nil
-		if panes.Size() != size {
-			t.Fatalf("lost final size: %v, want %v", panes.Size(), size)
+	}
+	for i := range 80 {
+		check(fyne.NewSize(1040+float32(i)*7.5, 700+float32(i)), 200, 328)
+	}
+	check(root.MinSize(), 168, 240)
+	check(fyne.NewSize(1180, 760), 200, 328)
+
+	// Fyne's drag handler uses SetOffset. Resizing the list must leave
+	// the sidebar in place and both new widths must survive a squeeze.
+	nav.Objects[0].(*container.Split).SetOffset(220.0 / 528)
+	root.Objects[0].(*container.Split).SetOffset(600.0 / 1176)
+	check(fyne.NewSize(1420, 800), 220, 376)
+	check(root.MinSize(), 168, 240)
+	check(fyne.NewSize(1180, 760), 220, 376)
+}
+
+func TestResizeKeepsEditorAndPicture(t *testing.T) {
+	ui, picture := pictureFixture(t, strings.Repeat("Wrap these words ", 30)+"\n\n", "\n\nLast")
+	ui.doc.edit(6)
+	ui.body.selectBytes(5, 10)
+	text, bitmap, row := ui.selected.Text, picture.picture.Image, ui.doc.activeRow
+	for _, width := range []float32{1460, 1050, 808, 1180, 1640} {
+		ui.w.Resize(fyne.NewSize(width, 640))
+		if ui.doc.activeRow != row || ui.w.Canvas().Focused() != ui.body || ui.body.SelectedText() != "these" {
+			t.Fatalf("resize to %v lost the active paragraph or selection", width)
+		}
+		if pictureInNote(t, ui) != picture || picture.picture.Image != bitmap || ui.selected.Text != text {
+			t.Fatalf("resize to %v remounted the picture or changed the note", width)
 		}
 	}
 }

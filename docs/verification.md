@@ -4,6 +4,38 @@ This page records which checks ran for each Dense Notes build and how
 to repeat the checks. See [Build Dense Notes](build.md) for the required
 tools and [How Dense Notes works](implementation.md) for the source history.
 
+## Live desktop resize
+
+During fast drags in the Linux recording, content shifted vertically
+and the right edge got cut off. We reproduced this with the illustrated
+welcome note in Weston under Xvfb. The old build sometimes submitted a
+buffer sized for an earlier resize event. The new Linux package waits
+until paint to bind the graphics context.
+
+We used the same 1180 by 760 starting size, 120 pointer moves at roughly
+20 ms intervals and software rendering. We compared attached buffers
+with the latest requested content size. Counts below give mismatches
+over total presentations during each drag.
+
+| Corner | Previous build | New build |
+| --- | ---: | ---: |
+| Top left | 33 / 35 | 0 / 61 |
+| Bottom right | 32 / 33 | 0 / 69 |
+
+A separate 2880 by 2160 run at 2× scale had 0 mismatches in 22 frames.
+The development binary built directly with Go still reproduced the
+upstream Wayland issue. Use [desktop packaging](build.md#desktop-packaging)
+for this check. These measurements cover one virtual desktop. Frame
+timing varies with the compositor, hardware and note. We did not run
+on the original KDE session.
+
+[Layout tests](../cmd/dense-notes/resize_test.go) check the current pane
+sizes with animations paused, divider drags, shrinking and re-expanding,
+focus, selection and image reuse. The Go suite, vet, editor race tests,
+Wayland AppImage check and X11 desktop round trip passed. The Windows
+desktop round trip also passed under Wine. We cross-built the Intel and
+Arm macOS binaries. Native Windows and macOS resizing remain unverified.
+
 ## Desktop startup size
 
 [Startup tests](../cmd/dense-notes/startup_test.go) cover small, large and
@@ -875,8 +907,10 @@ make wayland-check
 
 The [smoke test](../packaging/check-wayland.sh) uses Weston inside Xvfb
 with a temporary notebook, clipboard and desktop session. It runs the
-AppImage on the Wayland socket, verifies its identity, types a note and
-checks the Markdown produced by a rich HTML paste.
+AppImage on the Wayland socket, verifies its identity, resizes the
+welcome note and checks the Markdown produced by a rich HTML paste.
+At 1× scale the test compares the dimensions of the software buffers
+attached during the drag with the window's opaque region.
 
 [appimage]: build.md#build-a-linux-appimage
 

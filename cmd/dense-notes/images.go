@@ -218,6 +218,9 @@ func (d *document) newPicture(block markdown.Block) *notePicture {
 	}
 	p.status.Alignment = fyne.TextAlignCenter
 	p.picture.FillMode = canvas.ImageFillContain
+	// Scale the existing preview with the graphics driver. Avoid filtering
+	// the whole bitmap on the CPU for each intermediate editor width.
+	p.picture.ScaleMode = canvas.ImageScaleFastest
 	return p
 }
 

@@ -4,16 +4,21 @@ import (
 	"math"
 
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 )
 
-// A single Wayland event poll can deliver many intermediate sizes. Apply
-// the latest to both pane dividers together on the UI thread before paint.
-// Divider drags themselves still update immediately inside the split.
+// Keep the left edge of the editor stable while the window grows. Fyne
+// clamps each split to its children's minimum widths when space is tight.
+func paneSplit(left, right fyne.CanvasObject, width float32) *fyne.Container {
+	split := container.NewHSplit(left, right)
+	return container.New(&paneLayout{width: width, offset: split.Offset}, split)
+}
+
 type paneLayout struct {
-	latest  fyne.Size
-	pending bool
+	width  float32
+	offset float64
 }
 
 func (p *paneLayout) MinSize(objects []fyne.CanvasObject) fyne.Size {
@@ -21,22 +26,18 @@ func (p *paneLayout) MinSize(objects []fyne.CanvasObject) fyne.Size {
 }
 
 func (p *paneLayout) Layout(objects []fyne.CanvasObject, size fyne.Size) {
-	p.latest = size
-	panes := objects[0]
-	if p.pending || size == panes.Size() {
-		return
+	split := objects[0].(*container.Split)
+	if split.Offset != p.offset {
+		// A divider drag changes Offset. Remember that width, but never
+		// replace the preference just because the window got narrower.
+		p.width = split.Leading.Size().Width
 	}
-	if panes.Size().IsZero() {
-		panes.Resize(size)
-		return
-	}
-	// A zero-duration animation is a one-shot frame callback. No timer
-	// or background goroutine is needed to finish a drag.
-	p.pending = true
-	fyne.NewAnimation(0, func(float32) {
-		p.pending = false
-		panes.Resize(p.latest)
-	}).Start()
+	available := size.Width - theme.SizeForWidget(theme.SizeNameSplitThickness, split)
+	p.offset = min(1, float64(p.width)/float64(max(1, available)))
+	// Apply the ratio and size together. An animation callback can run a
+	// frame late while the text cursor is blinking.
+	split.Offset = p.offset
+	split.Resize(size)
 }
 
 // Fyne reshapes an entire ellipsized label for every fractional width

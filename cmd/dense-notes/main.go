@@ -21,10 +21,18 @@ import (
 
 func main() {
 	registerDesktopIcon()
-	a := app.NewWithID("app.densenotes")
+	// Background workers use fyne.Do for all UI updates. Opt in here
+	// as well as in the release build so plain go builds skip Fyne's
+	// stack inspection on every widget refresh.
+	app.SetMetadata(fyne.AppMetadata{
+		ID:         "app.densenotes",
+		Name:       "Dense Notes",
+		Migrations: map[string]bool{"fyneDo": true},
+	})
+	a := app.New()
 	a.Settings().SetTheme(notesTheme{Theme: theme.LightTheme()})
 	a.SetIcon(icons.Resource("logo"))
-	w := a.NewWindow("Dense Notes")
+	w := a.NewWindow(a.Metadata().Name)
 	method := savedUnlock
 	if len(os.Args) == 2 && os.Args[1] == "--password-stdin" {
 		method = pipeUnlock
@@ -126,13 +134,10 @@ func newWindow(w fyne.Window, b *notebook.Book) *notesWindow {
 	w.SetPadded(false)
 	ui.side = container.NewStack()
 	ui.middle = ui.noteList()
-	navigation := container.NewHSplit(ui.side, ui.middle)
-	navigation.Offset = .38
-	editor := ui.noteEditor()
-	panes := container.NewHSplit(navigation, editor)
-	panes.Offset = .455
+	navigation := paneSplit(ui.side, ui.middle, 200)
+	panes := paneSplit(navigation, ui.noteEditor(), 532)
 	sizeStartupWindow(w)
-	w.SetContent(container.New(&paneLayout{}, panes))
+	w.SetContent(panes)
 	w.SetOnDropped(ui.doc.dropImages)
 	ui.bindShortcuts()
 	ui.refresh(true)
