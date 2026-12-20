@@ -153,6 +153,10 @@ Markdown header. The table editor maintains the alignment markers and
 escapes literal pipes in cell text. Both clients save Markdown through
 the normal encrypted save path. See [editing tables](writing.md#edit-a-table).
 
+On desktop, a transparent widget over the table handles only scroll
+events. It sends the vertical component to the page and the horizontal
+component to the table. Taps and drags still reach the cells.
+
 [tasks]: https://support.apple.com/en-us/102296
 [tables]: https://support.apple.com/guide/notes/apd0a136b9cc/mac
 [docs-tables]: https://support.google.com/docs/answer/1696711?hl=en

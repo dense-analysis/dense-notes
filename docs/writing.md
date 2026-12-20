@@ -104,6 +104,9 @@ from a browser or written in Markdown.
   wide table to see more columns.
 - Choose **Done** to return to the normal toolbar.
 
+On desktop, scroll up or down over any cell to move through the note,
+including while editing. Scroll sideways to see the rest of a wide table.
+
 If a row has more cells than the header, the editor falls back to editing
 the table as Markdown so you can fix the extra cells without losing data.
 

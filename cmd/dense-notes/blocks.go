@@ -207,7 +207,7 @@ func (d *document) table(b markdown.Block) fyne.CanvasObject {
 	if active != nil {
 		active.scroll = scroll
 	}
-	return scroll
+	return d.withPageWheel(scroll, scroll)
 }
 
 func (d *document) taskRow(block markdown.Block, label fyne.CanvasObject) fyne.CanvasObject {

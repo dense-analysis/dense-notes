@@ -78,9 +78,7 @@ func newDocument(ui *notesWindow) *document {
 	}
 	page.ExtendBaseWidget(page)
 	d.scroll = container.NewVScroll(page)
-	wheel := &pageWheel{page: d.scroll}
-	wheel.ExtendBaseWidget(wheel)
-	d.active = container.NewStack(e, wheel)
+	d.active = d.withPageWheel(e, nil)
 	return d
 }
 
@@ -865,14 +863,33 @@ func (w *clickArea) CreateRenderer() fyne.WidgetRenderer { return widget.NewSimp
 func (w *clickArea) Cursor() desktop.Cursor              { return desktop.TextCursor }
 func (w *clickArea) Tapped(event *fyne.PointEvent)       { w.click(event.Position) }
 
-// Fyne sends wheel events to the innermost scroller, even when the native
-// entry has expanded to fit. Forward them to the same page as all other rows.
+// Fyne gives the innermost scroller the entire wheel event. A horizontal
+// scroller can even turn a vertical wheel into a sideways scroll. Cover the
+// viewport with a wheel-only target so taps and drags still reach the cells.
 type pageWheel struct {
 	widget.BaseWidget
-	page *container.Scroll
+	page, horizontal *container.Scroll
 }
 
-func (w *pageWheel) Scrolled(event *fyne.ScrollEvent) { w.page.Scrolled(event) }
+func (d *document) withPageWheel(content fyne.CanvasObject, horizontal *container.Scroll) *fyne.Container {
+	wheel := &pageWheel{page: d.scroll, horizontal: horizontal}
+	wheel.ExtendBaseWidget(wheel)
+	return container.NewStack(content, wheel)
+}
+
+func (w *pageWheel) Scrolled(event *fyne.ScrollEvent) {
+	if event.Scrolled.DY != 0 {
+		vertical := *event
+		vertical.Scrolled.DX = 0
+		w.page.Scrolled(&vertical)
+	}
+	if event.Scrolled.DX != 0 && w.horizontal != nil {
+		horizontal := *event
+		horizontal.Scrolled.DY = 0
+		w.horizontal.Scrolled(&horizontal)
+	}
+}
+
 func (w *pageWheel) CreateRenderer() fyne.WidgetRenderer {
 	return widget.NewSimpleRenderer(canvas.NewRectangle(color.Transparent))
 }

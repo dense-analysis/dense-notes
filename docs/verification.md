@@ -4,6 +4,14 @@ This page records which checks ran for each Dense Notes build and how
 to repeat the checks. See [Build Dense Notes](build.md) for the required
 tools and [How Dense Notes works](implementation.md) for the source history.
 
+## Scrolling across tables
+
+[Desktop scroll tests](../cmd/dense-notes/scroll_test.go) reproduced
+the stuck page over six combinations of table width and pointer position.
+They now pass over rendered cells and the active field. We checked
+diagonal scrolling and tapping cells with the desktop test driver.
+We also scrolled across the sample table in an X11 window.
+
 ## Code blocks on Enter
 
 [Shared tests](../packages/markdown/editing_test.go) cover backticks,
