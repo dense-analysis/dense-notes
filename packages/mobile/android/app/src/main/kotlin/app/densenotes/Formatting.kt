@@ -1,7 +1,6 @@
 package app.densenotes
 
 import android.content.Context
-import android.graphics.Typeface
 import android.widget.HorizontalScrollView
 import android.widget.PopupMenu
 import android.widget.TextView
@@ -20,14 +19,26 @@ internal class Grid(val source: String, data: JSONObject) {
     fun value(cell: Cell) = cells.getJSONArray(cell.row).getString(cell.col)
     fun start(row: Int, col: Int) = starts.getJSONArray(row).getInt(col)
 
+    // Grid values contain literal pipes. Markdown has an extra backslash for each.
+    fun cellAt(row: Int, col: Int, offset: Int): Cell {
+        val cell = Cell(row, col)
+        val text = value(cell)
+        var pos = start(row, col)
+        for (i in text.indices) {
+            if (pos >= offset) return cell.copy(caret = i)
+            pos += if (text[i] == '|') 2 else 1
+        }
+        return cell.copy(caret = text.length)
+    }
+
     fun at(offset: Int): Cell {
         var cell = Cell(0, 0)
         for (row in 0 until rows) for (col in 0 until columns) {
             val start = start(row, col)
-            if (start > offset) return cell
-            cell = Cell(row, col, offset - start)
+            if (start > offset) return cellAt(cell.row, cell.col, offset)
+            cell = Cell(row, col)
         }
-        return cell
+        return cellAt(cell.row, cell.col, offset)
     }
 
     fun edited(cell: Cell, action: String, value: String = ""): String =
@@ -70,19 +81,6 @@ internal class Formatting(private val context: Context, private val apply: (Stri
         view.scrollTo(0, 0)
         tool("Checklist", "Checklist", "checklist")
         tool("Table", "Insert table", "table")
-        row.addView(context.icon(R.drawable.ic_image, "Insert image") { apply("image") })
-        tool("B", "Bold", "bold")
-        tool("I", "Italic", "italic").typeface = Typeface.defaultFromStyle(Typeface.ITALIC)
-        val more = context.icon(R.drawable.ic_more, "More formatting") {}
-        more.setOnClickListener {
-            val menu = PopupMenu(context, more)
-            for ((label, action) in listOf("Heading" to "heading", "Bullet list" to "bullet",
-                "Strikethrough" to "strike", "Inline code" to "code", "Mermaid diagram" to "mermaid")) {
-                menu.menu.add(label).setOnMenuItemClickListener { apply(action); true }
-            }
-            menu.show()
-        }
-        row.addView(more)
     }
 
     fun table(cell: Cell, columns: Int) {

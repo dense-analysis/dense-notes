@@ -91,7 +91,7 @@ func TestFormattingSelection(t *testing.T) {
 	ui.focusBody()
 	test.Type(ui.body, "Tea 🍵")
 	ui.body.TypedShortcut(&fyne.ShortcutSelectAll{})
-	tapTool(t, ui, "Bold")
+	ui.body.TypedShortcut(&desktop.CustomShortcut{KeyName: fyne.KeyB, Modifier: fyne.KeyModifierShortcutDefault})
 	if ui.selected.Text != "**Tea 🍵**" || ui.body.SelectedText() != "Tea 🍵" {
 		t.Fatalf("lost formatted selection %q in %q", ui.body.SelectedText(), ui.selected.Text)
 	}

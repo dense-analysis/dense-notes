@@ -87,7 +87,7 @@ type notesWindow struct {
 	side, middle, editor, empty            *fyne.Container
 	list                                   *widget.List
 	search, title, tags, body              *input
-	group, count, saved, stats, git, drive *widget.Label
+	group, count, saved, stats, git, drive *lineLabel
 	noMatches, details                     *widget.Label
 
 	pin, modeButton, more, resolve *widget.Button
@@ -113,7 +113,7 @@ func newWindow(w fyne.Window, b *notebook.Book) *notesWindow {
 	panes := container.NewHSplit(navigation, editor)
 	panes.Offset = .455
 	w.Resize(fyne.NewSize(1180, 760))
-	w.SetContent(panes)
+	w.SetContent(container.New(&paneLayout{}, panes))
 	w.SetOnDropped(ui.doc.dropImages)
 	ui.bindShortcuts()
 	ui.refresh(true)

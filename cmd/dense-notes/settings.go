@@ -18,7 +18,7 @@ import (
 	"fyne.io/fyne/v2/widget"
 )
 
-func setJobLabel(label *widget.Label, name, status string) {
+func setJobLabel(label *lineLabel, name, status string) {
 	text := name + "   " + status
 	if label.Text == text {
 		return

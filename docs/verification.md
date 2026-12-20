@@ -4,6 +4,59 @@ This page records which checks ran for each Dense Notes build and how
 to repeat the checks. See [Build Dense Notes](build.md) for the required
 tools and [How Dense Notes works](implementation.md) for the source history.
 
+## Inline editing, Enter and window resizing
+
+The [writing guide](writing.md) describes the two toolbar actions and
+the Markdown syntax for other formatting. The combined build passed the
+Go suite, vet, race checks and the Linux X11 and Wayland tests.
+
+- Tests covered closing a marker while typing, editing inside the styled
+  word, selection across styles, replacing a whole note, paste, undo,
+  headings, task labels, cells, source mode and unfinished code fences.
+  An extra 240,000 randomized alignment and replacement cases exercised
+  Unicode, mixed formatting, escapes and code. A separate ten-second
+  fuzz run completed 92,031 cases without a failure.
+- We reproduced repeated Enter leaving the cursor at the same height
+  while adding newlines to the file. Regression tests now check both the
+  saved text and the cursor position before existing paragraphs, lists,
+  headings and tables. We clicked a middle blank line, typed there and
+  checked the text on either side. On X11 we inserted three lines
+  between styled paragraphs and compared the result with source mode.
+- Android 9 instrumentation checked the first blank line and repeated
+  Enter before existing content, splitting a line or styled word, a
+  table boundary, heading syntax and Enter after keyboard composition.
+- We tested scrolling and typing on short and tall windows in both
+  modes. Clicking below the last line moved the cursor without adding
+  content. X11 and native Wayland left about 104 pixels below the last
+  line while typing in the larger window.
+- With 100 notes, a one-pixel resize in the software layout benchmark
+  went from 3.54 ms and 1,279,808 allocated bytes to 0.39 ms and
+  15,423 bytes. In a separate 75-step drag in Weston under Xvfb with
+  software rendering, the Wayland client submitted 30 frames during the
+  drag, up from 4. The longest interval fell from 459 ms to 64 ms. The
+  final layout matched. Results will vary by compositor and hardware.
+
+To repeat the layout measurement, run the desktop benchmark.
+
+```sh
+go test -run '^$' -bench '^BenchmarkWindowResize$' -benchmem ./cmd/dense-notes
+```
+
+## Cross-device workflows
+
+The [workflow tests](../packages/notebook/workflow_test.go) restart an
+offline device using its saved key. Two clients edit a shared note with
+different images and Mermaid source, then sync over SSH. They resolve
+the conflict, restart and export the notebook. Restoring with a different
+password recovers both the chosen and trashed versions with the expected
+formatting, image widths and byte-identical originals. Another test edits
+a linked copy during resolution and checks both orders of pushing to Git.
+
+Desktop tests also switch between the table, diagram viewer and Markdown
+source, use the note actions and resize an image after editing an earlier
+paragraph. The mobile tests verify the same caret mapping across emoji
+and reversed selections.
+
 ## Automatic unlock
 
 We tested [device unlock](sync.md#automatic-unlock) with throwaway keys,
@@ -27,7 +80,9 @@ temporary notebooks and disposable operating system credential stores.
 - Android 9 instrumentation verified a non-exportable Keystore key, cold
   reopen, a corrupted record, cleanup after a simulated write failure,
   another manual unlock and removal of the saved data and key alias.
-  The same run passed desktop-to-Android SSH sync.
+  The same run passed desktop-to-Android SSH sync. We also set up the
+  installed app through its launcher, force-stopped it and launched it
+  again. A new process opened the note list without password entry.
 
 To exercise the real desktop store, use a disposable login session with
 an unlocked credential store and run the following. The ordinary suite

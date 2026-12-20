@@ -280,7 +280,17 @@ func (b *Book) merge(base, remote map[string]Note) error {
 			continue
 		}
 		if l.ID != "" && !unchanged(l, old) && !sameEdit(l, r) {
+			// A peer may have picked this copy while we were editing
+			// it offline. Start a new comparison for that note. Reusing
+			// the old group would also pull back the discarded versions.
+			if old.ConflictOf != "" && r.ConflictOf == "" && l.ConflictOf == old.ConflictOf {
+				l.ConflictOf = ""
+				if err := b.write(l); err != nil {
+					return err
+				}
+			}
 			r = conflict(r)
+			r.ConflictOf = l.groupID()
 			if b.hasConflictCopy(r) {
 				continue
 			}

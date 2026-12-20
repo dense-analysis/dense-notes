@@ -115,6 +115,9 @@ func (d *document) editTable(action string) {
 
 func (e *input) KeyDown(key *fyne.KeyEvent) {
 	if key.Name == desktop.KeyShiftLeft || key.Name == desktop.KeyShiftRight {
+		if e.SelectedText() == "" {
+			e.anchor = e.byteOffset()
+		}
 		e.shift = true
 	}
 	e.Entry.KeyDown(key)

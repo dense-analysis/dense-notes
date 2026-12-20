@@ -57,9 +57,9 @@ func (ui *notesWindow) noteList() *fyne.Container {
 			ui.focusBody()
 		}
 	}
-	ui.group = widget.NewLabelWithStyle("", fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
+	ui.group = singleLine("")
+	ui.group.TextStyle.Bold = true
 	ui.group.SizeName = theme.SizeNameSubHeadingText
-	ui.group.Truncation = fyne.TextTruncateEllipsis
 	sortButton := button("", "arrows-sort-down", nil)
 	sortButton.OnTapped = func() {
 		menu := fyne.NewMenu("Sort by")
@@ -101,7 +101,7 @@ func (ui *notesWindow) noteList() *fyne.Container {
 	}
 	ui.noMatches = caption("No notes here")
 	ui.noMatches.Alignment = fyne.TextAlignCenter
-	ui.count = caption("")
+	ui.count = lineCaption("")
 	footer := container.NewVBox(widget.NewSeparator(), inset(3, 3, 9, 9, ui.count))
 	return minimum(240, 0, container.NewBorder(header, footer, nil, nil, ui.noMatches, ui.list))
 }
@@ -151,7 +151,7 @@ type noteRow struct {
 	conflicted           bool
 	ui                   *notesWindow
 	stripe, background   *canvas.Rectangle
-	title, snippet, meta *widget.Label
+	title, snippet, meta *lineLabel
 	symbol               *widget.Icon
 }
 
@@ -174,12 +174,10 @@ func (r *noteRow) TappedSecondary(event *fyne.PointEvent) {
 func newRow() fyne.CanvasObject {
 	row := &noteRow{
 		stripe: canvas.NewRectangle(color.Transparent), background: canvas.NewRectangle(color.Transparent),
-		title:   widget.NewLabelWithStyle("", fyne.TextAlignLeading, fyne.TextStyle{Bold: true}),
-		snippet: widget.NewLabel(""), meta: caption(""), symbol: widget.NewIcon(nil),
+		title: singleLine(""), snippet: singleLine(""), meta: lineCaption(""), symbol: widget.NewIcon(nil),
 	}
 	row.stripe.SetMinSize(fyne.NewSize(3, 0))
-	row.title.Truncation = fyne.TextTruncateEllipsis
-	row.snippet.Truncation = fyne.TextTruncateEllipsis
+	row.title.TextStyle.Bold = true
 	row.ExtendBaseWidget(row)
 	return row
 }

@@ -3,6 +3,7 @@ package app.densenotes
 import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.graphics.Rect
 import android.graphics.Typeface
 import android.net.Uri
 import android.os.Bundle
@@ -39,7 +40,20 @@ internal class Editor(
     private var imageTarget: ImageTarget? = null
     private var importing = false
     private var imageDrag = false
-    private val scroll = ScrollView(host).apply { isFillViewport = true }
+    private val scroll = object : ScrollView(host) {
+        init { isFillViewport = true }
+
+        // Keep a few lines below the caret, even with the keyboard open.
+        // Only expand small focus requests, never a whole page of text.
+        override fun computeScrollDeltaToGetChildRectOnScreen(rect: Rect): Int {
+            val gap = minOf(height / 5, host.dp(80))
+            if (!body.hasFocus() || rect.height() + gap >= height) {
+                return super.computeScrollDeltaToGetChildRectOnScreen(rect)
+            }
+            val target = Rect(rect).apply { bottom += gap }
+            return super.computeScrollDeltaToGetChildRectOnScreen(target)
+        }
+    }
     private val tags = TagEditor(host, { JSONArray(client.tags()).values() }) { change("Tags", it) }
     private val title = host.field(note.getString("Title"), "Title").apply {
         background = null
@@ -60,7 +74,6 @@ internal class Editor(
 
     init {
         orientation = VERTICAL
-        body.pickImage = ::pickImage
         val menu = host.icon(R.drawable.ic_more, "Note actions") {}
         menu.setOnClickListener { if (flush()) actions(PopupMenu(host, menu)) }
         if (state != null) {
@@ -346,6 +359,7 @@ internal class Editor(
             action(if (note.getBoolean("Archived")) "Unarchive" else "Archive") { toggle("Archived") }
             action("Move to trash") { toggle("Trashed") }
         }
+        action("Insert image", ::pickImage)
         action("Share Markdown") {
             val share = Intent(Intent.ACTION_SEND).setType("text/plain")
                 .putExtra(Intent.EXTRA_SUBJECT, note.name()).putExtra(Intent.EXTRA_TEXT, note.getString("Text"))

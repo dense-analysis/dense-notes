@@ -38,7 +38,6 @@ internal class MarkdownEditor(
     private var removal: AlertDialog? = null
     private var viewer: AlertDialog? = null
     private val dropPoints = mutableListOf<() -> Int>()
-    var pickImage: (() -> Unit)? = null
     val insertionPoint get() = when {
         tableCell != null -> tableEnd
         active != null -> caret
@@ -50,12 +49,12 @@ internal class MarkdownEditor(
     val caret: Int
         get() {
             val field = active ?: return remembered.coerceIn(0, source.length)
-            val pos = field.selectionEnd.coerceAtLeast(0)
+            val pos = field.sourceOffset(field.selectionEnd)
             val cell = tableCell
             if (cell != null) {
                 val grid = Grid.read(source.substring(tableStart, tableEnd))
                 if (grid != null) {
-                    val extra = field.text.take(pos).count { it == '|' }
+                    val extra = grid.value(cell).take(pos).count { it == '|' }
                     return (tableStart + grid.start(cell.row, cell.col) + pos + extra).coerceAtMost(tableEnd)
                 }
             }
@@ -64,7 +63,6 @@ internal class MarkdownEditor(
 
     init {
         orientation = VERTICAL
-        pad(0, 12)
         display()
     }
 
@@ -108,7 +106,7 @@ internal class MarkdownEditor(
             if (y in 0f..field.height.toFloat()) {
                 if (tableCell != null) return tableEnd
                 val offset = field.getOffsetForPosition(event.x + origin[0] - target[0], y)
-                return (activeStart + offset).coerceIn(0, source.length)
+                return (activeStart + field.sourceOffset(offset)).coerceIn(0, source.length)
             }
         }
         getLocationInWindow(target)
@@ -144,17 +142,42 @@ internal class MarkdownEditor(
         changed(value)
     }
 
+    // Parsing omits empty lines. Show each one, including the first paragraph
+    // separator. Replace only the tapped line (or trailing append line) by a field.
+    private fun gap(from: Int, to: Int, cursor: Int?, current: (Int) -> Int,
+                    leading: Boolean = false, trailing: Boolean = false, append: Boolean = false) {
+        val lines = mutableListOf<Int>()
+        if (leading && from < to) lines.add(from)
+        for (i in from until to) {
+            if (source[i] == '\n' && (i + 1 < to || trailing)) lines.add(i + 1)
+        }
+        val count = if (append && lines.isNotEmpty()) lines.size - 1 else lines.size
+        fun blanks(first: Int, end: Int) {
+            if (first >= end) return
+            dropPoints.add { current(lines[first]) }
+            addView(context.blankLines(end - first) { display(current(lines[first + it])) }, LayoutParams(-1, -2))
+        }
+        if (cursor == null) {
+            blanks(0, count)
+        } else {
+            val at = lines.indexOfLast { it <= cursor }.coerceAtLeast(0)
+            blanks(0, at)
+            dropPoints.add { cursor }
+            input(cursor, cursor, cursor)
+            blanks(at + 1, count)
+        }
+    }
+
     private fun display(cursor: Int? = null, append: Boolean = false, target: Cell? = null) {
         active = null
         tableCell = null
         formatting.normal()
         dropPoints.clear()
         removeAllViews()
-        if (markdown || source.isBlank()) {
-            input(0, source.length, cursor, full = true)
-            return
-        }
-        val blocks = JSONArray(Mobile.parse(source))
+        val blocks = if (markdown || source.isBlank()) JSONArray() else JSONArray(Mobile.parse(source))
+        // The formatted view already has a tappable margin for adding a
+        // paragraph. Leave scroll room when a field replaces that space.
+        setPadding(0, context.dp(12), 0, context.dp(if (append || blocks.length() == 0) 80 else 12))
         if (blocks.length() == 0) {
             input(0, source.length, cursor, full = true)
             return
@@ -179,19 +202,26 @@ internal class MarkdownEditor(
         }
         // Enter on an empty list item leaves the caret on a blank line,
         // outside the parsed blocks. Keep the new field between its neighbors.
-        val gap = if (cursor != null && focus == null) {
+        val selectedGap = if (cursor != null && focus == null) {
             (0 until blocks.length()).firstOrNull { cursor < blocks.getJSONObject(it).getInt("Start") } ?: blocks.length()
         } else null
+        var previous = 0
         for (index in 0 until blocks.length()) {
             val block = blocks.getJSONObject(index)
             val start = block.getInt("Start")
             val end = block.getInt("End")
-            if (cursor != null && index == gap) {
-                dropPoints.add { cursor }
-                input(cursor, cursor, cursor)
+            gap(previous, start, cursor.takeIf { index == selectedGap }, ::current, leading = index == 0)
+            previous = end
+            val kind = block.getString("Kind")
+            // A restored caret at a block boundary needs a paragraph even if
+            // the following block is a picture or grid with no text at that spot.
+            val beforeBlock = index == focus && target == null &&
+                (kind == "image" && client != null || kind == "table" && cursor == start)
+            if (beforeBlock) {
+                dropPoints.add { start }
+                input(start, start, start, beforeBlock = true)
             }
             dropPoints.add { current(end).coerceIn(0, source.length) }
-            val kind = block.getString("Kind")
             if (kind == "image" && client != null) {
                 val path = block.getString("Image")
                 val width = block.getInt("Width")
@@ -238,15 +268,14 @@ internal class MarkdownEditor(
             if (block.getString("Kind") == "table") {
                 val grid = Grid.read(source.substring(start, end))
                 if (grid != null) {
-                    val selected = if (cursor != null && index == focus) target ?: grid.at(cursor - start) else null
+                    val selected = if (cursor != null && index == focus && !beforeBlock) target ?: grid.at(cursor - start) else null
                     val field = selected?.let { cellInput(start, end, grid, it) }
                     addView(context.table(block, selected, field) { row, col, offset ->
-                        val position = (offset - start - grid.start(row, col)).coerceAtLeast(0)
-                        display(current(start), target = Cell(row, col, position))
+                        display(current(start), target = grid.cellAt(row, col, offset - start))
                     })
                     continue
                 }
-                if (index != focus) {
+                if (index != focus || beforeBlock) {
                     addView(context.table(block, null, null) { _, _, offset ->
                         display(current(offset.coerceIn(start, end)))
                     })
@@ -255,10 +284,14 @@ internal class MarkdownEditor(
             }
             if (cursor != null && index == focus) {
                 val task = block.getInt("Offset")
-                if (block.getString("Kind") == "task" && task + 3 <= end &&
-                    source[task + 2] in " \t" && block.getString("Marker") == "•") {
-                    input(task + 3, end, cursor, task = block)
-                } else input(start, end, cursor)
+                // The live field keeps a native bullet or checkbox beside it.
+                val prefix = when (kind) {
+                    "item" -> JSONObject(Mobile.inline(source.substring(start, end))).optInt("Prefix").takeIf { it > 0 }
+                    "task" -> if (task + 3 <= end && source[task + 2] in " \t") task + 3 - start else null
+                    else -> null
+                }
+                input(start + (prefix ?: 0), end, cursor, block = if (prefix != null) block else null,
+                    literal = kind == "code" || kind == "mermaid" || kind == "table")
                 continue
             }
             addView(context.formattedBlock(block, edit = { offset ->
@@ -270,7 +303,8 @@ internal class MarkdownEditor(
                 display()
             }))
         }
-        if (cursor != null && gap == blocks.length()) input(cursor, cursor, cursor)
+        gap(previous, source.length, cursor.takeIf { selectedGap == blocks.length() }, ::current,
+            trailing = true, append = append)
         if (append) {
             // Delay the separator until text is actually entered.
             val separator = when {
@@ -289,8 +323,9 @@ internal class MarkdownEditor(
     }
 
     private fun input(start: Int, end: Int, cursor: Int?, full: Boolean = false, separator: String = "",
-                      task: JSONObject? = null) {
+                      block: JSONObject? = null, literal: Boolean = false, beforeBlock: Boolean = false) {
         val after = source.substring(end)
+        val kind = block?.getString("Kind")
         activeStart = start + separator.length
         activeEnd = end
         val field = MarkdownInput(context).apply {
@@ -302,30 +337,35 @@ internal class MarkdownEditor(
             hint = if (markdown) "Write in Markdown…" else "Write a note…"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
                 InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-            if (markdown) typeface = Typeface.MONOSPACE
+            if (markdown || literal) typeface = Typeface.MONOSPACE
             setLineSpacing(0f, 1.15f)
-            textSize = if (markdown) 16f else 17f
+            textSize = if (markdown || literal) 16f else 17f
             minLines = if (full) 5 else 1
-            setText(source.substring(start, end))
-            setSelection(((cursor ?: remembered) - start).coerceIn(0, length()))
             enter = { active === this && applyFormat("enter") }
-            watch {
-                if (active === this) update(source.take(start) + (if (text.isEmpty()) "" else separator) + text + after)
+            bind(source.substring(start, end), (cursor ?: remembered) - start, !markdown && !literal,
+                headings = block == null) { raw ->
+                if (active === this) {
+                    val left = if (raw.isEmpty()) "" else separator
+                    val right = if (beforeBlock && raw.isNotBlank()) "\n\n" else ""
+                    update(source.take(start) + left + raw + right + after)
+                }
             }
         }
         active = field
-        val item = if (task == null) field else context.row().apply {
-            setPadding(context.dp(task.getInt("Depth").coerceIn(0, 8) * 16), 0, 0, 0)
-            addView(CheckBox(context).apply {
+        val list = kind == "task" || kind == "item"
+        val item = if (!list) field else context.row().apply {
+            setPadding(context.dp(block.getInt("Depth").coerceIn(0, 8) * 16), 0, 0, 0)
+            if (kind == "item") addView(context.label(block.getString("Marker") + "  ", 17))
+            else addView(CheckBox(context).apply {
                 contentDescription = "Check item"
-                isChecked = task.getBoolean("Checked")
-                setOnClickListener { update(Mobile.toggle(source, task.getLong("Offset"))) }
+                isChecked = block.getBoolean("Checked")
+                setOnClickListener { update(Mobile.toggle(source, block.getLong("Offset"))) }
             })
             fill(field)
         }
-        if (task != null) field.hint = "List item"
+        if (list) field.hint = "List item"
         addView(item, LayoutParams(-1, -2, if (full) 1f else 0f).apply {
-            bottomMargin = context.dp(if (task != null) 4 else 14)
+            bottomMargin = context.dp(if (list) 4 else 14)
         })
         if (cursor != null) focus(field)
     }
@@ -342,9 +382,7 @@ internal class MarkdownEditor(
     }
 
     private fun format(action: String) {
-        if (action == "image") {
-            pickImage?.invoke()
-        } else if (action == "done") {
+        if (action == "done") {
             keyboard.hideSoftInputFromWindow(windowToken, 0)
             finishBlock()
         } else if (tableCell != null) {
@@ -359,24 +397,17 @@ internal class MarkdownEditor(
         val field = active ?: return false
         // A new paragraph's separator is deferred until the first edit.
         val value = source.padEnd(activeStart, '\n')
-        val left = activeStart + field.selectionStart.coerceAtLeast(0)
-        val right = activeStart + field.selectionEnd.coerceAtLeast(0)
+        val left = activeStart + field.sourceOffset(field.selectionStart)
+        val right = activeStart + field.sourceOffset(field.selectionEnd)
         val result = JSONObject(Mobile.format(value, left.toLong(), right.toLong(), action))
         val text = result.getString("Text")
-        if (text == value) return false
+        if (text == value) return action == "enter" && field.insertBreak()
         val start = result.getInt("Start")
         val end = result.getInt("End")
         update(text)
-        if (action == "mermaid" && !markdown) {
-            remembered = start
-            keyboard.hideSoftInputFromWindow(windowToken, 0)
-            display()
-            return true
-        }
         display(start)
         active?.let {
-            if (tableCell == null) it.setSelection((start - activeStart).coerceIn(0, it.length()),
-                (end - activeStart).coerceIn(0, it.length()))
+            if (tableCell == null) it.setSelection(it.visibleOffset(start - activeStart), it.visibleOffset(end - activeStart))
         }
         return true
     }
@@ -396,8 +427,6 @@ internal class MarkdownEditor(
             textSize = 15f
             setTextColor(ink)
             if (cell.row == 0) typeface = Typeface.DEFAULT_BOLD
-            setText(grid.value(cell))
-            setSelection(cell.caret.coerceIn(0, length()))
             enter = { active === this && editTable("next") }
             setOnEditorActionListener { _, action, _ ->
                 action == EditorInfo.IME_ACTION_NEXT && active === this && editTable("next")
@@ -406,9 +435,9 @@ internal class MarkdownEditor(
                 code == KeyEvent.KEYCODE_TAB && event.action == KeyEvent.ACTION_DOWN &&
                     !event.isShiftPressed && active === this && editTable("next")
             }
-            watch {
+            bind(grid.value(cell), cell.caret, true) { raw ->
                 if (active === this) {
-                    val table = grid.edited(cell, "set", text.toString())
+                    val table = grid.edited(cell, "set", raw)
                     tableEnd = start + table.length
                     update(before + table + after)
                 }

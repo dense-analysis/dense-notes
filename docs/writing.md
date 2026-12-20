@@ -18,20 +18,38 @@ Notes saves changes on this device as you type, even offline. Look for
 
 ## Edit formatted text
 
-Start typing in a new note or select the text you want to change. The
-toolbar puts **Checklist**, **Table**, bold and italic within reach. Select
-some text and choose bold or italic to format it. Choose the same style
-again to remove it. The toolbar's **More** menu offers a heading,
-bulleted list, strikethrough and inline code.
+The toolbar has two actions, **Checklist** and **Table**. For other
+formatting, type Markdown directly in the note. Try typing `_lake` and
+then one more underscore. The markers disappear and *lake* turns italic.
+Click or tap inside the word to change it while it stays formatted.
 
-The active paragraph shows its Markdown syntax and a cursor. The rest
-stays formatted. Click or tap a different block to finish editing the
-previous one. On desktop press Escape to finish and move to the end of the
-note. On Android dismiss the keyboard.
+| Type | Result |
+| --- | --- |
+| `_lake_` or `*lake*` | *lake* |
+| `**north dock**` | **north dock** |
+| `~~cancelled~~` | ~~cancelled~~ |
+| `` `ticket` `` | `ticket` |
+| `## Packing` | A second-level heading |
+| `- Canoe` | A bulleted item |
+
+Press Enter to insert a line at the cursor, even with more text below.
+Press it again to add a blank line. Click or tap an empty line to write
+there. Splitting a styled word keeps both parts formatted. An unfinished
+marker stays visible until it pairs with a closing marker. Inside fenced
+code and Mermaid blocks the same characters stay literal.
+
+Some Markdown readers turn a single newline into a space. Use a blank
+line to start a separate paragraph when sharing Markdown with other apps.
+
+Click or tap a different block to finish editing the previous one. On
+desktop press Escape to finish and move to the end of the note. On
+Android dismiss the keyboard.
 
 Choose **Markdown** to edit the whole file as source. Use it to select
 text across blocks. Choose **Formatted** to return. Both modes save the
 same Markdown. Opening a different note starts in formatted mode.
+You can scroll past the last line to leave room for the cursor above
+the bottom edge. The extra space adds no text to your note.
 
 ## Make a checklist
 
@@ -65,10 +83,10 @@ the table as Markdown so you can fix the extra cells without losing data.
 
 ## Add and view pictures
 
-Drop image files on the note or choose **Image** to browse for one. On
-Android, drag from an app that supports sharing files across windows or
-use the system picker. Dense Notes saves an encrypted copy before adding
-the link. The original file stays where it was.
+Drop image files on the note or open the note menu **…** and choose
+**Insert image**. On Android, drag from an app that supports sharing files
+across windows or use the system picker. Dense Notes saves an encrypted
+copy before adding the link. The original file stays where it was.
 
 - Click or tap an image to enlarge it. Zoom in and drag to look around.
   On Android you can pinch or double-tap.
@@ -84,8 +102,8 @@ the inline viewer. Links to remote images never trigger downloads.
 
 ## Draw a Mermaid diagram
 
-Choose **More → Mermaid diagram** to start with a small example. You can
-also paste a [flowchart][flow] in a fenced Markdown block.
+Type or paste a fenced Markdown block starting with three backticks and
+`mermaid`. Try this [flowchart][flow].
 
 ~~~~markdown
 ```mermaid

@@ -160,18 +160,19 @@ func TestMermaidEditor(t *testing.T) {
 	ui, _ := testWindow(t)
 	ui.create()
 	ui.doc.background = func(f func()) { f() }
-	ui.doc.format("mermaid")
+	ui.body.SetText("```mermaid\nflowchart LR\n  A[Plan] --> B[Do]\n```")
+	ui.body.TypedKey(&fyne.KeyEvent{Name: fyne.KeyEscape})
 	p := pictureInNote(t, ui)
 	if p.block.Kind != "mermaid" || p.picture.Image == nil || !strings.Contains(ui.selected.Text, "flowchart LR") {
 		t.Fatal("diagram did not render")
 	}
 	test.Tap(p)
 	tapViewerButton(t, ui, "Edit source")
-	if ui.body.Text != ui.selected.Text || !ui.doc.diagramBar.Visible() {
+	if ui.body.Text != ui.selected.Text || !ui.doc.literal {
 		t.Fatal("Mermaid source not editable")
 	}
 	ui.body.SetText(strings.Replace(ui.body.Text, "Plan", "Start", 1))
-	tapTool(t, ui, "Preview diagram")
+	ui.body.TypedKey(&fyne.KeyEvent{Name: fyne.KeyEscape})
 	p = pictureInNote(t, ui)
 	if p.picture.Image == nil || !strings.Contains(p.source(), "Start") {
 		t.Fatal("edited diagram not rendered")
@@ -179,13 +180,13 @@ func TestMermaidEditor(t *testing.T) {
 	test.Tap(p)
 	tapViewerButton(t, ui, "Edit source")
 	ui.body.SetText(strings.Replace(ui.body.Text, "flowchart LR", "unknown-diagram", 1))
-	tapTool(t, ui, "Preview diagram")
+	ui.body.TypedKey(&fyne.KeyEvent{Name: fyne.KeyEscape})
 	p = pictureInNote(t, ui)
 	if p.picture.Image != nil || !strings.Contains(p.status.Text, "unknown-diagram") {
 		t.Fatal("missing source fallback")
 	}
 	test.Tap(p)
-	if !ui.doc.diagramBar.Visible() {
+	if !ui.doc.literal {
 		t.Fatal("failed preview no longer editable")
 	}
 }

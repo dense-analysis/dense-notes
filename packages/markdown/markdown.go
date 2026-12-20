@@ -34,7 +34,7 @@ type Run struct {
 
 type Block struct {
 	Start   int // Inclusive byte index of the first line, including list/quote markers.
-	End     int // Exclusive byte index just before the final newline.
+	End     int // Excludes the final newline except inside an open fence.
 	Kind    string
 	Level   int
 	Depth   int
@@ -125,6 +125,11 @@ func blockRange(data []byte, node ast.Node) (int, int) {
 		fence := bytes.TrimLeft(data[at:stop], " \t>")
 		if len(fence) >= 3 && pos < len(data) && fence[0] == data[pos] {
 			end = stop
+		} else if at == len(data) {
+			// After Enter in an unfinished fence the empty line is still
+			// code. Keep the caret inside the literal editor until the
+			// user closes the fence, including in a Mermaid block.
+			end = at
 		}
 	case *gfm.Table:
 		if n.ChildCount() == 1 {
@@ -264,10 +269,8 @@ func inline(data []byte, parent ast.Node) []Run {
 			} else {
 				style.Text = unescape(v)
 			}
-			if n.HardLineBreak() {
+			if n.HardLineBreak() || n.SoftLineBreak() {
 				style.Text += "\n"
-			} else if n.SoftLineBreak() {
-				style.Text += " "
 			}
 		case *ast.String:
 			style.Text = string(n.Value)

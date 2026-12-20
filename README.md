@@ -13,10 +13,11 @@ Choose a notebook password and save it in your password manager. Use the
 same password on every device. Dense Notes remembers the unlock on each
 device with secure storage. **There is no password reset.**
 
-Choose **+**, enter a title and write in the body. Changes save locally.
+Choose **+**, enter a title and write in the body. Type `_italic_` or
+`**bold**` to see the formatting as you write. Changes save locally.
 Choose **Checklist**, type a task and press Enter for the next one.
 Choose **Table** or paste a table, then edit its cells directly.
-Drop in an image or use **Image**. Use **More** for a Mermaid diagram.
+Drop in an image or choose **… → Insert image**.
 
 On desktop, browse tags on the left, search notes in the middle and edit
 on the right. On Android, tap a note to open it and use Back for the list.

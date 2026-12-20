@@ -63,6 +63,12 @@ disk write fails, the editor keeps the draft and retries before closing or
 switching notes. A file lock prevents two desktop windows from writing to
 the same notebook.
 
+[Window resizing](../cmd/dense-notes/resize.go) applies the latest pane
+size once per frame. Short single-line labels keep their measured text
+width while there is space. The widget still fills its assigned area
+and uses native ellipsis when the text no longer fits. The active editor
+stays mounted during a resize.
+
 Android uses one native screen at a time. The Gradle project links a Go
 library built by [gomobile][mobile]. The generated bindings pass notes,
 settings, status and parsed blocks between Go and Kotlin. The platform
@@ -90,6 +96,21 @@ Kotlin. Native fields handle the keyboard and cursor. Closing the keyboard
 returns the edited block to its formatted appearance. Both clients use a
 single editor surface and keep Markdown inside each encrypted note.
 
+[Inline formatting](../packages/markdown/inline.go) uses Goldmark to
+match emphasis, strikethrough and code delimiters. The active text field
+shows the styled words while the source keeps its markers. The shared
+editor maps visible selections and carets back to the Markdown for edits.
+Android uses native text spans. Desktop uses Fyne rich text and measures
+the styled runs for pointer placement, selection and the insertion caret.
+Source mode keeps the entire Markdown text visible.
+
+The editor shows soft line breaks as newlines. The parser omits empty
+lines between blocks, so each client uses the source offsets to give
+those lines space and accept clicks or taps. Enter splits a formatted
+span into two valid spans and puts the caret before the second one.
+The following block stays in place in the document. The margin below
+the last line belongs to the scroll view and is never serialized.
+
 ### Formatting, checklists and tables
 
 The [shared editor](../packages/markdown/editing.go) returns Markdown
@@ -99,8 +120,9 @@ between UTF-16 and UTF-8. The Enter action checks for a list item with
 the Markdown parser so examples in code blocks stay literal. For a task
 it keeps the existing marker and starts the next item unchecked.
 
-The toolbar follows the [Notes checklist][tasks] pattern. Table creation
-and keyboard navigation follow [Notes tables][tables]. As in
+The toolbar offers only checklists and tables. Checklist behavior follows
+the [Notes checklist][tasks] pattern. Table creation and keyboard
+navigation follow [Notes tables][tables]. As in
 [Google Docs][docs-tables], row and column actions use the selected cell.
 The controls appear while working in the grid. The first row is the
 Markdown header. The table editor maintains the alignment markers and
@@ -134,6 +156,9 @@ lines. Preview limits include 4096 pixels per side and about 4 megapixels
 total. Rendering needs no browser, network or disk cache. Only the source
 is saved, encrypted, merged and exported. See
 [diagrams](writing.md#draw-a-mermaid-diagram).
+
+Diagram editing uses Mermaid source. We may revisit a diagram button if
+we build a visual diagram editor in the future.
 
 [mermaid]: https://github.com/arlintdev/go-mermaid
 
@@ -270,10 +295,16 @@ branch and key. See [first connection precautions](sync.md#set-up-git-sync).
    Never force a push. A competing push can cause a rejection. The next
    run fetches again and reconciles the new changes.
 
-The [conflict picker](../packages/notebook/conflicts.go) checks the full
-set of displayed versions under the notebook lock. It saves the selected
-versions first and moves other versions to Trash. Resolution is a normal
-synced change. No conflict requires permanent deletion.
+The [conflict picker](../packages/notebook/conflicts.go) follows the
+selection and default Trash behavior of `NoteConflictResolutionModal`
+in [Standard Notes][source]. Users can keep one or several versions.
+Dense Notes checks the full set of displayed versions under the notebook
+lock. It saves the selected versions first and moves other versions to
+Trash. Permanent deletion is a separate action in Trash.
+
+Resolution is a normal synced change. If another device edited a selected
+copy while offline, the two edits form a new comparison. Previously
+discarded versions stay in Trash.
 
 The worker takes a snapshot before pushing. A user can continue editing
 during the transfer. Edits made after the snapshot schedule another pass.

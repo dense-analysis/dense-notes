@@ -17,7 +17,7 @@ type Edit struct {
 	Start, End int
 }
 
-// Format applies a toolbar action or continues a list on Enter. An unchanged
+// Format applies a toolbar action or handles Enter in a list or heading. An unchanged
 // Text for Enter means the client should insert its ordinary newline.
 func Format(source string, start, end int, action string) Edit {
 	if start > end {
@@ -31,7 +31,7 @@ func Format(source string, start, end int, action string) Edit {
 	e := Edit{source, start, end}
 	switch action {
 	case "enter":
-		return e.continueList()
+		return e.enter()
 	case "checklist", "bullet", "heading":
 		return e.formatLines(action)
 	case "bold":
@@ -141,7 +141,7 @@ func (e Edit) formatLines(action string) Edit {
 		prefix := match[1]
 		if clear && strings.TrimSpace(line) != "" {
 			if i == 0 && from > 0 && match[2] != "" {
-				item := listItem(e.Text[:from+len(line)], from+len(prefix))
+				item := blockMarker(e.Text[:from+len(line)], from+len(prefix), ast.KindListItem)
 				prefix = separator(e.Text, item, prefix) + prefix
 			}
 		} else {
@@ -178,13 +178,13 @@ func newline(source string) string {
 	return "\n"
 }
 
-// Check the parser's actual list markers, including empty items without
+// Check the parser's actual block markers, including empty items without
 // visible runs. A lookalike in a code block or thematic break won't match.
-func listItem(source string, marker int) ast.Node {
+func blockMarker(source string, marker int, kind ast.NodeKind) ast.Node {
 	doc := parser.Parse(text.NewReader([]byte(source)))
 	var item ast.Node
 	_ = ast.Walk(doc, func(node ast.Node, entering bool) (ast.WalkStatus, error) {
-		if entering && node.Kind() == ast.KindListItem && node.Pos() == marker {
+		if entering && node.Kind() == kind && node.Pos() == marker {
 			item = node
 			return ast.WalkStop, nil
 		}
@@ -207,7 +207,7 @@ func separator(source string, item ast.Node, indent string) string {
 	return ""
 }
 
-func (e Edit) continueList() Edit {
+func (e Edit) enter() Edit {
 	from := strings.LastIndexByte(e.Text[:e.Start], '\n') + 1
 	to := len(e.Text)
 	if n := strings.IndexByte(e.Text[e.Start:], '\n'); n >= 0 {
@@ -215,10 +215,18 @@ func (e Edit) continueList() Edit {
 	}
 	line := strings.TrimSuffix(e.Text[from:to], "\r")
 	match := linePrefix.FindStringSubmatch(line)
-	if match[2] == "" || e.Start < from+len(match[0]) || e.End > from+len(line) {
+	start, end := from+len(match[0]), from+len(line)
+	if match[2] == "" && match[4] == "" || e.Start < start || e.End > end {
 		return e
 	}
-	item := listItem(e.Text[:to], from+len(match[1]))
+	marker := from + len(match[1])
+	if match[4] != "" {
+		if blockMarker(e.Text[:to], marker, ast.KindHeading) == nil {
+			return e
+		}
+		return e.splitLine(start, end, newline(e.Text))
+	}
+	item := blockMarker(e.Text[:to], marker, ast.KindListItem)
 	if item == nil {
 		return e
 	}
@@ -237,6 +245,29 @@ func (e Edit) continueList() Edit {
 	insert := newline(e.Text) + match[1] + bullet + " "
 	if match[3] != "" {
 		insert += "[ ] "
+	}
+	return e.splitLine(start, end, insert)
+}
+
+// InlineBreak inserts a line break at source offsets in the active text.
+// Both fragments must still render independently if Enter is pressed again
+// and the two lines become separate paragraphs.
+func InlineBreak(source string, start, end int) Edit {
+	start, end = clampOffset(source, min(start, end)), clampOffset(source, max(start, end))
+	return Edit{source, start, end}.splitLine(0, len(source), newline(source))
+}
+
+// A style split by Enter needs a closing delimiter on the old line
+// and a fresh opening delimiter on the new one.
+func (e Edit) splitLine(start, end int, insert string) Edit {
+	if e.Start != e.End || e.Start > start && e.End < end {
+		label := Inline(e.Text[start:end])
+		if len(label.edges) > 0 {
+			left, right := label.VisibleOffset(e.Start-start), label.VisibleOffset(e.End-start)
+			before := e.Text[:start] + label.Replace(label.Text[:left], left).Text + insert
+			after := label.Replace(label.Text[right:], 0).Text + e.Text[end:]
+			return Edit{before + after, len(before), len(before)}
+		}
 	}
 	pos := e.Start + len(insert)
 	return Edit{e.Text[:e.Start] + insert + e.Text[e.End:], pos, pos}

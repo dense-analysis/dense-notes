@@ -57,8 +57,7 @@ func (ui *notesWindow) navigation() {
 		if active {
 			fg = theme.ColorNamePrimary
 		}
-		text := widget.NewLabel(name)
-		text.Truncation = fyne.TextTruncateEllipsis
+		text := singleLine(name)
 		text.TextStyle.Bold = active
 		if active {
 			text.Importance = widget.HighImportance
@@ -91,6 +90,7 @@ func (ui *notesWindow) navigation() {
 	if len(tags) == 0 {
 		help := caption("Add tags to organize notes")
 		help.Wrapping = fyne.TextWrapWord
+		help.Truncation = fyne.TextTruncateOff
 		nav.Add(inset(0, 0, 6, 4, help))
 	}
 	items := container.NewVScroll(inset(0, 8, 8, 8, nav))
@@ -99,8 +99,8 @@ func (ui *notesWindow) navigation() {
 	settings.Alignment = widget.ButtonAlignLeading
 	sync := button("", "sync", func() { ui.book.Run(); ui.poll(); ui.syncStatus() })
 	if ui.git == nil {
-		ui.git = caption("")
-		ui.drive = caption("")
+		ui.git = lineCaption("")
+		ui.drive = lineCaption("")
 	}
 	status := container.NewVBox(ui.git, ui.drive)
 	footer := container.NewVBox(widget.NewSeparator(), container.NewBorder(nil, nil, nil, sync, settings), status)

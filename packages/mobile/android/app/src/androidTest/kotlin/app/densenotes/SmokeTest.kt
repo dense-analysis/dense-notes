@@ -9,6 +9,7 @@ import android.content.pm.ProviderInfo
 import android.database.Cursor
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
 import android.os.CancellationSignal
@@ -19,6 +20,9 @@ import android.provider.DocumentsProvider
 import android.security.keystore.KeyInfo
 import android.text.InputType
 import android.text.method.PasswordTransformationMethod
+import android.text.style.StrikethroughSpan
+import android.text.style.StyleSpan
+import android.text.style.TypefaceSpan
 import android.util.Base64
 import android.view.ContextThemeWrapper
 import android.view.KeyEvent
@@ -218,6 +222,129 @@ class SmokeTest : Instrumentation() {
         }
     }
 
+    private fun inlineEditing(context: ContextThemeWrapper) {
+        var source = ""
+        val page = MarkdownEditor(context, "") { source = it }
+        fun field() = page.descendants().filterIsInstance<MarkdownInput>().single()
+        val editor = field()
+        val ime = checkNotNull(editor.onCreateInputConnection(EditorInfo()))
+        val syntax = "**bar** *one* _two_ ~~gone~~ `x`"
+        for (c in syntax) check(ime.commitText(c.toString(), 1))
+        check(source == syntax && field() === editor)
+        val text = editor.text
+        check(text.toString() == "bar one two gone x" && editor.selectionEnd == text.length)
+        fun style(i: Int) = text.getSpans(i, i + 1, StyleSpan::class.java).single().style
+        check(style(0) == Typeface.BOLD && style(4) == Typeface.ITALIC && style(8) == Typeface.ITALIC)
+        check(text.getSpans(12, 13, StrikethroughSpan::class.java).size == 1)
+        check(text.getSpans(17, 18, TypefaceSpan::class.java).single().family == "monospace")
+        editor.setSelection(1)
+        check(ime.commitText("e", 1) && source.startsWith("**bear**"))
+        check(editor.selectionEnd == 2 && page.caret == 4)
+        page.switchMode()
+        check(field().text.toString() == source && field().selectionStart == 4)
+        page.switchMode()
+        page.restore(false, 4, true)
+        check(field().selectionStart == 2 && field().text.startsWith("bear"))
+        field().selectAll()
+        field().insertMarkdown("A **B** and _C_ D")
+        check(field().text.toString() == "A B and C D")
+        field().text.delete(1, 9)
+        check(source == "A D" && field().text.toString() == "A D")
+        field().selectAll()
+        field().insertMarkdown(Mobile.paste("", "<p><b>Bold</b></p>"))
+        check(field().text.toString().trim() == "Bold" && "**Bold**" in source)
+
+        page.replace("")
+        field().insertMarkdown("## Heading")
+        check(field().typeface.isBold && field().text.toString() == "Heading")
+        field().setSelection(0)
+        check(field().onCreateInputConnection(EditorInfo())!!.deleteSurroundingText(1, 0))
+        check(source == "Heading" && !field().typeface.isBold)
+        field().insertMarkdown("# ")
+        field().setSelection(field().length())
+        check(field().onKeyDown(KeyEvent.KEYCODE_ENTER, KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER)))
+        field().append("After")
+        check(source.startsWith("# Heading\n") && source.endsWith("After") && !field().typeface.isBold)
+        val code = "```text\n**literal**\n```"
+        page.replace(code)
+        page.restore(false, code.indexOf("literal"), true)
+        check(field().text.toString() == code)
+        val fence = "```mermaid\n"
+        page.replace(fence)
+        page.restore(false, fence.length, true)
+        field().append("A[**literal**]")
+        check(field().text.toString() == fence + "A[**literal**]")
+    }
+
+    private fun newlines(context: ContextThemeWrapper) {
+        var text = ""
+        val page = MarkdownEditor(context, "") { text = it }
+        fun edit(source: String, cursor: Int) {
+            text = source
+            page.replace(source)
+            page.restore(false, cursor, true)
+        }
+        fun field() = page.descendants().filterIsInstance<MarkdownInput>().single()
+        fun gaps() = page.descendants().filter { it.contentDescription == "Edit blank line" }
+        fun enter() = check(field().onKeyDown(KeyEvent.KEYCODE_ENTER,
+            KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER)))
+        fun imeEnter() = check(field().onCreateInputConnection(EditorInfo())!!.commitText("\n", 1))
+
+        for (next in listOf("Second", "# Heading", "| A | B |\n| --- | --- |\n| 1 | 2 |")) {
+            edit("First\n\n$next", 5)
+            enter()
+            imeEnter()
+            check(text == "First\n\n\n\n$next" && page.caret == 7)
+            page.finishBlock()
+            val lines = gaps().single() as TextView
+            check(lines.text.toString() == "\n\n" && lines.performClick())
+            check(page.caret == 6 && field().text.isEmpty())
+            field().append("Added")
+            check(text == "First\nAdded\n\n\n$next")
+            page.finishBlock()
+            check(page.descendants().filterIsInstance<TextView>().any { it.text.toString() == "First\nAdded" })
+        }
+        edit("One\nTwo", 4)
+        imeEnter()
+        check(text == "One\n\nTwo" && page.caret == 5)
+        page.finishBlock()
+        check((gaps().single() as TextView).text.isEmpty())
+        page.restore(false, 5, true)
+        enter()
+        check(text == "One\n\n\nTwo" && page.caret == 6)
+        field().insertMarkdown("New ")
+        check(text == "One\n\n\nNew Two")
+
+        edit("**abcd**\n\n_Last_", 4)
+        imeEnter()
+        check(text == "**ab**\n**cd**\n\n_Last_" && field().selectionStart == 3)
+        enter()
+        check(text == "**ab**\n\n**cd**\n\n_Last_" && field().selectionStart == 4)
+        check(field().text.getSpans(0, field().length(), StyleSpan::class.java).size == 2)
+
+        page.replace("\n\nFirst\n\n")
+        check(gaps().count() == 2 && gaps().first().performClick())
+        field().append("Start")
+        page.finishBlock()
+        check(gaps().count() == 2 && gaps().last().performClick())
+        field().append("End")
+        check(text == "Start\n\nFirst\nEnd\n")
+
+        val table = "| A | B |\n| --- | --- |\n| 1 | 2 |"
+        edit(table, 0)
+        imeEnter()
+        check(text == "\n$table" && page.caret == 1)
+        field().insertMarkdown("Line")
+        check(text == "\nLine\n\n$table")
+
+        edit("Next", 0)
+        val keyboard = checkNotNull(field().onCreateInputConnection(EditorInfo()))
+        check(keyboard.setComposingText("First", 1))
+        check(keyboard.commitText("\n", 1))
+        check(keyboard.commitText("Second ", 1))
+        check(text == "First\nSecond Next")
+    }
+
     private fun formatting(context: ContextThemeWrapper) {
         var text = ""
         val page = MarkdownEditor(context, "") { text = it }
@@ -225,6 +352,8 @@ class SmokeTest : Instrumentation() {
         fun tool(label: String) = check(page.toolbar.descendants().first { it.contentDescription == label }.performClick())
         fun enter() = check(field().onKeyDown(KeyEvent.KEYCODE_ENTER,
             KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER)))
+        check(page.toolbar.descendants().filter { it.isClickable }.map { it.contentDescription }.toList() ==
+            listOf("Checklist", "Insert table"))
         tool("Checklist")
         field().append("Pack")
         field().setSelection(4)
@@ -235,15 +364,15 @@ class SmokeTest : Instrumentation() {
         check(field().text.isEmpty())
         check(field().onCreateInputConnection(EditorInfo())!!.commitText("\n", 1))
         check(text == "- [x] Pack\n\n")
-        field().append("Trip")
-        field().selectAll()
-        tool("Bold")
+        field().append("**Trip**")
+        check(field().text.toString() == "Trip")
         check(text == "- [x] Pack\n\n**Trip**")
         check(JSONArray(Mobile.parse(text)).getJSONObject(1).getString("Kind") == "paragraph")
         tool("Insert table")
         fun grid() = page.descendants().filterIsInstance<TableLayout>().single()
         check(grid().childCount == 2 && field().text.isEmpty())
-        field().append("Day")
+        field().append("**Day**")
+        check(field().text.toString() == "Day")
         field().onEditorAction(EditorInfo.IME_ACTION_NEXT)
         field().append("Plan")
         tool("Insert column to the right")
@@ -259,7 +388,7 @@ class SmokeTest : Instrumentation() {
         check(page.descendants().none { it is MarkdownInput })
         page.descendants().first { it.contentDescription == "Add a paragraph" }.performClick()
         field().append("After")
-        check(text.contains("Day | Plan") && text.contains("Tea \\| coffee") && text.endsWith("\n\nAfter"))
+        check(text.contains("**Day** | Plan") && text.contains("Tea \\| coffee") && text.endsWith("\n\nAfter"))
         page.finishBlock()
         check(grid().childCount == 3)
     }
@@ -364,7 +493,7 @@ class SmokeTest : Instrumentation() {
         val sampled = decodePicture(client.image(path), 800)
         check(sampled.width == 40 && sampled.height == 20)
         check(runCatching { client.image("../vault") }.isFailure)
-        val example = JSONObject(Mobile.format("", 0L, 0L, "mermaid")).getString("Text")
+        val example = "```mermaid\nflowchart LR\n    A[Plan] --> B[Do]\n```"
         val diagram = JSONArray(Mobile.parse(example)).getJSONObject(0)
         check(diagram.getString("Kind") == "mermaid")
         val code = diagram.getJSONArray("Runs").getJSONObject(0).getString("Text")
@@ -378,10 +507,6 @@ class SmokeTest : Instrumentation() {
                 val themed = ContextThemeWrapper(targetContext, R.style.AppTheme)
                 zoom(themed, preview)
                 val page = MarkdownEditor(themed, text, client) { text = it }
-                var picked = false
-                page.pickImage = { picked = true }
-                page.toolbar.descendants().single { it.contentDescription == "Insert image" }.performClick()
-                check(picked)
                 page.insertImages(listOf(path), page.insertionPoint)
                 check(text.startsWith("🌊\n\n![") && path in text)
                 val resized = JSONObject(Mobile.resizeImage(text, text.indexOf("![").toLong(), 50L))
@@ -446,6 +571,8 @@ class SmokeTest : Instrumentation() {
                 renderFailure = runCatching {
                     val themed = ContextThemeWrapper(targetContext, R.style.AppTheme)
                     passwordFields(themed)
+                    inlineEditing(themed)
+                    newlines(themed)
                     formatting(themed)
                     val page = MarkdownEditor(themed, source) { edited = it }
                     check(!page.markdown)
@@ -454,7 +581,8 @@ class SmokeTest : Instrumentation() {
                         .first { it.text.toString() == text }.performClick()
                     check(page.descendants().any { it is TableLayout && it.childCount == 2 })
                     check(click("Test"))
-                    check(field().text.toString() == "## Test" && field().selectionStart == 3)
+                    check(field().text.toString() == "Test" && field().selectionStart == 0 &&
+                        page.caret == source.indexOf("Test"))
                     field().append(" 📝")
                     check(edited == source.replace("Test", "Test 📝"))
                     page.descendants().filterIsInstance<CheckBox>().single().performClick()

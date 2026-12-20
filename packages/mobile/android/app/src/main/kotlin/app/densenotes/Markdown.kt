@@ -36,8 +36,24 @@ import org.json.JSONObject
 // Convert semantic HTML via the same parser as desktop. Drop style spans from IMEs and drag/drop.
 internal class MarkdownInput(context: Context) : EditText(context) {
     var enter: (() -> Boolean)? = null
+    private var rich: InlineEditing? = null
+
+    fun bind(value: String, cursor: Int, formatted: Boolean, headings: Boolean = false, changed: (String) -> Unit) {
+        if (formatted) {
+            rich = InlineEditing(this, value, cursor.coerceIn(0, value.length), headings, changed)
+        } else {
+            setText(value)
+            setSelection(cursor.coerceIn(0, value.length))
+            watch { changed(text.toString()) }
+        }
+    }
+
+    fun sourceOffset(offset: Int) = rich?.sourceOffset(offset.coerceAtLeast(0)) ?: offset.coerceAtLeast(0)
+    fun visibleOffset(offset: Int) = rich?.visibleOffset(offset.coerceAtLeast(0)) ?: offset.coerceIn(0, length())
+    fun insertBreak() = rich?.insertBreak() != null
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_DEL && event.hasNoModifiers() && rich?.clearHeading() == true) return true
         if ((keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER) &&
             event.hasNoModifiers() && enter?.invoke() == true) return true
         return super.onKeyDown(keyCode, event)
@@ -48,8 +64,21 @@ internal class MarkdownInput(context: Context) : EditText(context) {
     override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
         val connection = super.onCreateInputConnection(outAttrs) ?: return null
         return object : InputConnectionWrapper(connection, false) {
+            override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
+                if (beforeLength == 1 && afterLength == 0 && rich?.clearHeading() == true) return true
+                return super.deleteSurroundingText(beforeLength, afterLength)
+            }
+
+            override fun deleteSurroundingTextInCodePoints(beforeLength: Int, afterLength: Int): Boolean {
+                if (beforeLength == 1 && afterLength == 0 && rich?.clearHeading() == true) return true
+                return super.deleteSurroundingTextInCodePoints(beforeLength, afterLength)
+            }
+
             override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean {
-                if (text?.toString() == "\n" && enter?.invoke() == true) return true
+                if (text?.toString() == "\n") {
+                    finishComposingText()
+                    if (enter?.invoke() == true) return true
+                }
                 return super.commitText(text, newCursorPosition)
             }
         }
@@ -79,14 +108,38 @@ internal class MarkdownInput(context: Context) : EditText(context) {
             val html = if (id == android.R.id.paste) item.htmlText.orEmpty() else ""
             Mobile.paste(item.text?.toString().orEmpty(), html)
         }
-        if (content.isNotEmpty()) {
-            val a = selectionStart.coerceAtLeast(0)
-            val b = selectionEnd.coerceAtLeast(0)
-            text.replace(minOf(a, b), maxOf(a, b), content)
-            setSelection(minOf(a, b) + content.length)
-        }
+        insertMarkdown(content)
         return true
     }
+
+    fun insertMarkdown(content: String) {
+        if (content.isEmpty()) return
+        val a = selectionStart.coerceAtLeast(0)
+        val b = selectionEnd.coerceAtLeast(0)
+        text.replace(minOf(a, b), maxOf(a, b), content)
+        setSelection((rich?.lastCaret ?: (minOf(a, b) + content.length)).coerceIn(0, length()))
+    }
+}
+
+internal fun JSONObject.styles(span: (CharacterStyle) -> Unit) {
+    if (optBoolean("Bold")) span(StyleSpan(Typeface.BOLD))
+    if (optBoolean("Italic")) span(StyleSpan(Typeface.ITALIC))
+    if (optBoolean("Strike")) span(StrikethroughSpan())
+    if (optBoolean("Code")) span(TypefaceSpan("monospace"))
+}
+
+// One native view per run of blank lines, with a distinct tap position per line.
+@SuppressLint("ClickableViewAccessibility")
+internal fun Context.blankLines(count: Int, edit: (Int) -> Unit) = label("\n".repeat(count - 1), 17).apply {
+    setLineSpacing(0f, 1.15f)
+    contentDescription = "Edit blank line"
+    var line = 0
+    setOnTouchListener { _, event ->
+        if (event.actionMasked == MotionEvent.ACTION_UP)
+            line = layout.getLineForVertical(event.y.toInt()).coerceIn(0, count - 1)
+        false
+    }
+    setOnClickListener { edit(line); line = 0 }
 }
 
 // Observe the release position but let the platform perform the click normally.
@@ -103,10 +156,7 @@ private fun Context.richText(
         starts.add(start to run.getInt("Start"))
         value.append(run.getString("Text"))
         fun span(style: CharacterStyle) = value.setSpan(style, start, value.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        if (run.optBoolean("Bold")) span(StyleSpan(Typeface.BOLD))
-        if (run.optBoolean("Italic")) span(StyleSpan(Typeface.ITALIC))
-        if (run.optBoolean("Strike")) span(StrikethroughSpan())
-        if (run.optBoolean("Code")) span(TypefaceSpan("monospace"))
+        run.styles(::span)
         run.optString("URL").takeIf { it.isNotEmpty() }?.let { span(URLSpan(it)) }
     }
     return label(value, size, bold = bold).apply {

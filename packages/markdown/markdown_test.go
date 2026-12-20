@@ -79,10 +79,10 @@ func TestSourceRanges(t *testing.T) {
 		"# Édit **here**", "alpha\nsecond line  ", "   * [X] this", "     * [ ] that",
 		"> 1. [ ] ✈\n>    next", "A | B\n--- | ---\nC | **D**", "X | Y\n--- | ---",
 		"~~~go\nexample\n\n~~~", "~~~\n~~~", "    indented\n    code", "Heading\n===",
-		"## ATX", "---", "<div>\nContent\n</div>", "~~~no-end\nhello",
+		"## ATX", "---", "<div>\nContent\n</div>", "~~~no-end\nhello\n",
 	}
 	for _, eol := range []string{"\n", "\r\n"} {
-		source := eol + strings.ReplaceAll(strings.Join(parts, "\n\n"), "\n", eol) + eol
+		source := eol + strings.ReplaceAll(strings.Join(parts, "\n\n"), "\n", eol)
 		blocks := Parse(source)
 		if len(blocks) != len(parts) {
 			t.Fatalf("%d blocks, want %d: %#v", len(blocks), len(parts), blocks)
@@ -289,4 +289,24 @@ func FuzzSourceRanges(f *testing.F) {
 			}
 		}
 	})
+}
+
+func TestCaretInsideUnfinishedFence(t *testing.T) {
+	for _, nl := range []string{"\n", "\r\n"} {
+		for _, fence := range []string{"~~~", "```"} {
+			for _, kind := range []string{"go", "mermaid"} {
+				start := fence + kind + nl
+				partial := start + "_literal_" + nl
+				for _, s := range []string{start, partial, partial + nl} {
+					if blocks := Parse(s); len(blocks) != 1 || blocks[0].End != len(s) {
+						t.Fatalf("caret after %q left its code block: %#v", s, blocks)
+					}
+				}
+				closed := partial + fence
+				if blocks := Parse(closed + nl); len(blocks) != 1 || blocks[0].End != len(closed) {
+					t.Fatalf("caret after %q still inside code: %#v", closed, blocks)
+				}
+			}
+		}
+	}
 }

@@ -3,6 +3,7 @@ package main
 import (
 	"image/color"
 	"reflect"
+	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -21,11 +22,11 @@ import (
 // reference definitions. All document positions are UTF-8 byte offsets.
 type document struct {
 	active                *fyne.Container
-	task                  *markdown.Block
+	marker                *markdown.Block
+	inline                *markdown.Rich
+	literal               bool
 	cell                  *tableCell
 	formatBar, cellBar    *fyne.Container
-	diagramBar            *fyne.Container
-	diagram               bool
 	importing, previewing bool
 	background            func(func())
 	rendered              map[int]renderedBlock
@@ -50,6 +51,10 @@ type change struct {
 	rendered  bool
 }
 
+// The end of a note can scroll several lines above the status bar. Keep
+// this inside the clickable page, independent of the Markdown and undo.
+const noteBottomPadding float32 = 96
+
 func newDocument(ui *notesWindow) *document {
 	d := &document{ui: ui, column: container.NewVBox(), background: func(f func()) { go f() }}
 	ui.body = ui.input()
@@ -59,7 +64,7 @@ func newDocument(ui *notesWindow) *document {
 	e.doc = d
 	e.SetMinRowsVisible(1)
 	e.OnChanged = d.changed
-	page := &clickArea{content: inset(10, 25, 14, 12, d.column)}
+	page := &clickArea{content: inset(10, noteBottomPadding, 14, 12, d.column)}
 	page.click = func(fyne.Position) {
 		if !d.source {
 			d.place(len(ui.selected.Text), true)
@@ -89,6 +94,8 @@ func (d *document) reset() {
 	d.scroll.ScrollToTop()
 }
 
+var activePrefix = regexp.MustCompile(`^[ \t]*(?:[-+*]|[0-9]{1,9}[.)]|#{1,6})(?:[ \t]+|$)`)
+
 // The last empty row is an insertion point, not a change to the file.
 // Defer writing its newline until the first character actually arrives.
 func (d *document) place(pos int, tail bool) {
@@ -98,8 +105,9 @@ func (d *document) place(pos int, tail bool) {
 func (d *document) placeAt(pos int, tail bool, target *tableCell) {
 	text := d.ui.selected.Text
 	pos = min(max(0, pos), len(text))
-	d.task, d.cell, d.diagram = nil, nil, false
+	d.marker, d.cell = nil, nil
 	d.gap = ""
+	d.literal = d.source
 	var blocks []markdown.Block
 	d.from, d.to = 0, len(text)
 	if !d.source {
@@ -126,17 +134,23 @@ func (d *document) placeAt(pos int, tail bool, target *tableCell) {
 				if b.Start <= pos && pos <= b.End && b.Start < b.End {
 					d.from, d.to = b.Start, b.End
 					switch b.Kind {
-					case "mermaid":
-						d.diagram = true
+					case "code", "image", "rule", "mermaid":
+						d.literal = true
+					case "item", "heading":
+						if prefix := activePrefix.FindString(text[b.Start:b.End]); prefix != "" {
+							d.marker = &b
+							d.from += len(prefix)
+						}
 					case "task":
 						// Keep the checkbox live and edit only its label.
-						d.task = &b
+						d.marker = &b
 						d.from = b.Offset + 2
 						if d.from < d.to && (text[d.from] == ' ' || text[d.from] == '\t') {
 							d.from++
 						}
 					case "table":
 						d.cell = activeCell(text, b, pos, target)
+						d.literal = d.cell == nil
 						if d.cell != nil {
 							pos = d.from + d.cell.caret
 						}
@@ -169,30 +183,47 @@ func (d *document) mount(text string, pos int, blocks []markdown.Block) {
 			placeholder = "Heading"
 		}
 		d.formatBar.Hide()
-		d.diagramBar.Hide()
 		d.cellBar.Show()
-	} else if d.diagram {
-		d.formatBar.Hide()
-		d.cellBar.Hide()
-		d.diagramBar.Show()
 	} else {
-		d.diagramBar.Hide()
 		d.cellBar.Hide()
 		d.formatBar.Show()
+	}
+	d.inline = nil
+	if !d.literal {
+		d.inline = markdown.Inline(value)
+		value = d.inline.Text
+		pos = d.from + d.inline.VisibleOffset(max(0, pos-d.from))
 	}
 	e.SetPlaceHolder(placeholder)
 	e.SetText(value)
 	rows := make([]fyne.CanvasObject, 0, len(blocks)+1)
+	last := -1
+	add := func(start, end int, row fyne.CanvasObject) {
+		if space := d.blankLines(text, last, start); space != nil {
+			rows = append(rows, space)
+		}
+		rows = append(rows, row)
+		last = end
+	}
 	entryAdded := false
 	views := make(map[int]renderedBlock, len(blocks))
 	for _, block := range blocks {
-		if d.task != nil && block.Start == d.task.Start {
-			rows = append(rows, d.taskRow(block, d.active))
+		if d.marker != nil && block.Start == d.marker.Start {
+			var row fyne.CanvasObject = d.active
+			switch block.Kind {
+			case "task":
+				row = d.taskRow(block, row)
+			case "item":
+				row = d.itemRow(block, row)
+			case "heading":
+				row = inset(9, 3, 18*float32(block.Depth), 0, row)
+			}
+			add(block.Start, block.End, row)
 			entryAdded = true
 			continue
 		}
 		if d.cell != nil && block.Start == d.from {
-			rows = append(rows, inset(1, 9, 18*float32(block.Depth), 0, d.table(block)))
+			add(block.Start, block.End, inset(1, 9, 18*float32(block.Depth), 0, d.table(block)))
 			entryAdded = true
 			continue
 		}
@@ -200,7 +231,7 @@ func (d *document) mount(text string, pos int, blocks []markdown.Block) {
 			continue
 		}
 		if !entryAdded && block.Start >= d.to && d.gap == "" {
-			rows = append(rows, d.active)
+			add(d.from, d.to, d.active)
 			entryAdded = true
 		}
 		cached, ok := d.rendered[block.Start]
@@ -208,10 +239,12 @@ func (d *document) mount(text string, pos int, blocks []markdown.Block) {
 			cached = renderedBlock{block, d.renderBlock(block)}
 		}
 		views[block.Start] = cached
-		rows = append(rows, cached.view)
+		add(block.Start, block.End, cached.view)
 	}
 	if !entryAdded {
-		rows = append(rows, d.active)
+		add(d.from, d.to, d.active)
+	} else if space := d.blankLines(text, last, len(text)); space != nil {
+		rows = append(rows, space)
 	}
 	d.rendered = views
 	d.column.Objects = rows
@@ -220,14 +253,56 @@ func (d *document) mount(text string, pos int, blocks []markdown.Block) {
 	d.loadNextPreview()
 }
 
+// The parser omits blank lines between blocks. Give the whole gap one
+// clickable surface, so each Enter moves the caret and the following text
+// down a line even when there is no Markdown block for the new line.
+func (d *document) blankLines(text string, previous, next int) fyne.CanvasObject {
+	start := 0
+	if previous >= 0 {
+		if next <= previous {
+			return nil
+		}
+		// The first line break terminates the row we already displayed.
+		i := strings.IndexByte(text[previous:next], '\n')
+		if i < 0 {
+			return nil
+		}
+		start = previous + i + 1
+	}
+	if start >= next {
+		return nil
+	}
+	gap := text[start:next]
+	lines := strings.Count(gap, "\n")
+	if lines == 0 || strings.TrimSpace(gap) != "" {
+		return nil
+	}
+	height := fyne.MeasureText("M", theme.TextSize(), fyne.TextStyle{}).Height
+	space := canvas.NewRectangle(color.Transparent)
+	space.SetMinSize(fyne.NewSize(1, float32(lines)*height))
+	area := &clickArea{content: space}
+	area.click = func(p fyne.Position) {
+		offset := start
+		for i := min(lines-1, int(p.Y/height)); i > 0; i-- {
+			offset += strings.IndexByte(text[offset:next], '\n') + 1
+		}
+		d.edit(offset)
+	}
+	area.ExtendBaseWidget(area)
+	return area
+}
+
 func (d *document) expand() {
 	text := d.ui.selected.Text
 	if d.from == 0 && d.to == len(text) {
 		return
 	}
 	pos := d.cursor()
-	d.task, d.cell, d.diagram = nil, nil, false
+	d.marker, d.cell = nil, nil
 	d.from, d.to, d.gap = 0, len(text), ""
+	// Selecting across blocks must not turn off live formatting for
+	// the text that replaces the selection.
+	d.literal = d.source
 	d.mount(text, pos, nil)
 }
 
@@ -270,6 +345,9 @@ func (d *document) toggle(offset int) {
 func (d *document) cursor() int {
 	e := d.ui.body
 	pos := e.byteOffset()
+	if d.inline != nil {
+		pos = d.inline.SourceOffset(pos)
+	}
 	if c := d.cell; c != nil {
 		return d.from + c.table.SourceOffset(c.row, c.col, pos)
 	}
@@ -290,6 +368,11 @@ func (e *input) byteOffset() int {
 // Convert a source byte offset to Fyne's wrapped visual row and rune column.
 // CursorTextOffset accounts for word wrapping and line endings at this width.
 func (e *input) setCursor(offset int) {
+	e.locate(offset)
+	e.Refresh()
+}
+
+func (e *input) locate(offset int) {
 	target := utf8.RuneCountInString(e.Text[:min(len(e.Text), max(0, offset))])
 	e.CursorRow, e.CursorColumn = 0, 0
 	for row := 1; row <= target; row++ {
@@ -301,13 +384,65 @@ func (e *input) setCursor(offset int) {
 		}
 	}
 	e.CursorColumn = max(0, target-e.CursorTextOffset())
-	e.Refresh()
 }
 
 func (d *document) changed(value string) {
 	if d.loading || d.ui.loading {
 		return
 	}
+	if d.inline == nil {
+		d.saveEntry(value)
+		return
+	}
+	edit := d.inline.Replace(value, d.ui.body.byteOffset())
+	d.saveEntry(edit.Text)
+	if d.cell == nil && d.newMarker(edit) {
+		d.place(d.from+edit.End, false)
+		return
+	}
+	d.applyInline(edit)
+}
+
+func (d *document) newMarker(edit markdown.Edit) bool {
+	if d.marker != nil {
+		if d.marker.Kind != "item" {
+			return false
+		}
+		switch edit.Text {
+		case "[ ] ", "[x] ", "[X] ":
+			return true
+		}
+		return false
+	}
+	// GFM can treat an empty list item as part of a preceding paragraph
+	// until the first character of the label has been typed.
+	line := edit.Text[:edit.End]
+	line = line[strings.LastIndexByte(line, '\n')+1:]
+	prefix := activePrefix.FindString(line)
+	return strings.HasSuffix(prefix, " ") && utf8.RuneCountInString(line[len(prefix):]) <= 1
+}
+
+func (d *document) selectSource(start, end int) {
+	if d.inline != nil {
+		start, end = d.inline.VisibleOffset(start), d.inline.VisibleOffset(end)
+	}
+	d.ui.body.selectBytes(start, end)
+}
+
+// Applying a completed pair of markers only updates the active field. Keep
+// the rest of the note mounted and retain the caret in the visible text.
+func (d *document) applyInline(edit markdown.Edit) {
+	d.inline = markdown.Inline(edit.Text)
+	e := d.ui.body
+	if e.Text != d.inline.Text || edit.Start != edit.End {
+		d.loading = true
+		e.SetText(d.inline.Text)
+		d.selectSource(edit.Start, edit.End)
+		d.loading = false
+	}
+}
+
+func (d *document) saveEntry(value string) {
 	if c := d.cell; c != nil {
 		if c.table.Apply("set", c.row, c.col, value) {
 			d.saveTable()
@@ -315,7 +450,7 @@ func (d *document) changed(value string) {
 		return
 	}
 	text := d.ui.selected.Text
-	if d.task != nil && d.from == d.task.Offset+2 && value != "" {
+	if d.marker != nil && d.marker.Kind == "task" && d.from == d.marker.Offset+2 && value != "" {
 		text = text[:d.from] + " " + text[d.from:]
 		d.from++
 		d.to++
@@ -338,11 +473,12 @@ func (d *document) afterPaste() {
 
 func (d *document) reveal() {
 	e := d.ui.body
-	if d.loading || d.scroll.Size().Height <= 0 {
+	height := d.scroll.Size().Height
+	if d.loading || height <= 0 {
 		return
 	}
 	y := 10 + d.active.Position().Y + e.CursorPosition().Y
-	if d.task != nil || d.cell != nil {
+	if d.marker != nil || d.cell != nil {
 		// The entry sits inside a row, potentially in a scrolled table.
 		position := fyne.CurrentApp().Driver().AbsolutePositionForObject
 		y = position(d.active).Y - position(d.scroll).Y + d.scroll.Offset.Y + e.CursorPosition().Y
@@ -354,8 +490,11 @@ func (d *document) reveal() {
 	if y < top {
 		top = y - 8
 	}
-	if y+30 > top+d.scroll.Size().Height {
-		top = y + 30 - d.scroll.Size().Height
+	// Leave room for the next line. On short windows, prioritize the
+	// current line and limit the space below it to a fifth of the view.
+	bottom := y + min(height, 30+min(noteBottomPadding, height/5))
+	if bottom > top+height {
+		top = bottom - height
 	}
 	if top != d.scroll.Offset.Y {
 		d.scroll.ScrollToOffset(fyne.NewPos(0, max(0, top)))
@@ -438,12 +577,13 @@ func (d *document) undo(redo bool) {
 }
 
 func (d *document) finishBlock() {
-	if !d.source && !d.loading && (d.ui.body.Text != "" || d.task != nil || d.cell != nil) {
+	if !d.source && !d.loading && (d.ui.body.Text != "" || d.marker != nil || d.cell != nil) {
 		d.place(len(d.ui.selected.Text), true)
 	}
 }
 
 func (e *input) FocusGained() {
+	e.focused = true
 	e.Entry.FocusGained()
 	if e.onFocus != nil {
 		e.onFocus()
@@ -451,6 +591,7 @@ func (e *input) FocusGained() {
 }
 
 func (e *input) FocusLost() {
+	e.focused = false
 	e.shift = false
 	e.Entry.FocusLost()
 	if e.onBlur != nil {
@@ -473,13 +614,17 @@ func (e *input) CreateRenderer() fyne.WidgetRenderer {
 				part.Hide()
 			}
 		}
+		e.live = newLiveRenderer(e, r)
+		return e.live
 	}
 	return r
 }
 
 func (e *input) MinSize() fyne.Size {
 	size := e.Entry.MinSize()
-	if e.inner != nil {
+	if e.live != nil && e.live.active() {
+		size.Height = max(size.Height, e.live.label.MinSize().Height)
+	} else if e.inner != nil {
 		size.Height = max(size.Height, e.inner.MinSize().Height+2*e.Theme().Size(theme.SizeNameInputBorder))
 	}
 	return size
@@ -532,11 +677,17 @@ func (d *document) crossBlock(key fyne.KeyName) bool {
 			return true
 		}
 		from := d.from
-		if d.task != nil {
+		if d.marker != nil {
 			if key == fyne.KeyBackspace {
+				switch d.marker.Kind {
+				case "heading":
+					return d.format("heading")
+				case "item":
+					return d.format("bullet")
+				}
 				return d.format("checklist")
 			}
-			from = d.task.Start
+			from = d.marker.Start
 			if from == 0 {
 				return true
 			}

@@ -24,6 +24,9 @@ type input struct {
 	onFocus func()
 	inner   fyne.CanvasObject
 	shift   bool
+	live    *liveRenderer
+	focused bool
+	anchor  int
 }
 
 // Use Entry's insertion path so selection, undo, keyboard and context-menu
@@ -57,7 +60,8 @@ func (e *input) TypedShortcut(shortcut fyne.Shortcut) {
 			e.doc.undo(true)
 			return
 		case *fyne.ShortcutSelectAll:
-			if e.doc.cell == nil && e.doc.task == nil && !e.doc.diagram {
+			e.anchor = 0
+			if e.doc.cell == nil && (e.doc.marker == nil || e.doc.marker.Kind == "heading") && !e.doc.literal {
 				e.doc.expand()
 			}
 		}
@@ -91,7 +95,7 @@ func (e *input) paste(content fyne.Clipboard, rich string) {
 		e.doc.lastEdit = time.Time{}
 		defer e.doc.reveal()
 	}
-	if e.doc != nil && e.doc.cell == nil && !e.doc.source && (rich != "" || text != plain || strings.Contains(text, "\n") || e.Text == text && formattedLine(text)) {
+	if e.doc != nil && e.doc.cell == nil && !e.doc.source && (strings.Contains(text, "\n") || (e.Text == text || e.doc.ui.selected.Text == text) && formattedLine(text)) {
 		e.doc.afterPaste()
 	}
 }
@@ -104,7 +108,7 @@ func formattedLine(line string) bool {
 			return true
 		}
 		for _, run := range block.Runs {
-			if run.Bold || run.Italic || run.Code || run.Strike || run.URL != "" {
+			if run.URL != "" {
 				return true
 			}
 		}
@@ -155,8 +159,8 @@ func (ui *notesWindow) noteEditor() fyne.CanvasObject {
 	ui.resolve.Hide()
 	top := inset(10, 5, 13, 12, container.NewVBox(title, tags, ui.doc.toolbar(), ui.resolve))
 	header := container.NewVBox(top, widget.NewSeparator())
-	ui.saved = caption("Saved locally")
-	ui.stats = caption("")
+	ui.saved = lineCaption("Saved locally")
+	ui.stats = lineCaption("")
 	ui.stats.Alignment = fyne.TextAlignTrailing
 	status := container.NewGridWithColumns(2, ui.saved, ui.stats)
 	footer := container.NewVBox(widget.NewSeparator(), inset(3, 3, 11, 11, status))
@@ -260,7 +264,10 @@ func (ui *notesWindow) updateStats() {
 
 func (ui *notesWindow) actions() *fyne.Menu {
 	n := ui.selected
+	photo := fyne.NewMenuItem("Insert image…", ui.doc.pickImage)
+	photo.Icon = theme.MediaPhotoIcon()
 	menu := fyne.NewMenu("Note actions",
+		photo,
 		menuItem("Copy Markdown", "copy", func() { fyne.CurrentApp().Clipboard().SetContent(n.Text) }),
 		menuItem("Duplicate", "notes", func() {
 			copied := notebook.New(n.Tags...)

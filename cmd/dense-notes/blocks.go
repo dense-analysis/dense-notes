@@ -218,6 +218,11 @@ func (d *document) taskRow(block markdown.Block, label fyne.CanvasObject) fyne.C
 	return inset(0, 0, 18*float32(block.Depth), 0, row)
 }
 
+func (d *document) itemRow(block markdown.Block, label fyne.CanvasObject) fyne.CanvasObject {
+	row := container.NewBorder(nil, nil, container.NewVBox(widget.NewLabel(block.Marker)), nil, label)
+	return inset(1, 3, 18*float32(block.Depth), 0, row)
+}
+
 func (d *document) renderBlock(block markdown.Block) fyne.CanvasObject {
 	var content fyne.CanvasObject
 	top, bottom := float32(1), float32(3)
@@ -238,7 +243,7 @@ func (d *document) renderBlock(block markdown.Block) fyne.CanvasObject {
 		content = d.taskRow(block, d.rich(block, block.Runs))
 		top, bottom, block.Depth = 0, 0, 0
 	case "item":
-		content = container.NewBorder(nil, nil, container.NewVBox(widget.NewLabel(block.Marker)), nil, d.rich(block, block.Runs))
+		return d.itemRow(block, d.rich(block, block.Runs))
 	case "quote":
 		line := canvas.NewRectangle(divider)
 		line.SetMinSize(fyne.NewSize(3, 0))
