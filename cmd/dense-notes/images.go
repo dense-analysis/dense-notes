@@ -1,9 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"image"
+	"image/png"
 	"io"
 	"os"
 	"path/filepath"
@@ -15,10 +17,9 @@ import (
 	"dense.notes/packages/pictures"
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
-	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/dialog"
 	"fyne.io/fyne/v2/driver"
-	"fyne.io/fyne/v2/driver/desktop"
+	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/storage"
 	"fyne.io/fyne/v2/widget"
 )
@@ -195,11 +196,15 @@ func (d *document) changePicture(text string, start int) {
 // the original file, and the inline height follows the note pane's width.
 type notePicture struct {
 	widget.BaseWidget
-	block   markdown.Block
-	picture *canvas.Image
-	status  *widget.Label
-	loaded  bool
-	doc     *document
+	cancelled bool
+	block     markdown.Block
+	picture   *canvas.Image
+	status    *widget.Label
+	loaded    bool
+	doc       *document
+	corners   []*pictureCorner
+	drag      *pictureDrag
+	hover     bool
 }
 
 func (d *document) newPicture(block markdown.Block) *notePicture {
@@ -208,14 +213,12 @@ func (d *document) newPicture(block markdown.Block) *notePicture {
 	if block.Kind == "mermaid" {
 		p.block.Width = 100
 		p.status.SetText("Drawing diagram…")
+	} else {
+		p.addCorners()
 	}
 	p.status.Alignment = fyne.TextAlignCenter
 	p.picture.FillMode = canvas.ImageFillContain
 	return p
-}
-
-func (p *notePicture) CreateRenderer() fyne.WidgetRenderer {
-	return widget.NewSimpleRenderer(container.NewStack(p.picture, p.status))
 }
 
 func (p *notePicture) MinSize() fyne.Size {
@@ -223,7 +226,7 @@ func (p *notePicture) MinSize() fyne.Size {
 		return fyne.NewSize(1, max(36, p.status.MinSize().Height))
 	}
 	b := p.picture.Image.Bounds()
-	width := p.Size().Width * float32(p.block.Width) / 100
+	width := p.Size().Width * float32(p.width()) / 100
 	height := width * float32(b.Dy()) / float32(b.Dx())
 	return fyne.NewSize(1, min(4096, max(1, height)))
 }
@@ -236,23 +239,81 @@ func (p *notePicture) Resize(size fyne.Size) {
 	}
 }
 
-func (p *notePicture) Cursor() desktop.Cursor { return desktop.PointerCursor }
+func (p *notePicture) Tapped(e *fyne.PointEvent) {
+	p.open(e.Position, 0)
+}
 
-func (p *notePicture) Tapped(*fyne.PointEvent) {
-	if p.loaded && p.doc.rendered[p.block.Start].view == p {
-		if p.block.Kind == "mermaid" {
-			p.doc.showDiagram(p)
-		} else {
-			p.doc.showPicture(p)
-		}
+func (p *notePicture) Scrolled(e *fyne.ScrollEvent) {
+	if controlHeld() && p.picture.Image != nil && e.Scrolled.DY != 0 && p.contains(e.Position) {
+		p.open(e.Position, e.Scrolled.DY)
+		return
+	}
+	p.doc.scroll.Scrolled(e)
+}
+
+func (p *notePicture) open(point fyne.Position, dy float32) {
+	if !p.loaded || p.doc.rendered[p.block.Start].view != p || p.doc.ui.w.Canvas().Overlays().Top() != nil {
+		return
+	}
+	var view *zoomView
+	if p.block.Kind == "mermaid" {
+		view = p.doc.showDiagram(p)
+	} else {
+		view = p.doc.showPicture(p)
+	}
+	if view != nil && dy > 0 {
+		// Open centered on the area under the pointer in the inline preview.
+		view.zoom(wheelScale(dy))
+		at := point.Subtract(p.picture.Position())
+		preview, full, window := p.picture.Size(), view.MinSize(), view.scroll.Size()
+		view.scroll.ScrollToOffset(fyne.NewPos(
+			at.X/preview.Width*full.Width-window.Width/2,
+			at.Y/preview.Height*full.Height-window.Height/2))
 	}
 }
 
-func (p *notePicture) source() string {
-	if p.block.Kind == "mermaid" {
-		return p.block.Runs[0].Text
+func pictureSource(block markdown.Block) string {
+	if block.Kind == "mermaid" {
+		return block.Runs[0].Text
 	}
-	return p.block.Image
+	return block.Image
+}
+
+func (p *notePicture) source() string { return pictureSource(p.block) }
+
+// Cached block offsets change whenever an earlier line grows or shrinks.
+// Match previews by content within this note, in occurrence order. Each
+// occurrence owns its widget and the new block supplies the current offsets.
+type previewKey struct{ kind, source string }
+type picturePool map[previewKey][]*notePicture
+
+func pictureRows(rows []fyne.CanvasObject, rendered map[int]renderedBlock) picturePool {
+	var pool picturePool
+	for _, row := range rows {
+		if p, ok := row.(*notePicture); ok && rendered[p.block.Start].view == p {
+			if pool == nil {
+				pool = make(picturePool)
+			}
+			k := previewKey{p.block.Kind, p.source()}
+			pool[k] = append(pool[k], p)
+		}
+	}
+	return pool
+}
+
+func (pool picturePool) take(block markdown.Block) *notePicture {
+	key := previewKey{block.Kind, pictureSource(block)}
+	rows := pool[key]
+	if len(rows) == 0 {
+		return nil
+	}
+	pool[key] = rows[1:]
+	p := rows[0]
+	p.block = block
+	if block.Kind == "mermaid" {
+		p.block.Width = 100
+	}
+	return p
 }
 
 func (p *notePicture) display(bitmap image.Image, err error) {
@@ -261,6 +322,7 @@ func (p *notePicture) display(bitmap image.Image, err error) {
 		p.status.Hide()
 		p.picture.Image = bitmap
 		p.picture.Refresh()
+		p.Refresh()
 	} else if p.block.Kind == "mermaid" {
 		p.status.Truncation = fyne.TextTruncateOff
 		p.status.Wrapping = fyne.TextWrapWord
@@ -312,7 +374,7 @@ func (d *document) loadNextPreview() {
 	}
 }
 
-func (d *document) showDiagram(p *notePicture) {
+func (d *document) showDiagram(p *notePicture) *zoomView {
 	edit := func() {
 		if d.rendered[p.block.Start].view == p {
 			d.edit(p.block.Runs[0].Start)
@@ -320,38 +382,50 @@ func (d *document) showDiagram(p *notePicture) {
 	}
 	if p.picture.Image == nil {
 		edit()
-		return
+		return nil
 	}
-	_, content := zoomPreview(p.picture.Image, caption("Drag to pan when zoomed in"))
-	viewer := dialog.NewCustomWithoutButtons("Mermaid diagram", content, d.ui.w)
+	view, content := zoomPreview(p.picture.Image)
+	viewer := newPanel(d.ui.w, "Mermaid diagram", content)
 	source := widget.NewButton("Edit source", func() {
 		viewer.Hide()
 		edit()
 	})
 	done := widget.NewButton("Done", viewer.Hide)
 	done.Importance = widget.HighImportance
-	viewer.SetButtons([]fyne.CanvasObject{source, done})
+	// Copy the exact preview at its original resolution, independent of
+	// the current zoom and viewport. Do not modify the Markdown.
+	view.copyImage = func() {
+		var data bytes.Buffer
+		err := png.Encode(&data, view.image.Image)
+		if err == nil {
+			err = d.writeImage("Mermaid diagram", markdown.DiagramHTML(data.Bytes()), data.Bytes())
+		}
+		if err != nil {
+			dialog.ShowError(err, d.ui.w)
+		} else {
+			d.ui.w.Canvas().Focus(view)
+		}
+	}
+	copyImage := widget.NewButton("Copy image", view.copyImage)
+	viewer.actions(copyImage, source, layout.NewSpacer(), done)
 	size := d.ui.w.Canvas().Size()
 	viewer.Resize(fyne.NewSize(size.Width-32, size.Height-32))
 	viewer.Show()
+	view.activate(d.ui.w.Canvas(), viewer.Hide, nil)
+	return view
 }
 
-func (d *document) showPicture(p *notePicture) {
+func (d *document) showPicture(p *notePicture) *zoomView {
 	id, text := d.ui.selected.ID, d.ui.selected.Text
 	start := d.position(p.block.Start)
 	end := start + p.block.End - p.block.Start
 	valid := func() bool { return id == d.ui.selected.ID && text == d.ui.selected.Text }
-	percent := widget.NewLabel("")
-	slider := widget.NewSlider(1, 100)
-	slider.OnChanged = func(value float64) { percent.SetText(fmt.Sprintf("%d%%", int(value))) }
-	slider.SetValue(float64(p.block.Width))
 	var content fyne.CanvasObject = widget.NewLabel("This image is unavailable. Try syncing again.")
 	var view *zoomView
 	if p.picture.Image != nil {
-		bar := container.NewBorder(nil, nil, widget.NewLabel("Width in note"), minimum(46, 0, percent), slider)
-		view, content = zoomPreview(p.picture.Image, bar)
+		view, content = zoomPreview(p.picture.Image)
 	}
-	viewer := dialog.NewCustomWithoutButtons("Image", content, d.ui.w)
+	viewer := newPanel(d.ui.w, "Image", content)
 	remove := widget.NewButton("Remove from note", func() {
 		viewer.Hide()
 		if !valid() {
@@ -364,26 +438,20 @@ func (d *document) showPicture(p *notePicture) {
 		}
 		d.changePicture(text[:start]+text[end:], start)
 	})
-	done := widget.NewButton("Done", func() {
-		viewer.Hide()
-		width := int(slider.Value)
-		if valid() && width != p.block.Width {
-			edit := markdown.ResizeImage(text, start, width)
-			d.changePicture(edit.Text, start)
-		}
-	})
+	done := widget.NewButton("Done", viewer.Hide)
 	done.Importance = widget.HighImportance
-	viewer.SetButtons([]fyne.CanvasObject{remove, done})
+	viewer.actions(remove, layout.NewSpacer(), done)
 	if p.picture.Image != nil {
 		size := d.ui.w.Canvas().Size()
 		viewer.Resize(fyne.NewSize(size.Width-32, size.Height-32))
 		if b := p.picture.Image.Bounds(); max(b.Dx(), b.Dy()) >= 1280 {
+			path := p.block.Image
 			// Keep large bitmaps out of the note. The viewer can use more
 			// detail, particularly for screenshots with small text.
 			closed := false
-			viewer.SetOnClosed(func() { closed = true })
+			viewer.closed = func() { closed = true }
 			d.background(func() {
-				data, err := d.ui.book.Image(p.block.Image)
+				data, err := d.ui.book.Image(path)
 				if err != nil {
 					return
 				}
@@ -400,4 +468,8 @@ func (d *document) showPicture(p *notePicture) {
 		}
 	}
 	viewer.Show()
+	if view != nil {
+		view.activate(d.ui.w.Canvas(), viewer.Hide, remove.OnTapped)
+	}
+	return view
 }

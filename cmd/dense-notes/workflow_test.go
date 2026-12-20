@@ -97,13 +97,7 @@ func TestResizePictureAfterEditingPreviousBlock(t *testing.T) {
 		t.Fatal("previous paragraph lost inline formatting")
 	}
 	ui.w.Resize(fyne.NewSize(884, 554))
-	test.Tap(p)
-	for _, obj := range test.LaidOutObjects(ui.w.Canvas().Overlays().Top()) {
-		if slider, ok := obj.(*widget.Slider); ok {
-			slider.SetValue(30)
-		}
-	}
-	tapViewerButton(t, ui, "Done")
+	dragCorner(t, ui, p, 0, 30)
 	blocks := markdown.Parse(ui.selected.Text)
 	if len(blocks) != 2 || blocks[1].Kind != "image" || blocks[1].Width != 30 ||
 		!strings.HasPrefix(ui.selected.Text, "See _l🌊ake_\n\n![") {

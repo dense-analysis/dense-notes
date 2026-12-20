@@ -8,6 +8,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"dense.notes/packages/clipboard"
 	"dense.notes/packages/markdown"
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
@@ -21,6 +22,9 @@ import (
 // remains the complete Markdown note, including invisible separators and any
 // reference definitions. All document positions are UTF-8 byte offsets.
 type document struct {
+	activeRow             fyne.CanvasObject
+	imageLine             *canvas.Rectangle
+	writeImage            func(string, string, []byte) error
 	active                *fyne.Container
 	marker                *markdown.Block
 	heading               *headingSequence
@@ -66,7 +70,13 @@ func newDocument(ui *notesWindow) *document {
 	e.doc = d
 	e.SetMinRowsVisible(1)
 	e.OnChanged = d.changed
-	page := &clickArea{content: inset(10, noteBottomPadding, 14, 12, d.column)}
+	d.writeImage = clipboard.WriteImage
+	d.imageLine = canvas.NewRectangle(blue)
+	d.imageLine.Hide()
+	page := &clickArea{content: container.NewStack(
+		inset(10, noteBottomPadding, 14, 12, d.column),
+		container.NewWithoutLayout(d.imageLine),
+	)}
 	page.click = func(fyne.Position) {
 		if !d.source {
 			d.place(len(ui.selected.Text), true)
@@ -208,6 +218,8 @@ func (d *document) mount(text string, pos int, blocks []markdown.Block) {
 	}
 	entryAdded := false
 	views := make(map[int]renderedBlock, len(blocks))
+	previews := pictureRows(d.column.Objects, d.rendered)
+	d.activeRow = d.active
 	for _, block := range blocks {
 		if d.marker != nil && block.Start == d.marker.Start {
 			var row fyne.CanvasObject = d.active
@@ -220,11 +232,13 @@ func (d *document) mount(text string, pos int, blocks []markdown.Block) {
 				row = inset(9, 3, 18*float32(block.Depth), 0, row)
 			}
 			add(block.Start, block.End, row)
+			d.activeRow = row
 			entryAdded = true
 			continue
 		}
 		if d.cell != nil && block.Start == d.from {
-			add(block.Start, block.End, inset(1, 9, 18*float32(block.Depth), 0, d.table(block)))
+			d.activeRow = inset(1, 9, 18*float32(block.Depth), 0, d.table(block))
+			add(block.Start, block.End, d.activeRow)
 			entryAdded = true
 			continue
 		}
@@ -236,6 +250,11 @@ func (d *document) mount(text string, pos int, blocks []markdown.Block) {
 			entryAdded = true
 		}
 		cached, ok := d.rendered[block.Start]
+		if block.Kind == "image" || block.Kind == "mermaid" {
+			p := previews.take(block)
+			ok = p != nil
+			cached = renderedBlock{block, p}
+		}
 		if !ok || !reflect.DeepEqual(cached.block, block) {
 			cached = renderedBlock{block, d.renderBlock(block)}
 		}
@@ -670,12 +689,13 @@ func (e *input) TypedKey(key *fyne.KeyEvent) {
 		return
 	}
 	d := e.doc
-	defer d.reveal()
-	// Printable keys arrive here before TypedRune, including Shift+3.
+	// Modifiers such as Ctrl for wheel zoom must not scroll the page to
+	// an off-screen caret. TypedRune reveals printable edits separately.
 	switch key.Name {
 	case fyne.KeyLeft, fyne.KeyRight, fyne.KeyUp, fyne.KeyDown, fyne.KeyHome, fyne.KeyEnd,
 		fyne.KeyPageUp, fyne.KeyPageDown, fyne.KeyDelete, fyne.KeyBackspace, fyne.KeyTab,
 		fyne.KeyEscape, fyne.KeyEnter, fyne.KeyReturn:
+		defer d.reveal()
 		d.heading = nil
 	}
 	if d.cell != nil {
@@ -694,6 +714,36 @@ func (e *input) TypedKey(key *fyne.KeyEvent) {
 	if !d.source && (key.Name == fyne.KeyReturn || key.Name == fyne.KeyEnter) {
 		d.place(d.cursor(), false)
 	}
+}
+
+// Removing a line break should not mount the entire note as a text
+// field first. That discards every preview and also exposes hidden markup.
+func (d *document) joinLine(at int) bool {
+	text := d.ui.selected.Text
+	// Delete approaches CRLF from its left, Backspace from its right.
+	if at >= 0 && at < len(text) && text[at] == '\r' {
+		at++
+	}
+	if at < 0 || at >= len(text) || text[at] != '\n' {
+		return false
+	}
+	end := at + 1
+	if at > 0 && text[at-1] == '\r' {
+		at--
+	}
+	// Join matching spans when Enter split styled text across blocks.
+	if at > 0 && end < len(text) && text[at-1] == text[end] && strings.ContainsRune("*_`~", rune(text[end])) {
+		rich := markdown.Inline(text)
+		left, right := rich.VisibleOffset(at), rich.VisibleOffset(end)
+		edit := rich.Replace(rich.Text[:left]+rich.Text[right:], left)
+		d.record(edit.Text, false)
+		d.place(edit.End, false)
+	} else {
+		d.record(text[:at]+text[end:], false)
+		d.place(at, false)
+	}
+	d.reveal()
+	return true
 }
 
 func (d *document) crossBlock(key fyne.KeyName) bool {
@@ -729,10 +779,7 @@ func (d *document) crossBlock(key fyne.KeyName) bool {
 			}
 		}
 		if key == fyne.KeyBackspace {
-			d.expand()
-			e.Entry.TypedKey(&fyne.KeyEvent{Name: key})
-			d.place(d.cursor(), false)
-			return true
+			return d.joinLine(from - 1)
 		}
 		d.place(from-1, false)
 		return true
@@ -744,10 +791,7 @@ func (d *document) crossBlock(key fyne.KeyName) bool {
 			return false
 		}
 		if key == fyne.KeyDelete {
-			d.expand()
-			e.Entry.TypedKey(&fyne.KeyEvent{Name: key})
-			d.place(d.cursor(), false)
-			return true
+			return d.joinLine(d.to)
 		}
 		d.place(d.to+1, false)
 		return true

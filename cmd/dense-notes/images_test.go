@@ -84,17 +84,16 @@ func TestDropAndResizeImage(t *testing.T) {
 		}
 	}
 	test.Tap(p)
-	var slider *widget.Slider
 	var zoom *zoomView
 	for _, obj := range test.LaidOutObjects(ui.w.Canvas().Overlays().Top()) {
 		switch v := obj.(type) {
 		case *widget.Slider:
-			slider = v
+			t.Fatal("viewer still changes inline width")
 		case *zoomView:
 			zoom = v
 		}
 	}
-	if slider == nil || zoom == nil {
+	if zoom == nil {
 		t.Fatal("missing image controls")
 	}
 	zoom.zoom(2)
@@ -107,8 +106,8 @@ func TestDropAndResizeImage(t *testing.T) {
 	if !zoom.scroll.Offset.IsZero() {
 		t.Fatal("Fit left an offset")
 	}
-	slider.SetValue(50)
 	tapViewerButton(t, ui, "Done")
+	dragCorner(t, ui, p, 3, 50)
 	p = pictureInNote(t, ui)
 	if p.block.Width != 50 || p.MinSize().Height != p.Size().Width/4 || !strings.Contains(ui.selected.Text, "width=50%") {
 		t.Fatalf("image wasn't resized: %q", ui.selected.Text)
@@ -214,7 +213,24 @@ func TestMermaidEditor(t *testing.T) {
 	if p.block.Kind != "mermaid" || p.picture.Image == nil || !strings.Contains(ui.selected.Text, "flowchart LR") {
 		t.Fatal("diagram did not render")
 	}
+	count := 0
+	ui.doc.writeImage = func(plain, rich string, data []byte) error {
+		count++
+		rendered, err := png.Decode(bytes.NewReader(data))
+		if err != nil || rendered.Bounds() != p.picture.Image.Bounds() ||
+			!strings.Contains(rich, "data:image/png;base64,") || strings.Contains(rich, "flowchart") {
+			t.Fatal("diagram copy did not preserve the rendering", err)
+		}
+		return nil
+	}
 	test.Tap(p)
+	view := ui.w.Canvas().Focused().(*zoomView)
+	view.zoom(4)
+	view.TypedShortcut(&fyne.ShortcutCopy{})
+	tapViewerButton(t, ui, "Copy image")
+	if count != 2 {
+		t.Fatal("missing viewer copy action")
+	}
 	tapViewerButton(t, ui, "Edit source")
 	if ui.body.Text != ui.selected.Text || !ui.doc.literal {
 		t.Fatal("Mermaid source not editable")
