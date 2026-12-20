@@ -298,6 +298,9 @@ func (r *Rich) Replace(value string, caret int) Edit {
 		}
 		edges = append(edges, e)
 	}
+	if next == left && right > left {
+		edges = r.joinSpans(edges, left)
+	}
 	var out strings.Builder
 	last, cursor := 0, caret
 	for _, e := range edges {
@@ -310,6 +313,43 @@ func (r *Rich) Replace(value string, caret int) Edit {
 	}
 	out.WriteString(value[last:])
 	return Edit{out.String(), cursor, cursor}
+}
+
+// Deleting a newline inserted by InlineBreak rejoins matching styles.
+// After dropping any fully selected spans, remove matching delimiter pairs
+// at the join from outermost to innermost. Leaving both pairs in the source
+// would expose markers as literal text, as in **he****llo**.
+func (r *Rich) joinSpans(edges []edge, pos int) []edge {
+	for i, e := range edges {
+		if e.pos != pos || !e.open {
+			continue
+		}
+		a, b := i, i
+		restore := make(map[*inlineSpan]bool)
+		for a > 0 && b < len(edges) {
+			close, open := edges[a-1], edges[b]
+			if close.pos != pos || close.open || open.pos != pos || !open.open || close.mark != open.mark {
+				break
+			}
+			// The joined span no longer touches a word at this edge.
+			// Preserve underscore syntax when both halves used it.
+			if r.source[close.span.to] == '_' && r.source[open.span.left] == '_' {
+				restore[close.span], restore[open.span] = true, true
+			}
+			a--
+			b++
+		}
+		edges = append(edges[:a], edges[b:]...)
+		if len(restore) > 0 {
+			for i, e := range edges {
+				if restore[e.span] {
+					edges[i].mark = r.source[e.span.left:e.span.from]
+				}
+			}
+		}
+		break
+	}
+	return edges
 }
 
 func touchesWord(value string, start, end int) bool {

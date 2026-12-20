@@ -133,3 +133,91 @@ func TestWindowsLineEndings(t *testing.T) {
 		t.Fatalf("paste kept a split line ending: %q", ui.selected.Text)
 	}
 }
+
+func TestMoveBetweenFormattedLines(t *testing.T) {
+	ui, _ := testWindow(t)
+	ui.create()
+	ui.focusBody()
+	d, e := ui.doc, ui.body
+	for _, tc := range []struct {
+		before, after string
+		key           fyne.KeyName
+	}{
+		{"fi¦rst\n- [x] hello", "first\n- [x] he¦llo", fyne.KeyDown},
+		{"## Hé¦llo\n**Second**", "## Héllo\n**Se¦cond**", fyne.KeyDown},
+		{"**First**\n## Se¦cond", "**Fi¦rst**\n## Second", fyne.KeyUp},
+		{"## First¦\n中\nThen", "## First\n中¦\nThen", fyne.KeyDown},
+		{"first\n**se¦cond**\nthird", "first\n**second**\nth¦ird", fyne.KeyDown},
+		{"- [x] first¦\n- [ ] second", "- [x] first\n- [ ] ¦second", fyne.KeyRight},
+		{"- [x] first\n- [ ] ¦second", "- [x] first¦\n- [ ] second", fyne.KeyLeft},
+		{"first\n¦\nnext", "first¦\nnext", fyne.KeyBackspace},
+		{"first\n¦\nnext", "first\n¦next", fyne.KeyDelete},
+	} {
+		pre, post, _ := strings.Cut(tc.before, "¦")
+		d.store(pre + post)
+		d.place(len(pre), false)
+		e.TypedKey(&fyne.KeyEvent{Name: tc.key})
+		e.TypedRune('!')
+		if want := strings.Replace(tc.after, "¦", "!", 1); ui.selected.Text != want {
+			t.Errorf("%q + %s then typing got %q, want %q", tc.before, tc.key, ui.selected.Text, want)
+		}
+	}
+}
+
+func TestMoveThroughWrappedHeading(t *testing.T) {
+	ui, _ := testWindow(t)
+	ui.create()
+	ui.focusBody()
+	d, e := ui.doc, ui.body
+	heading := "# " + strings.Repeat("one two three ", 15) + "four"
+	d.store(heading + "\n- [ ] Next")
+	d.place(len("# on"), false)
+	// A single bold run, split once per visual line by the heading font.
+	var rows []glyphRun
+	for _, run := range e.live.pieces {
+		if run.start != run.end {
+			rows = append(rows, run)
+		}
+	}
+	if len(rows) < 3 {
+		t.Fatal("expected a wrapped heading")
+	}
+	press := func(key fyne.KeyName, want int) {
+		t.Helper()
+		e.TypedKey(&fyne.KeyEvent{Name: key})
+		if d.cursor() != want {
+			t.Fatalf("%s moved to %d, want %d", key, d.cursor(), want)
+		}
+	}
+	for _, row := range rows[1:] {
+		press(fyne.KeyDown, len("# on")+row.start)
+	}
+	press(fyne.KeyDown, len(heading+"\n- [ ] Ne"))
+	for i := len(rows) - 1; i > 0; i-- {
+		press(fyne.KeyUp, len("# on")+rows[i].start)
+	}
+	press(fyne.KeyHome, len("# ")+rows[1].start)
+	press(fyne.KeyEnd, len("# ")+rows[1].end)
+}
+
+func TestEnterAndRejoinFormattedWord(t *testing.T) {
+	ui, _ := testWindow(t)
+	ui.create()
+	ui.focusBody()
+	d, e := ui.doc, ui.body
+	for _, source := range []string{"**héllo**", "_héllo_", "~~héllo~~", "`héllo`", "**_héllo_**", "# **héllo**"} {
+		pos := strings.Index(source, "l")
+		for _, key := range []fyne.KeyName{fyne.KeyBackspace, fyne.KeyDelete} {
+			d.store(source)
+			d.place(pos, false)
+			e.TypedKey(&fyne.KeyEvent{Name: fyne.KeyReturn})
+			if key == fyne.KeyDelete {
+				e.TypedKey(&fyne.KeyEvent{Name: fyne.KeyLeft})
+			}
+			e.TypedKey(&fyne.KeyEvent{Name: key})
+			if ui.selected.Text != source || d.cursor() != pos || e.Text != "héllo" {
+				t.Errorf("Enter then %s in %q gave %q at %d (%q)", key, source, ui.selected.Text, d.cursor(), e.Text)
+			}
+		}
+	}
+}

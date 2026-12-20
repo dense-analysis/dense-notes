@@ -188,3 +188,36 @@ func TestInlineBreak(t *testing.T) {
 		t.Fatalf("collapsed deliberate line breaks: %q", got)
 	}
 }
+
+func TestRejoinInlineBreak(t *testing.T) {
+	for _, source := range []string{"**héllo**", "_héllo_", "~~héllo~~", "`héllo`", "**_héllo_**", "***héllo***", "prefix **héllo** end"} {
+		pos := strings.Index(source, "l")
+		split := InlineBreak(source, pos, pos)
+		field := Inline(split.Text)
+		cursor := field.VisibleOffset(split.End)
+		joined := field.Replace(field.Text[:cursor-1]+field.Text[cursor:], cursor-1)
+		if joined.Text != source || joined.Start != pos || joined.End != pos {
+			t.Errorf("rejoining %q produced %+v, expected %q at %d", split.Text, joined, source, pos)
+		}
+	}
+}
+
+func TestRejoinDifferentStylesAndSelections(t *testing.T) {
+	for _, tc := range []struct{ source, want string }{
+		{"**_Left_**\n**Right** tail", "***Left*Right** tail"},
+		{"**Left**\n**_Right_** tail", "**Left*Right*** tail"},
+		{"**Left**\n__Right__ tail", "**LeftRight** tail"},
+		{"_Left_ **removed** _Right_ tail", "_LeftRight_ tail"},
+		{"**_Left_** ~~removed~~ **_Right_** tail", "**_LeftRight_** tail"},
+		{"**Left**\n_Right_ tail", "**Left***Right* tail"},
+	} {
+		field := Inline(tc.source)
+		pos := len("Left")
+		value := field.Text[:pos] + field.Text[strings.Index(field.Text, "Right"):]
+		edit := field.Replace(value, pos)
+		got := Inline(edit.Text)
+		if edit.Text != tc.want || got.Text != "LeftRight tail" || got.VisibleOffset(edit.End) != pos {
+			t.Errorf("joining %q got %+v (%q), want %q", tc.source, edit, got.Text, tc.want)
+		}
+	}
+}

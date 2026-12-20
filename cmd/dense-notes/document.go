@@ -668,8 +668,10 @@ func (d *document) crossBlock(key fyne.KeyName) bool {
 	case fyne.KeyEscape:
 		d.place(len(text), true)
 		return true
-	case fyne.KeyUp, fyne.KeyLeft, fyne.KeyBackspace:
-		if e.CursorRow != 0 || (key != fyne.KeyUp && e.CursorColumn != 0) || d.from == 0 {
+	case fyne.KeyUp, fyne.KeyDown, fyne.KeyHome, fyne.KeyEnd:
+		return d.moveByLine(key)
+	case fyne.KeyLeft, fyne.KeyBackspace:
+		if e.CursorRow != 0 || e.CursorColumn != 0 || d.from == 0 {
 			return false
 		}
 		if d.gap != "" {
@@ -698,26 +700,11 @@ func (d *document) crossBlock(key fyne.KeyName) bool {
 			d.place(d.cursor(), false)
 			return true
 		}
-		pos := from - 1
-		if key == fyne.KeyUp {
-			pos = columnAt(text, strings.LastIndexByte(text[:pos], '\n')+1, e.CursorColumn)
-		}
-		d.place(pos, false)
+		d.place(from-1, false)
 		return true
-	case fyne.KeyDown, fyne.KeyRight, fyne.KeyDelete:
+	case fyne.KeyRight, fyne.KeyDelete:
 		if d.to == len(text) {
 			return false
-		}
-		if key == fyne.KeyDown {
-			old := e.CursorRow
-			e.CursorRow++
-			next := e.CursorTextOffset() - e.CursorColumn
-			e.CursorRow = old
-			if next > 0 {
-				return false
-			}
-			d.place(columnAt(text, d.to+1, e.CursorColumn), false)
-			return true
 		}
 		if d.cursor() != d.to {
 			return false
@@ -732,6 +719,93 @@ func (d *document) crossBlock(key fyne.KeyName) bool {
 		return true
 	}
 	return false
+}
+
+// Navigate the visible text. Hidden delimiters and list prefixes have no
+// column, and a large heading can wrap sooner than the native entry.
+func (d *document) moveByLine(key fyne.KeyName) bool {
+	e := d.ui.body
+	if e.shift {
+		return false
+	}
+	up := key == fyne.KeyUp
+	column := e.CursorColumn
+	if lines := e.styledLines(); len(lines) != 0 {
+		offset := e.byteOffset()
+		row := 0
+		for row+1 < len(lines) && lines[row+1].start <= offset {
+			row++
+		}
+		switch key {
+		case fyne.KeyHome:
+			e.setCursor(lines[row].start)
+			return true
+		case fyne.KeyEnd:
+			e.setCursor(lines[row].end)
+			return true
+		}
+		column = utf8.RuneCountInString(e.Text[lines[row].start:offset])
+		if up && row > 0 {
+			e.moveToColumn(lines[row-1], column)
+			return true
+		}
+		if !up && row+1 < len(lines) {
+			e.moveToColumn(lines[row+1], column)
+			return true
+		}
+	} else if key == fyne.KeyHome || key == fyne.KeyEnd {
+		return false
+	} else if up {
+		if e.CursorRow > 0 {
+			return false
+		}
+	} else {
+		e.CursorRow++
+		next := e.CursorTextOffset() - e.CursorColumn
+		e.CursorRow--
+		if next > 0 {
+			return false
+		}
+	}
+
+	text := d.ui.selected.Text
+	if up {
+		if d.gap != "" {
+			d.place(len(strings.TrimSuffix(text, "\n")), false)
+			return true
+		}
+		from := d.from
+		if d.marker != nil {
+			from = d.marker.Start
+		}
+		if from == 0 {
+			return false
+		}
+		d.place(from-1, false)
+	} else {
+		if d.to == len(text) {
+			return false
+		}
+		d.place(d.to+1, false)
+	}
+	if lines := e.styledLines(); len(lines) != 0 {
+		row := 0
+		if up {
+			row = len(lines) - 1
+		}
+		e.moveToColumn(lines[row], column)
+	} else {
+		if !up {
+			e.Entry.TypedKey(&fyne.KeyEvent{Name: fyne.KeyEnd})
+		}
+		e.CursorColumn = min(column, e.CursorColumn)
+		e.Refresh()
+	}
+	return true
+}
+
+func (e *input) moveToColumn(line styledLine, column int) {
+	e.setCursor(columnAt(e.Text[:line.end], line.start, column))
 }
 
 func columnAt(text string, start, column int) int {

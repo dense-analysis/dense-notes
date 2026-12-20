@@ -3,6 +3,7 @@ package main
 import (
 	"image/color"
 	"strings"
+	"unicode/utf8"
 
 	"dense.notes/packages/markdown"
 	"fyne.io/fyne/v2"
@@ -72,6 +73,7 @@ func (r *liveRenderer) update(size fyne.Size) {
 	rich := d.inline
 	if r.value != rich {
 		r.value = rich
+		r.pieces = r.pieces[:0]
 		r.styled = false
 		if rich != nil && rich.Text != "" {
 			level := 0
@@ -246,4 +248,36 @@ func (e *input) Dragged(event *fyne.DragEvent) {
 	m.Dragged = fyne.NewDelta(m.Position.X-start.X, m.Position.Y-start.Y)
 	e.Entry.Dragged(&m)
 	e.Refresh()
+}
+
+// Fyne can split a single row into several glyph runs with different
+// fonts. Ignore empty runs at style boundaries when counting rows.
+type styledLine struct{ start, end int }
+
+func (e *input) styledLines() []styledLine {
+	if e.live == nil || !e.live.active() {
+		return nil
+	}
+	var lines []styledLine
+	var bottom float32
+	for _, g := range e.live.pieces {
+		if g.start == g.end {
+			continue
+		}
+		if len(lines) == 0 || g.pos.Y+g.text.Size().Height/2 >= bottom {
+			if n := len(lines); n > 0 && lines[n-1].end == g.start {
+				// At a hard wrap the boundary caret starts the next line.
+				_, size := utf8.DecodeLastRuneInString(e.Text[:g.start])
+				lines[n-1].end -= size
+			}
+			start := g.start
+			if len(lines) == 0 {
+				start = 0
+			}
+			lines = append(lines, styledLine{start: start})
+		}
+		bottom = max(bottom, g.pos.Y+g.text.Size().Height)
+		lines[len(lines)-1].end = g.end
+	}
+	return lines
 }
