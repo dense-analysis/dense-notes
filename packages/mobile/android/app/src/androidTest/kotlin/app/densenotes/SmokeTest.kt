@@ -9,6 +9,7 @@ import android.content.pm.ProviderInfo
 import android.database.Cursor
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
@@ -321,8 +322,39 @@ class SmokeTest : Instrumentation() {
         page.restore(false, checklist.indexOf('\n'), true)
         type("*")
         check(source == "- [x] **task**\n- [ ] Next" && style(0) == Typeface.BOLD)
+        check(field().struck())
         type("\n")
         check(source == "- [x] **task**\n- [ ] \n- [ ] Next" && field().text.isEmpty())
+        check(!field().struck())
+    }
+
+    private fun TextView.struck() = paintFlags and Paint.STRIKE_THRU_TEXT_FLAG != 0
+
+    private fun checkedTasks(context: ContextThemeWrapper) {
+        val initial = "- [x] **Pack** ~~coat~~\n- [ ] Next"
+        var source = initial
+        val page = MarkdownEditor(context, initial) { source = it }
+        fun label(value: String) = page.descendants().filterIsInstance<TextView>().single { it.text.toString() == value }
+        fun field() = page.descendants().filterIsInstance<MarkdownInput>().single()
+        fun toggle() = check(page.descendants().filterIsInstance<CheckBox>().first().performClick())
+
+        check(label("Pack coat").struck() && !label("Next").struck())
+        toggle()
+        check(!label("Pack coat").struck() && source == initial.replace("[x]", "[ ]"))
+        toggle()
+        check(label("Pack coat").struck() && source == initial)
+        check(label("Pack coat").performClick())
+        val active = field()
+        check(active.struck())
+        active.setSelection(active.length())
+        toggle()
+        check(field() === active && !active.struck() && active.selectionEnd == active.length())
+        check(active.text.getSpans(0, 4, StyleSpan::class.java).single().style == Typeface.BOLD)
+        check(active.text.getSpans(5, 9, StrikethroughSpan::class.java).size == 1)
+        toggle()
+        check(active.struck() && !label("Next").struck() && source == initial)
+        page.switchMode()
+        check(!field().struck() && field().text.toString() == initial)
     }
 
     private fun newlines(context: ContextThemeWrapper) {
@@ -684,6 +716,7 @@ class SmokeTest : Instrumentation() {
                     passwordFields(themed)
                     inlineEditing(themed)
                     typedStars(themed)
+                    checkedTasks(themed)
                     newlines(themed)
                     formatting(themed)
                     val page = MarkdownEditor(themed, source) { edited = it }

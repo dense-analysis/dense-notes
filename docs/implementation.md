@@ -126,6 +126,11 @@ between UTF-16 and UTF-8. The Enter action checks for a list item with
 the Markdown parser so examples in code blocks stay literal. For a task
 it keeps the existing marker and starts the next item unchecked.
 
+Completed tasks use a strikethrough on the label in both the editor and
+the preview. Toggling a checkbox only changes the task marker in the
+source. The clients keep explicit inline strikethrough independent of
+the checked state.
+
 The toolbar offers only checklists and tables. Checklist behavior follows
 the [Notes checklist][tasks] pattern. Table creation and keyboard
 navigation follow [Notes tables][tables]. As in

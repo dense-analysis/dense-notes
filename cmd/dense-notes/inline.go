@@ -24,6 +24,7 @@ type liveRenderer struct {
 	highlight *fyne.Container
 	value     *markdown.Rich
 	styled    bool
+	checked   bool
 	pieces    []glyphRun
 }
 
@@ -71,8 +72,10 @@ func (r *liveRenderer) update(size fyne.Size) {
 	e := r.entry
 	d := e.doc
 	rich := d.inline
-	if r.value != rich {
+	checked := d.marker != nil && d.marker.Checked
+	if r.value != rich || r.checked != checked {
 		r.value = rich
+		r.checked = checked
 		r.pieces = r.pieces[:0]
 		r.styled = false
 		if rich != nil && rich.Text != "" {
@@ -84,13 +87,13 @@ func (r *liveRenderer) update(size fyne.Size) {
 				level = 3
 			}
 			for _, run := range rich.Runs {
-				if level != 0 || run.Bold || run.Italic || run.Strike || run.Code {
+				if checked || level != 0 || run.Bold || run.Italic || run.Strike || run.Code {
 					r.styled = true
 					break
 				}
 			}
 			if r.styled {
-				r.label.Segments = segments(rich.Runs, level)
+				r.label.Segments = segments(rich.Runs, level, checked)
 				r.label.Refresh()
 			}
 		}

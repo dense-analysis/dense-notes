@@ -4,6 +4,14 @@ This page records which checks ran for each Dense Notes build and how
 to repeat the checks. See [Build Dense Notes](build.md) for the required
 tools and [How Dense Notes works](implementation.md) for the source history.
 
+## Completed tasks
+
+Desktop tests checked the current rendered label and the focused text
+field after a click, undo and redo. Clearing the checkbox preserved
+explicit strikethrough, bold, italics and inline code. Enter started a
+new unchecked task without the line through its text. On X11 we also
+checked a completed task with a bold word beside an unchecked item.
+
 ## Bold and italic typing
 
 Tests cover typing `*word*` to save `**word**`, typing `_word_` for italics,

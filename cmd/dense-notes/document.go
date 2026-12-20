@@ -326,15 +326,19 @@ func (d *document) edit(offset int) {
 	d.reveal()
 }
 
-func (d *document) toggle(offset int) {
+func (d *document) toggle(offset int, checked bool) {
 	text := d.ui.selected.Text
 	next := markdown.Toggle(text, d.position(offset))
 	d.record(next, true)
+	if d.marker != nil && d.marker.Kind == "task" && d.marker.Offset == offset {
+		d.marker.Checked = checked
+		d.ui.body.Refresh()
+	}
 	// Keep the cached checkbox state in sync for undo, leaving unrelated
 	// image taps and drop targets live while the current entry has focus.
 	for key, row := range d.rendered {
 		if row.block.Kind == "task" && row.block.Offset == offset {
-			row.block.Checked = !row.block.Checked
+			row.block.Checked = checked
 			d.rendered[key] = row
 			break
 		}

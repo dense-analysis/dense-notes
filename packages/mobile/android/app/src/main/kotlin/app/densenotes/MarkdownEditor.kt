@@ -365,7 +365,11 @@ internal class MarkdownEditor(
             else addView(CheckBox(context).apply {
                 contentDescription = "Check item"
                 isChecked = block.getBoolean("Checked")
-                setOnClickListener { update(Mobile.toggle(source, block.getLong("Offset"))) }
+                field.showTaskCompletion(isChecked)
+                setOnClickListener {
+                    field.showTaskCompletion(isChecked)
+                    update(Mobile.toggle(source, block.getLong("Offset")))
+                }
             })
             fill(field)
         }

@@ -16,7 +16,7 @@ import (
 	"fyne.io/fyne/v2/widget"
 )
 
-func segments(runs []markdown.Run, level int) []widget.RichTextSegment {
+func segments(runs []markdown.Run, level int, checked bool) []widget.RichTextSegment {
 	out := make([]widget.RichTextSegment, 0, len(runs))
 	for _, run := range runs {
 		style := widget.RichTextStyleInline
@@ -31,7 +31,7 @@ func segments(runs []markdown.Run, level int) []widget.RichTextSegment {
 		}
 		style.TextStyle.Bold = run.Bold || level > 0
 		style.TextStyle.Italic = run.Italic
-		style.TextStyle.Strikethrough = run.Strike
+		style.TextStyle.Strikethrough = checked || run.Strike
 		if run.URL != "" {
 			link, err := url.Parse(run.URL)
 			if err == nil {
@@ -141,7 +141,7 @@ func byteAt(text string, x, size float32, style fyne.TextStyle) int {
 
 func (d *document) rich(block markdown.Block, runs []markdown.Run) *richBlock {
 	r := &richBlock{runs: runs, doc: d, fallback: block.Start, end: block.End}
-	r.Segments = segments(runs, block.Level)
+	r.Segments = segments(runs, block.Level, block.Checked)
 	if len(runs) == 0 {
 		r.Segments = []widget.RichTextSegment{&widget.TextSegment{Text: " ", Style: widget.RichTextStyleInline}}
 	}
@@ -213,7 +213,15 @@ func (d *document) table(b markdown.Block) fyne.CanvasObject {
 func (d *document) taskRow(block markdown.Block, label fyne.CanvasObject) fyne.CanvasObject {
 	check := widget.NewCheck("", nil)
 	check.SetChecked(block.Checked)
-	check.OnChanged = func(bool) { d.toggle(block.Offset) }
+	check.OnChanged = func(checked bool) {
+		d.toggle(block.Offset, checked)
+		// Refresh only this label. Keep the underlying runs unchanged so
+		// unchecking still shows any explicit Markdown strikethrough.
+		if text, ok := label.(*richBlock); ok {
+			text.Segments = segments(text.runs, block.Level, checked)
+			text.Refresh()
+		}
+	}
 	row := container.NewBorder(nil, nil, container.NewVBox(check), nil, label)
 	return inset(0, 0, 18*float32(block.Depth), 0, row)
 }

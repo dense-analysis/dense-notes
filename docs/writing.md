@@ -61,10 +61,13 @@ the bottom edge. The extra space adds no text to your note.
 
 ## Make a checklist
 
-Choose **Checklist** on a blank line and type a task. You can tick its
-checkbox while editing. Press Enter to start the next task unchecked.
-The previous task keeps its checkmark. Press Enter on an empty item to
-leave the list. Bulleted and numbered lists also continue on Enter.
+Choose **Checklist** on a blank line and type a task. Ticking the checkbox
+crosses out the task, even while you edit it. Untick it to clear the strike.
+Any text you crossed out yourself with `~~` stays crossed out.
+
+Press Enter to start the next task unchecked. The previous task keeps its
+checkmark. Press Enter on an empty item to leave the list. Bulleted and
+numbered lists also continue on Enter.
 
 To make tasks from existing text, select the lines and choose **Checklist**.
 Click or tap a checkbox to mark the task complete. The count in the note

@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.Typeface
 import android.text.InputFilter
 import android.text.SpannableString
@@ -141,6 +142,12 @@ internal fun JSONObject.styles(span: (CharacterStyle) -> Unit) {
     if (optBoolean("Code")) span(TypefaceSpan("monospace"))
 }
 
+// Task completion affects the whole label independently of explicit ~~spans~~.
+internal fun TextView.showTaskCompletion(checked: Boolean) {
+    paintFlags = if (checked) paintFlags or Paint.STRIKE_THRU_TEXT_FLAG
+        else paintFlags and Paint.STRIKE_THRU_TEXT_FLAG.inv()
+}
+
 // One native view per run of blank lines, with a distinct tap position per line.
 @SuppressLint("ClickableViewAccessibility")
 internal fun Context.blankLines(count: Int, edit: (Int) -> Unit) = label("\n".repeat(count - 1), 17).apply {
@@ -253,6 +260,7 @@ internal fun Context.formattedBlock(block: JSONObject, edit: (Int) -> Unit, togg
             val check = CheckBox(this).apply {
                 contentDescription = text.text
                 isChecked = block.optBoolean("Checked")
+                text.showTaskCompletion(isChecked)
                 setOnClickListener { toggle(block.getInt("Offset")) }
             }
             line.addView(check)
