@@ -8,3 +8,4 @@ packages/mobile/android/app/libs/
 *.log
 .DS_Store
 .ignored/
+.codex/stop-trigger
