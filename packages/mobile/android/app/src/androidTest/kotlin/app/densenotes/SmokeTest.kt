@@ -230,11 +230,11 @@ class SmokeTest : Instrumentation() {
         val ime = checkNotNull(editor.onCreateInputConnection(EditorInfo()))
         val syntax = "**bar** *one* _two_ ~~gone~~ `x`"
         for (c in syntax) check(ime.commitText(c.toString(), 1))
-        check(source == syntax && field() === editor)
+        check(source == "**bar** **one** _two_ ~~gone~~ `x`" && field() === editor) { source }
         val text = editor.text
         check(text.toString() == "bar one two gone x" && editor.selectionEnd == text.length)
         fun style(i: Int) = text.getSpans(i, i + 1, StyleSpan::class.java).single().style
-        check(style(0) == Typeface.BOLD && style(4) == Typeface.ITALIC && style(8) == Typeface.ITALIC)
+        check(style(0) == Typeface.BOLD && style(4) == Typeface.BOLD && style(8) == Typeface.ITALIC)
         check(text.getSpans(12, 13, StrikethroughSpan::class.java).size == 1)
         check(text.getSpans(17, 18, TypefaceSpan::class.java).single().family == "monospace")
         editor.setSelection(1)
@@ -274,6 +274,55 @@ class SmokeTest : Instrumentation() {
         page.restore(false, fence.length, true)
         field().append("A[**literal**]")
         check(field().text.toString() == fence + "A[**literal**]")
+    }
+
+    private fun typedStars(context: ContextThemeWrapper) {
+        var source = ""
+        val page = MarkdownEditor(context, "") { source = it }
+        fun field() = page.descendants().filterIsInstance<MarkdownInput>().single()
+        fun type(value: String) = check(field().onCreateInputConnection(EditorInfo())!!.commitText(value, 1))
+        fun style(i: Int) = field().text.getSpans(i, i + 1, StyleSpan::class.java).single().style
+
+        type("*")
+        type("🌊word")
+        check(source == "*🌊word" && field().text.toString() == source)
+        type("*")
+        check(source == "**🌊word**" && page.caret == source.length)
+        check(field().text.toString() == "🌊word" && style(2) == Typeface.BOLD)
+        type("!")
+        check(source == "**🌊word**!")
+        type("\n")
+        check(source == "**🌊word**!\n" && page.caret == source.length)
+
+        // Preserve GFM in clipboard contents, even a single closing star.
+        page.replace("")
+        field().insertMarkdown("*old* *paste")
+        field().insertMarkdown("*")
+        check(source == "*old* *paste*" && style(0) == Typeface.ITALIC && style(4) == Typeface.ITALIC)
+        type(" *typed")
+        type("*")
+        check(source == "*old* *paste* **typed**" && style(10) == Typeface.BOLD)
+
+        page.switchMode()
+        field().selectAll()
+        type("*source")
+        type("*")
+        check(source == "*source*" && field().text.toString() == source)
+        page.restore(false, source.length, true)
+        check(field().text.toString() == "source" && style(0) == Typeface.ITALIC)
+        val code = "```text\n*literal\n```"
+        page.replace(code)
+        page.restore(false, code.indexOf("\n```"), true)
+        type("*")
+        check(source == "```text\n*literal*\n```" && field().text.toString() == source)
+
+        val checklist = "- [x] *task\n- [ ] Next"
+        page.replace(checklist)
+        page.restore(false, checklist.indexOf('\n'), true)
+        type("*")
+        check(source == "- [x] **task**\n- [ ] Next" && style(0) == Typeface.BOLD)
+        type("\n")
+        check(source == "- [x] **task**\n- [ ] \n- [ ] Next" && field().text.isEmpty())
     }
 
     private fun newlines(context: ContextThemeWrapper) {
@@ -407,8 +456,10 @@ class SmokeTest : Instrumentation() {
         tool("Insert table")
         fun grid() = page.descendants().filterIsInstance<TableLayout>().single()
         check(grid().childCount == 2 && field().text.isEmpty())
-        field().append("**Day**")
+        val keyboard = checkNotNull(field().onCreateInputConnection(EditorInfo()))
+        for (c in "*Day*") check(keyboard.commitText(c.toString(), 1))
         check(field().text.toString() == "Day")
+        check("**Day**" in text)
         field().onEditorAction(EditorInfo.IME_ACTION_NEXT)
         field().append("Plan")
         tool("Insert column to the right")
@@ -632,6 +683,7 @@ class SmokeTest : Instrumentation() {
                     val themed = ContextThemeWrapper(targetContext, R.style.AppTheme)
                     passwordFields(themed)
                     inlineEditing(themed)
+                    typedStars(themed)
                     newlines(themed)
                     formatting(themed)
                     val page = MarkdownEditor(themed, source) { edited = it }

@@ -4,6 +4,13 @@ This page records which checks ran for each Dense Notes build and how
 to repeat the checks. See [Build Dense Notes](build.md) for the required
 tools and [How Dense Notes works](implementation.md) for the source history.
 
+## Bold and italic typing
+
+Tests cover typing `*word*` to save `**word**`, typing `_word_` for italics,
+explicit double and triple asterisks, Unicode offsets, inline code, escapes,
+links, asterisks typed in either order and pasting existing Markdown.
+Desktop checks include undo, redo, Enter, source mode and table cells.
+
 ## Three-device sync and editor review
 
 - The [SSH tests](../packages/notebook/git_convergence_test.go) had three

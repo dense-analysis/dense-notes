@@ -37,7 +37,8 @@ func TestLiveInlineEditing(t *testing.T) {
 	for _, g := range e.live.pieces {
 		styles[g.text.Text] = g.text.TextStyle
 	}
-	if !styles["foo"].Italic || !styles["bar"].Italic || !styles["bold"].Bold || !styles["gone"].Strikethrough || !styles["code"].Monospace {
+	if !styles["foo"].Italic || styles["foo"].Bold || !styles["bar"].Bold || styles["bar"].Italic ||
+		!styles["bold"].Bold || !styles["gone"].Strikethrough || !styles["code"].Monospace {
 		t.Fatalf("actual glyph styles: %+v", styles)
 	}
 	p := e.live.pieces[0]
@@ -75,7 +76,7 @@ func TestLiveBlockStyles(t *testing.T) {
 	enter()
 	test.Type(e, "Paragraph")
 	enter()
-	test.Type(e, "- [ ] **task**")
+	test.Type(e, "- [ ] *task*")
 	if e.Text != "task" || ui.doc.marker == nil || ui.doc.marker.Kind != "task" || !e.live.active() {
 		t.Fatalf("checklist %q %q", e.Text, ui.selected.Text)
 	}
@@ -88,12 +89,12 @@ func TestLiveBlockStyles(t *testing.T) {
 	tapTool(t, ui, "Table")
 	enter()
 	test.Type(e, "*cell*")
-	if e.Text != "cell" || !e.live.active() || !strings.Contains(ui.selected.Text, "*cell*") {
+	if e.Text != "cell" || !e.live.active() || !strings.Contains(ui.selected.Text, "**cell**") {
 		t.Fatalf("cell formatting lost %q in %q", e.Text, ui.selected.Text)
 	}
 	e.setCursor(1)
 	e.TypedRune('o')
-	if !strings.Contains(ui.selected.Text, "*coell*") {
+	if !strings.Contains(ui.selected.Text, "**coell**") {
 		t.Fatal(ui.selected.Text)
 	}
 	ui.create()
@@ -110,8 +111,8 @@ func TestLiveBlockStyles(t *testing.T) {
 		ui.focusBody()
 		test.Type(e, "```"+language)
 		enter()
-		test.Type(e, "_literal_")
-		if e.live.active() || !strings.Contains(e.Text, "_literal_") {
+		test.Type(e, "_literal_ *text*")
+		if e.live.active() || !strings.Contains(e.Text, "_literal_ *text*") {
 			t.Fatalf("rewrote %s source: %q", language, e.Text)
 		}
 		enter()
@@ -121,5 +122,109 @@ func TestLiveBlockStyles(t *testing.T) {
 		if e.Text != "styled" || !e.live.active() {
 			t.Fatalf("stayed in %s after closing the fence: %q", language, e.Text)
 		}
+	}
+}
+
+func TestTypedStarUndoAndEnter(t *testing.T) {
+	ui, _ := testWindow(t)
+	ui.create()
+	ui.focusBody()
+	e, d := ui.body, ui.doc
+	const prefix, label, suffix = "Tea ", "Früh🍵", " now\nThen"
+	d.store(prefix + suffix)
+	d.place(len(prefix), false)
+	test.Type(e, "*"+label)
+	if e.Text != prefix+"*"+label+suffix {
+		t.Fatalf("hid unfinished marker in %q", e.Text)
+	}
+	e.TypedRune('*')
+	checkBold := func() {
+		t.Helper()
+		want := prefix + "**" + label + "**"
+		if ui.selected.Text != want+suffix || d.cursor() != len(want) ||
+			e.Text != prefix+label+suffix || e.byteOffset() != len(prefix+label) {
+			t.Fatalf("got %q at %d (%q at %d)", ui.selected.Text, d.cursor(), e.Text, e.byteOffset())
+		}
+	}
+	checkBold()
+	e.TypedShortcut(&fyne.ShortcutUndo{})
+	if ui.selected.Text != prefix+"*"+label+suffix || d.cursor() != len(prefix+"*"+label) {
+		t.Fatalf("undo gave %q at %d", ui.selected.Text, d.cursor())
+	}
+	e.TypedShortcut(&fyne.ShortcutRedo{})
+	checkBold()
+	e.setCursor(len(prefix + "Früh"))
+	e.TypedKey(&fyne.KeyEvent{Name: fyne.KeyReturn})
+	if ui.selected.Text != prefix+"**Früh**\n**🍵**"+suffix || d.cursor() != len(prefix+"**Früh**\n") {
+		t.Fatalf("Enter gave %q at %d", ui.selected.Text, d.cursor())
+	}
+}
+
+func TestTypedStarAndMarkdown(t *testing.T) {
+	ui, _ := testWindow(t)
+	ui.create()
+	ui.focusBody()
+	e := ui.body
+	test.Type(e, "*one* **two** ***three*** _four_ ")
+	if ui.selected.Text != "**one** **two** ***three*** _four_ " || e.Text != "one two three four " {
+		t.Fatalf("typed %q gave %q", ui.selected.Text, e.Text)
+	}
+	clip := fyne.CurrentApp().Clipboard()
+	clip.SetContent("*pasted*")
+	e.paste(clip, "")
+	if ui.selected.Text != "**one** **two** ***three*** _four_ *pasted*" || e.Text != "one two three four pasted" {
+		t.Fatalf("paste gave %q (%q)", ui.selected.Text, e.Text)
+	}
+	styles := make(map[string]fyne.TextStyle)
+	for _, g := range e.live.pieces {
+		styles[g.text.Text] = g.text.TextStyle
+	}
+	if !styles["one"].Bold || !styles["two"].Bold || !styles["three"].Bold || !styles["three"].Italic ||
+		!styles["four"].Italic || !styles["pasted"].Italic || styles["pasted"].Bold {
+		t.Fatalf("glyph styles: %+v", styles)
+	}
+	test.Type(e, " *partial")
+	clip.SetContent("*")
+	e.paste(clip, "")
+	if !strings.HasSuffix(ui.selected.Text, "*pasted* *partial*") {
+		t.Fatalf("pasting a closing star triggered the shortcut: %q", ui.selected.Text)
+	}
+	ui.toggleSource()
+	test.Type(e, " *source*")
+	if !strings.HasSuffix(ui.selected.Text, "*partial* *source*") || e.Text != ui.selected.Text {
+		t.Fatalf("source mode rewrote %q", ui.selected.Text)
+	}
+}
+
+func TestTypedStarKeepsLiteralText(t *testing.T) {
+	ui, _ := testWindow(t)
+	ui.create()
+	ui.focusBody()
+	e := ui.body
+	const text = "`*literal*` and \\*escaped\\*"
+	test.Type(e, text)
+	if ui.selected.Text != text || e.Text != "*literal* and \\*escaped\\*" {
+		t.Fatalf("literal Markdown changed to %q (visible %q)", ui.selected.Text, e.Text)
+	}
+	test.Type(e, " *bold*")
+	if ui.selected.Text != text+" **bold**" {
+		t.Fatalf("closing backtick failed to restore bold typing: %q", ui.selected.Text)
+	}
+}
+
+func TestTypedOpeningStar(t *testing.T) {
+	ui, _ := testWindow(t)
+	ui.create()
+	ui.focusBody()
+	e := ui.body
+	test.Type(e, "label*")
+	e.setCursor(0)
+	e.TypedRune('*')
+	if e.Text != "label" || ui.selected.Text != "**label**" || e.byteOffset() != 0 {
+		t.Fatalf("opening marker gave %q, visible %q at %d", ui.selected.Text, e.Text, e.byteOffset())
+	}
+	test.Type(e, "Before ")
+	if ui.selected.Text != "Before **label**" {
+		t.Fatalf("typing before a styled span changed it to %q", ui.selected.Text)
 	}
 }

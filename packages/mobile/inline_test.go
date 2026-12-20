@@ -28,3 +28,20 @@ func TestMobileInlineOffsets(t *testing.T) {
 		t.Fatal("toggle lost selection", e, err)
 	}
 }
+
+func TestMobileTypedStarAndPaste(t *testing.T) {
+	const before, after = "🍵 _one_ *two!", "🍵 one *two*!"
+	for _, tc := range []struct {
+		edit string
+		text string
+		pos  int
+	}{
+		{InlineStar(before, after, 12), "🍵 _one_ **two**!", 16},
+		{InlineEdit(before, after, 12), "🍵 _one_ *two*!", 14},
+	} {
+		var e markdown.Edit
+		if err := json.Unmarshal([]byte(tc.edit), &e); err != nil || e.Text != tc.text || e.Start != tc.pos || e.End != tc.pos {
+			t.Errorf("wrong source or UTF-16 caret: %+v, %v", e, err)
+		}
+	}
+}

@@ -24,6 +24,7 @@ type document struct {
 	active                *fyne.Container
 	marker                *markdown.Block
 	inline                *markdown.Rich
+	typingStar            bool
 	literal               bool
 	cell                  *tableCell
 	formatBar, cellBar    *fyne.Container
@@ -394,7 +395,11 @@ func (d *document) changed(value string) {
 		d.saveEntry(value)
 		return
 	}
-	edit := d.inline.Replace(value, d.ui.body.byteOffset())
+	replace := d.inline.Replace
+	if d.typingStar {
+		replace = d.inline.TypeStar
+	}
+	edit := replace(value, d.ui.body.byteOffset())
 	d.saveEntry(edit.Text)
 	if d.cell == nil && d.newMarker(edit) {
 		d.place(d.from+edit.End, false)
@@ -631,6 +636,12 @@ func (e *input) MinSize() fyne.Size {
 }
 
 func (e *input) TypedRune(r rune) {
+	// Entry delivers OnChanged synchronously. Only a typed star
+	// is a shortcut. Pasted or loaded Markdown keeps its original meaning.
+	if e.doc != nil && r == '*' && e.doc.inline != nil {
+		e.doc.typingStar = true
+		defer func() { e.doc.typingStar = false }()
+	}
 	e.Entry.TypedRune(r)
 	if e.doc != nil {
 		e.doc.reveal()

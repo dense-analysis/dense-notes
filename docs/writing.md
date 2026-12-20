@@ -19,18 +19,23 @@ Notes saves changes on this device as you type, even offline. Look for
 ## Edit formatted text
 
 The toolbar has two actions, **Checklist** and **Table**. For other
-formatting, type Markdown directly in the note. Try typing `_lake` and
-then one more underscore. The markers disappear and *lake* turns italic.
+formatting, type directly in the note. Try typing `*lake` and then one
+more asterisk. The markers disappear and **lake** turns bold.
 Click or tap inside the word to change it while it stays formatted.
 
 | Type | Result |
 | --- | --- |
-| `_lake_` or `*lake*` | *lake* |
-| `**north dock**` | **north dock** |
+| `*lake*` or `**lake**` | **lake** |
+| `_north dock_` | *north dock* |
 | `~~cancelled~~` | ~~cancelled~~ |
 | `` `ticket` `` | `ticket` |
 | `## Packing` | A second-level heading |
 | `- Canoe` | A bulleted item |
+
+In formatted mode, typing `*lake*` saves `**lake**` in Markdown. This also
+works in checklist items and table cells. Existing notes, pasted Markdown
+and text entered in source mode follow standard Markdown rules, so a
+single pair of asterisks there still means italics.
 
 Press Enter to insert a line at the cursor, even with more text below.
 Press it again to add a blank line. Click or tap an empty line to write

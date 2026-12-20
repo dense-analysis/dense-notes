@@ -21,6 +21,7 @@ internal class InlineEditing(
     private var rendering = false
     private var projected = false
     private var editEnd = 0
+    private var typedStar = false
     private val styles = mutableListOf<CharacterStyle>()
     var lastCaret = 0
         private set
@@ -40,13 +41,18 @@ internal class InlineEditing(
     override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
 
     override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-        if (!rendering) editEnd = start + count
+        if (rendering) return
+        editEnd = start + count
+        typedStar = count == 1 && s?.get(start) == '*' && !field.pasting
     }
 
     override fun afterTextChanged(s: Editable) {
         if (rendering) return
-        if (projected) {
-            val edit = JSONObject(Mobile.inlineEdit(source, source.take(prefix) + s, (editEnd + prefix).toLong()))
+        if (projected || typedStar) {
+            val value = source.take(prefix) + s
+            val caret = (editEnd + prefix).toLong()
+            val edit = JSONObject(if (typedStar) Mobile.inlineStar(source, value, caret)
+                else Mobile.inlineEdit(source, value, caret))
             source = edit.getString("Text")
             editEnd = edit.getInt("Start")
         } else source = s.toString()

@@ -104,6 +104,12 @@ Android uses native text spans. Desktop uses Fyne rich text and measures
 the styled runs for pointer placement, selection and the insertion caret.
 Source mode keeps the entire Markdown text visible.
 
+Both clients distinguish a typed asterisk from a paste. When a single
+asterisk completes a matched pair, the formatted editor expands that pair
+to double asterisks and moves the source caret past the extra markers.
+This preserves standard Markdown for sync and export. Explicit double and
+triple delimiters, escaped characters and code keep their usual meaning.
+
 The editor shows soft line breaks as newlines. The parser omits empty
 lines between blocks, so each client uses the source offsets to give
 those lines space and accept clicks or taps. Enter splits a formatted

@@ -15,6 +15,7 @@ import android.text.style.StrikethroughSpan
 import android.text.style.StyleSpan
 import android.text.style.TypefaceSpan
 import android.text.style.URLSpan
+import android.view.DragEvent
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
@@ -37,6 +38,8 @@ import org.json.JSONObject
 internal class MarkdownInput(context: Context) : EditText(context) {
     var enter: (() -> Boolean)? = null
     private var rich: InlineEditing? = null
+    var pasting = false
+        private set
 
     fun bind(value: String, cursor: Int, formatted: Boolean, headings: Boolean = false, changed: (String) -> Unit) {
         if (formatted) {
@@ -112,12 +115,21 @@ internal class MarkdownInput(context: Context) : EditText(context) {
         return true
     }
 
+    // A pasted or dropped delimiter is Markdown, even if it's just one star.
+    private inline fun <T> asPaste(insert: () -> T): T {
+        val previous = pasting
+        pasting = true
+        return try { insert() } finally { pasting = previous }
+    }
+
+    override fun onDragEvent(event: DragEvent) = asPaste { super.onDragEvent(event) }
+
     fun insertMarkdown(markdown: String) {
         val content = markdown.replace("\r\n", "\n")
         if (content.isEmpty()) return
         val a = selectionStart.coerceAtLeast(0)
         val b = selectionEnd.coerceAtLeast(0)
-        text.replace(minOf(a, b), maxOf(a, b), content)
+        asPaste { text.replace(minOf(a, b), maxOf(a, b), content) }
         setSelection((rich?.lastCaret ?: (minOf(a, b) + content.length)).coerceIn(0, length()))
     }
 }

@@ -79,7 +79,11 @@ func TestLiveFormatting(t *testing.T) {
 		cursor := 0
 		for _, ch := range tc.typed {
 			next := r.Text[:cursor] + string(ch) + r.Text[cursor:]
-			edit := r.Replace(next, cursor+utf8.RuneLen(ch))
+			replace := r.Replace
+			if ch == '*' {
+				replace = r.TypeStar
+			}
+			edit := replace(next, cursor+utf8.RuneLen(ch))
 			r = Inline(edit.Text)
 			cursor = r.VisibleOffset(edit.Start)
 		}
@@ -97,6 +101,37 @@ func TestLiveFormatting(t *testing.T) {
 		}
 		if r.source != "" {
 			t.Fatalf("left markers in source %q", r.source)
+		}
+	}
+}
+
+func TestTypedStar(t *testing.T) {
+	for _, tc := range []struct{ before, after string }{
+		{"*word¦", "**word**¦"},
+		{"_one_ *two words¦ after", "_one_ **two words**¦ after"},
+		{"*Café 🍵¦!", "**Café 🍵**¦!"},
+		{"¦finally*", "**¦finally**"},
+		{"* _first_ and *next¦", "* _first_ and **next**¦"},
+		{"*old* then *new¦", "*old* then **new**¦"},
+		{"*outer _inner_¦", "**outer _inner_**¦"},
+		{"**bold¦", "**bold*¦"},
+		{"**bold*¦", "**bold**¦"},
+		{"***both**¦", "***both***¦"},
+		{"\\*escaped¦", "\\*escaped*¦"},
+		{"one `*literal¦", "one `*literal*¦"},
+		{"one `code` *next¦", "one `code` **next**¦"},
+		{"\\` *next¦", "\\` **next**¦"},
+		{"* item¦", "* item*¦"},
+		{"*a ¦", "*a *¦"},
+		{"*a¦ b", "**a**¦ b"},
+		{"[link](https://example.org/*one¦)", "[link](https://example.org/*one*¦)"},
+	} {
+		a, b, _ := strings.Cut(tc.before, "¦")
+		r := Inline(a + b)
+		p := r.VisibleOffset(len(a))
+		edit := r.TypeStar(r.Text[:p]+"*"+r.Text[p:], p+1)
+		if got := edit.Text[:edit.Start] + "¦" + edit.Text[edit.End:]; got != tc.after || edit.Start != edit.End {
+			t.Errorf("asterisk at %q produced %q, want %q", tc.before, got, tc.after)
 		}
 	}
 }
@@ -125,6 +160,11 @@ func FuzzInline(f *testing.F) {
 		}
 		if next := Inline(edit.Text); !utf8.ValidString(next.Text) {
 			t.Fatal("invalid replacement", next)
+		}
+		star := r.TypeStar(r.Text[:pos]+"*"+r.Text[pos:], pos+1)
+		if star.Start != star.End || star.Start < 1 || star.Start > len(star.Text) ||
+			!utf8.ValidString(star.Text[:star.Start]) || !utf8.ValidString(star.Text[star.Start:]) {
+			t.Fatal("invalid typed asterisk", star)
 		}
 	})
 }

@@ -213,6 +213,49 @@ func (r *Rich) VisibleOffset(pos int) int {
 	return pos
 }
 
+// TypeStar handles a single asterisk typed in the formatted editor. Use
+// Goldmark's matched span so escapes, list markers and code stay literal.
+// Pasted and existing Markdown still use ordinary GFM emphasis rules.
+func (r *Rich) TypeStar(value string, caret int) Edit {
+	edit := r.Replace(value, caret)
+	src, at := edit.Text, edit.Start-1
+	if at < 0 || src[at] != '*' || !strings.Contains(r.Text, "*") {
+		return edit
+	}
+	afterCode := 0
+	for _, e := range Inline(src).edges {
+		s := e.span
+		if !e.open && s.action == "code" {
+			afterCode = s.right
+		}
+		if !e.open || e.mark != "*" || s.action != "italic" || (at != s.left && at != s.to) {
+			continue
+		}
+		// A partially typed **bold** or ***both*** can temporarily
+		// parse as emphasis. Never double part of a delimiter run.
+		if s.left > 0 && src[s.left-1] == '*' || src[s.from] == '*' ||
+			src[s.to-1] == '*' || s.right < len(src) && src[s.right] == '*' {
+			return edit
+		}
+		// Until the user closes a code span, Goldmark sees its contents
+		// as ordinary prose. Avoid rewriting the example being typed.
+		for i := afterCode; i < s.left; i++ {
+			if src[i] == '\\' {
+				i++
+			} else if src[i] == '`' {
+				return edit
+			}
+		}
+		out := src[:s.left] + "*" + src[s.left:s.right] + "*" + src[s.right:]
+		pos := edit.Start + 1
+		if at == s.to {
+			pos++
+		}
+		return Edit{out, pos, pos}
+	}
+	return edit
+}
+
 // Replace reconciles a native field edit with its hidden Markdown markers.
 // The caret is in value. The returned text and caret are in Markdown source.
 func (r *Rich) Replace(value string, caret int) Edit {

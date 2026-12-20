@@ -25,6 +25,11 @@ func InlineEdit(source, value string, caret int64) string {
 	return encodeEdit(markdown.Inline(source).Replace(value, byteOffset(value, caret)))
 }
 
+// InlineStar applies the formatted editor's shortcut for a typed asterisk.
+func InlineStar(source, value string, caret int64) string {
+	return encodeEdit(markdown.Inline(source).TypeStar(value, byteOffset(value, caret)))
+}
+
 // InlineBreak uses source offsets in UTF-16, just like Format.
 func InlineBreak(source string, start, end int64) string {
 	return encodeEdit(markdown.InlineBreak(source, byteOffset(source, start), byteOffset(source, end)))
