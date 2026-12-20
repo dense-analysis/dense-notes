@@ -9,15 +9,15 @@ import (
 	"path/filepath"
 	"strings"
 
-	git "github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/object"
+	"github.com/go-git/go-git/v5/storage"
 )
 
 // The Git worker owns the cache and its most recent authenticated snapshot.
 type gitCache struct {
 	path   string
-	repo   *git.Repository
+	repo   storage.Storer
 	local  *vault
 	shared revision
 	// A timeout or competing push can interrupt a batch. Remember only
@@ -80,7 +80,7 @@ func (c *gitCache) confirmedPush(base, tip plumbing.Hash) (plumbing.Hash, error)
 	if err != nil || pending.IsZero() || pending == base {
 		return base, err
 	}
-	head, err := c.repo.CommitObject(tip)
+	head, err := object.GetCommit(c.repo, tip)
 	if err != nil {
 		return base, err
 	}

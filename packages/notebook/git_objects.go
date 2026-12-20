@@ -23,13 +23,14 @@ type gitObjects struct {
 	v   *vault
 }
 
-func openGitObjects(path string, v *vault) (*git.Repository, error) {
+func openGitObjects(path string, v *vault) (storage.Storer, error) {
 	store := &gitObjects{Storer: memory.NewStorage(), dir: path + ".cache", v: v}
 	if err := os.MkdirAll(store.dir, 0700); err != nil {
 		return nil, err
 	}
-	repo, err := git.Init(store, nil)
-	if err != nil {
+	// Initialize bare refs and config as usual. Retain only the encrypted
+	// store, so reflection need not keep the Repository and Worktree APIs.
+	if _, err := git.Init(store, nil); err != nil {
 		return nil, err
 	}
 	base, err := readBase(path + ".base")
@@ -48,7 +49,7 @@ func openGitObjects(path string, v *vault) (*git.Repository, error) {
 			return nil, err
 		}
 	}
-	return repo, nil
+	return store, nil
 }
 
 func (s *gitObjects) SetEncodedObject(obj plumbing.EncodedObject) (plumbing.Hash, error) {

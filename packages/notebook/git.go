@@ -20,6 +20,7 @@ import (
 	"github.com/go-git/go-git/v5/plumbing/filemode"
 	"github.com/go-git/go-git/v5/plumbing/object"
 	"github.com/go-git/go-git/v5/plumbing/transport"
+	"github.com/go-git/go-git/v5/storage"
 )
 
 var address = regexp.MustCompile(`^(ssh://([\w.-]+@)?[\w.-]+(:[0-9]+)?/|[\w.-]+@[\w.-]+:)/?[\w.~/+-]+$`)
@@ -61,8 +62,8 @@ type revision struct {
 	vault  *vault // nil only before the first encrypted commit
 }
 
-func readBlob(repo *git.Repository, hash plumbing.Hash) ([]byte, error) {
-	blob, err := repo.BlobObject(hash)
+func readBlob(repo storage.Storer, hash plumbing.Hash) ([]byte, error) {
+	blob, err := object.GetBlob(repo, hash)
 	if err != nil {
 		return nil, err
 	}
@@ -75,7 +76,7 @@ func readBlob(repo *git.Repository, hash plumbing.Hash) ([]byte, error) {
 }
 
 // Never check out untrusted paths, links, hooks or filters. Retain other top-level files by hash.
-func (b *Book) readRevision(repo *git.Repository, hash plumbing.Hash, prev revision) (revision, error) {
+func (b *Book) readRevision(repo storage.Storer, hash plumbing.Hash, prev revision) (revision, error) {
 	if hash == prev.hash {
 		return prev, nil
 	}
@@ -83,7 +84,7 @@ func (b *Book) readRevision(repo *git.Repository, hash plumbing.Hash, prev revis
 	if hash.IsZero() {
 		return rev, nil
 	}
-	commit, err := repo.CommitObject(hash)
+	commit, err := object.GetCommit(repo, hash)
 	if err != nil {
 		return rev, err
 	}
@@ -100,7 +101,7 @@ func (b *Book) readRevision(repo *git.Repository, hash plumbing.Hash, prev revis
 		if entry.Mode != filemode.Dir || files != nil {
 			return rev, errors.New("expected a single notes directory")
 		}
-		files, err = repo.TreeObject(entry.Hash)
+		files, err = object.GetTree(repo, entry.Hash)
 		if err != nil {
 			return rev, err
 		}
@@ -169,29 +170,29 @@ func (b *Book) readRevision(repo *git.Repository, hash plumbing.Hash, prev revis
 	return rev, rev.checkImages()
 }
 
-func putObject(repo *git.Repository, value interface {
+func putObject(repo storage.Storer, value interface {
 	Encode(plumbing.EncodedObject) error
 }) (plumbing.Hash, error) {
-	obj := repo.Storer.NewEncodedObject()
+	obj := repo.NewEncodedObject()
 	if err := value.Encode(obj); err != nil {
 		return plumbing.ZeroHash, err
 	}
-	return repo.Storer.SetEncodedObject(obj)
+	return repo.SetEncodedObject(obj)
 }
 
-func putTree(repo *git.Repository, entries []object.TreeEntry) (plumbing.Hash, error) {
+func putTree(repo storage.Storer, entries []object.TreeEntry) (plumbing.Hash, error) {
 	sort.Sort(object.TreeEntrySorter(entries))
 	return putObject(repo, &object.Tree{Entries: entries})
 }
 
-func putBlob(repo *git.Repository, data []byte) (plumbing.Hash, error) {
+func putBlob(repo storage.Storer, data []byte) (plumbing.Hash, error) {
 	obj := &plumbing.MemoryObject{}
 	obj.SetType(plumbing.BlobObject)
 	obj.SetSize(int64(len(data)))
 	if _, err := obj.Write(data); err != nil {
 		return plumbing.ZeroHash, err
 	}
-	return repo.Storer.SetEncodedObject(obj)
+	return repo.SetEncodedObject(obj)
 }
 
 func (c *gitCache) commitNotes(parent revision, notes map[string]Note, images plumbing.Hash) (plumbing.Hash, error) {
@@ -429,7 +430,7 @@ func (b *Book) syncRepository(ctx context.Context, s Settings, key identity, lfs
 		return err
 	}
 	repo := cache.repo
-	remote := git.NewRemote(repo.Storer, &config.RemoteConfig{Name: "origin", URLs: []string{s.Repository}})
+	remote := git.NewRemote(repo, &config.RemoteConfig{Name: "origin", URLs: []string{s.Repository}})
 	branch := plumbing.NewBranchReferenceName(s.Branch)
 	baseHash, err := readBase(cache.path)
 	if err != nil {
@@ -446,7 +447,7 @@ func (b *Book) syncRepository(ctx context.Context, s Settings, key identity, lfs
 			return errors.New("remote branch disappeared, local notes kept")
 		}
 	case err == nil, errors.Is(err, git.NoErrAlreadyUpToDate):
-		ref, err := repo.Reference(incoming, false)
+		ref, err := repo.Reference(incoming)
 		if err != nil {
 			return err
 		}
@@ -460,14 +461,14 @@ func (b *Book) syncRepository(ctx context.Context, s Settings, key identity, lfs
 	// A missing or unrelated baseline cannot authorize any deletion.
 	if !baseHash.IsZero() && baseHash != tipHash {
 		rewritten := errors.New("Git history was rewritten, local notes kept. Restore the branch or choose a new branch")
-		prev, err := repo.CommitObject(baseHash)
+		prev, err := object.GetCommit(repo, baseHash)
 		if errors.Is(err, plumbing.ErrObjectNotFound) {
 			return rewritten
 		}
 		if err != nil {
 			return err
 		}
-		next, err := repo.CommitObject(tipHash)
+		next, err := object.GetCommit(repo, tipHash)
 		if err != nil {
 			return err
 		}
@@ -520,7 +521,7 @@ func (b *Book) syncRepository(ctx context.Context, s Settings, key identity, lfs
 	if err != nil {
 		return err
 	}
-	if err = repo.Storer.SetReference(plumbing.NewHashReference(outgoing, commit)); err != nil {
+	if err = repo.SetReference(plumbing.NewHashReference(outgoing, commit)); err != nil {
 		return err
 	}
 	if ctx.Err() != nil {

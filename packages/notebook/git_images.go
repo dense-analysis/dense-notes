@@ -15,10 +15,10 @@ import (
 	"strings"
 
 	"dense.notes/packages/pictures"
-	git "github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/filemode"
 	"github.com/go-git/go-git/v5/plumbing/object"
+	"github.com/go-git/go-git/v5/storage"
 )
 
 // Only ciphertext crosses the LFS boundary. Git tracks a small pointer for
@@ -40,8 +40,8 @@ func pointer(data []byte) []byte {
 	return fmt.Appendf(nil, "version https://git-lfs.github.com/spec/v1\noid sha256:%x\nsize %d\n", sha256.Sum256(data), len(data))
 }
 
-func readImageTree(repo *git.Repository, tree plumbing.Hash) (map[string]gitImage, error) {
-	files, err := repo.TreeObject(tree)
+func readImageTree(repo storage.Storer, tree plumbing.Hash) (map[string]gitImage, error) {
+	files, err := object.GetTree(repo, tree)
 	if err != nil {
 		return nil, err
 	}
@@ -80,7 +80,7 @@ func readImageTree(repo *git.Repository, tree plumbing.Hash) (map[string]gitImag
 	return out, nil
 }
 
-func (img gitImage) load(ctx context.Context, repo *git.Repository, lfs imageLFS) ([]byte, error) {
+func (img gitImage) load(ctx context.Context, repo storage.Storer, lfs imageLFS) ([]byte, error) {
 	data, err := readBlob(repo, img.hash)
 	if err != nil || !img.lfs {
 		return data, err

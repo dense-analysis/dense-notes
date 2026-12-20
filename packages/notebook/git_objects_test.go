@@ -35,13 +35,13 @@ func TestEncryptedObjectCache(t *testing.T) {
 	if err != nil || !bytes.Equal(got, secret) {
 		t.Fatal("cached data missing after restart", err)
 	}
-	if size, err := repo.Storer.EncodedObjectSize(hash); err != nil || size != int64(len(secret)) {
+	if size, err := repo.EncodedObjectSize(hash); err != nil || size != int64(len(secret)) {
 		t.Fatal("wrong cached blob size", size, err)
 	}
-	if _, err := repo.Storer.EncodedObject(plumbing.TreeObject, hash); !errors.Is(err, plumbing.ErrObjectNotFound) {
+	if _, err := repo.EncodedObject(plumbing.TreeObject, hash); !errors.Is(err, plumbing.ErrObjectNotFound) {
 		t.Fatal("wrong object type", err)
 	}
-	iter, err := repo.Storer.IterEncodedObjects(plumbing.BlobObject)
+	iter, err := repo.IterEncodedObjects(plumbing.BlobObject)
 	if err != nil {
 		t.Fatal(err)
 	}
