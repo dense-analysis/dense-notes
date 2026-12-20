@@ -12,6 +12,7 @@ import (
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/dialog"
 	"fyne.io/fyne/v2/driver/desktop"
+	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 )
@@ -155,12 +156,13 @@ func (ui *notesWindow) noteEditor() fyne.CanvasObject {
 			ui.popup(ui.actions(), ui.more)
 		}
 	})
-	actions := container.NewHBox(inset(0, 0, 0, 7, ui.modeButton), ui.pin, ui.more)
-	title := container.NewBorder(nil, nil, nil, actions, cleanEntry(ui.title, 21))
+	actions := buttonRow(ui.modeButton, ui.pin, ui.more)
+	title := container.NewBorder(nil, nil, nil, trailingAction(actions), cleanEntry(ui.title, 21))
 	ui.resolve = button("Resolve conflict", "warning", ui.resolveConflict)
 	ui.resolve.Importance = widget.HighImportance
 	ui.resolve.Hide()
-	top := inset(10, 5, 13, 12, container.NewVBox(title, tags, ui.doc.toolbar(), ui.resolve))
+	top := inset(buttonMargin, buttonGap-theme.Padding(), buttonMargin, buttonMargin,
+		container.New(layout.NewCustomPaddedVBoxLayout(buttonGap), title, tags, ui.doc.toolbar(), ui.resolve))
 	header := container.NewVBox(top, widget.NewSeparator())
 	ui.saved = lineCaption("Saved locally")
 	ui.stats = lineCaption("")

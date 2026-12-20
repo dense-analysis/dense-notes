@@ -65,7 +65,7 @@ func (d *document) toolbar() fyne.CanvasObject {
 	action := func(name string) func() { return func() { d.format(name) } }
 	table := widget.NewButtonWithIcon("Table", theme.GridIcon(), action("table"))
 	table.Importance = widget.LowImportance
-	d.formatBar = container.NewHBox(button("Checklist", "list-check", action("checklist")), table)
+	d.formatBar = buttonRow(button("Checklist", "list-check", action("checklist")), table)
 	d.cellBar = d.tableToolbar()
 	d.cellBar.Hide()
 	return container.NewStack(d.formatBar, d.cellBar)

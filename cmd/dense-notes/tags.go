@@ -22,17 +22,17 @@ func (tagLayout) MinSize(objects []fyne.CanvasObject) fyne.Size {
 
 func (tagLayout) Layout(objects []fyne.CanvasObject, size fyne.Size) {
 	chips, entry := objects[0], objects[1]
-	width := min(chips.(*container.Scroll).Content.MinSize().Width, max(0, size.Width-205))
+	width := min(chips.(*container.Scroll).Content.MinSize().Width, max(0, size.Width-205-buttonGap))
 	chips.Resize(fyne.NewSize(width, size.Height))
 	if width > 0 {
-		width += 6
+		width += buttonGap
 	}
 	entry.Move(fyne.NewPos(width, 0))
 	entry.Resize(fyne.NewSize(size.Width-width, size.Height))
 }
 
 func (ui *notesWindow) tagEditor() fyne.CanvasObject {
-	ui.chips = container.NewHBox()
+	ui.chips = buttonRow()
 	ui.tagScroll = container.NewHScroll(ui.chips)
 	ui.tags = ui.input()
 	ui.tags.Icon = icon("hashtag")
@@ -99,7 +99,7 @@ func (ui *notesWindow) updateTags() {
 		})
 		bg := canvas.NewRectangle(subtle)
 		bg.CornerRadius = 6
-		chip := container.NewStack(bg, container.NewHBox(label, remove))
+		chip := container.NewStack(bg, buttonRow(label, remove))
 		ui.chips.Objects = append(ui.chips.Objects, chip)
 	}
 	ui.tagBar.Refresh()

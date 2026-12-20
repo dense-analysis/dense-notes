@@ -67,7 +67,7 @@ func (d *document) tableToolbar() *fyne.Container {
 		col.Disabled = len(c.table.Align) == 1
 		d.ui.popup(fyne.NewMenu("Remove", row, col), remove)
 	}
-	return container.NewHBox(
+	return buttonRow(
 		button("Row", "add", func() { d.editTable("addRow") }),
 		button("Column", "add", func() { d.editTable("addColumn") }),
 		remove, widget.NewSeparator(), widget.NewButton("Done", d.leaveTable))

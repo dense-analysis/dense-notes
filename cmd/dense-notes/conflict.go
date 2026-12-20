@@ -108,7 +108,7 @@ func (ui *notesWindow) resolveConflict() {
 	checks[0].SetChecked(true)
 	view := container.NewHScroll(columns)
 	view.SetMinSize(fyne.NewSize(width, min(420, size.Height-190)))
-	toolbar := container.NewHBox(widget.NewLabel("Select one or more versions to keep. The others move to Trash."))
+	toolbar := buttonRow(widget.NewLabel("Select one or more versions to keep. The others move to Trash."))
 	if len(versions) > 2 {
 		move := func(direction float32) {
 			offset := view.Offset.X + direction*(columnWidth+theme.Padding())
@@ -119,7 +119,7 @@ func (ui *notesWindow) resolveConflict() {
 		toolbar.Add(widget.NewButton("Previous", func() { move(-1) }))
 		toolbar.Add(widget.NewButton("Next", func() { move(1) }))
 	}
-	d := dialog.NewCustomWithoutButtons("Resolve conflict", container.NewVBox(toolbar, widget.NewSeparator(), view), ui.w)
+	d := newPanel(ui.w, "Resolve conflict", container.NewVBox(toolbar, widget.NewSeparator(), view))
 	apply.OnTapped = func() {
 		d.Hide()
 		// Resolve checks these exact snapshots so an intervening sync cannot
@@ -131,8 +131,7 @@ func (ui *notesWindow) resolveConflict() {
 		}
 		ui.showResolved(keep[0])
 	}
-	actions := container.NewHBox(count, layout.NewSpacer(), widget.NewButton("Cancel", d.Hide), apply)
-	d.SetButtons([]fyne.CanvasObject{minimum(width, 0, actions)})
+	d.actions(count, layout.NewSpacer(), widget.NewButton("Cancel", d.Hide), apply)
 	d.Show()
 }
 

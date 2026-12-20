@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"dense.notes/packages/notebook"
+	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/test"
 	"fyne.io/fyne/v2/widget"
 )
@@ -47,5 +48,44 @@ func TestTrashSettings(t *testing.T) {
 				t.Error("unexpected dialog state")
 			}
 		})
+	}
+}
+
+func TestOfflineSyncPanel(t *testing.T) {
+	ui, _ := testWindow(t)
+	for _, size := range []fyne.Size{fyne.NewSize(1180, 760), fyne.NewSize(808, 510)} {
+		ui.w.Resize(size)
+		c := ui.w.Canvas()
+		ui.syncStatus()
+		top := c.Overlays().Top()
+		var open, save *widget.Button
+		for _, obj := range test.LaidOutObjects(top) {
+			if b, ok := obj.(*widget.Button); ok && b.Text == "Open Settings" {
+				open = b
+			}
+		}
+		if open == nil {
+			t.Fatal("offline user cannot reach Settings")
+		}
+		test.Tap(open)
+		if c.Overlays().Top() == top {
+			t.Fatal("sync window was left open")
+		}
+		for _, obj := range test.LaidOutObjects(c.Overlays().Top()) {
+			if b, ok := obj.(*widget.Button); ok && b.Text == "Save settings" {
+				save = b
+			}
+		}
+		if save == nil {
+			t.Fatal("settings form missing")
+		}
+		pos := fyne.CurrentApp().Driver().AbsolutePositionForObject(save)
+		if c.Size().Height-pos.Y-save.Size().Height < 16 || c.Size().Width-pos.X-save.Size().Width < 20 {
+			t.Fatal("save action too close to an edge", size, pos, save.Size())
+		}
+		c.OnTypedKey()(&fyne.KeyEvent{Name: fyne.KeyEscape})
+		if c.Overlays().Top() != nil || ui.details != nil {
+			t.Fatal("stale modal overlay")
+		}
 	}
 }

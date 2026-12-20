@@ -30,15 +30,55 @@ func setJobLabel(label *lineLabel, name, status string) {
 	label.SetText(text)
 }
 
+type syncDetails struct {
+	git, drive *widget.Label
+}
+
+func (s *syncDetails) update(status notebook.Status) {
+	for label, value := range map[*widget.Label]string{s.git: status.Git, s.drive: status.Drive} {
+		if label.Text != value {
+			label.SetText(value)
+		}
+	}
+}
+
 func (ui *notesWindow) syncStatus() {
-	ui.details = widget.NewLabel("")
-	ui.details.Wrapping = fyne.TextWrapWord
-	ui.details.Selectable = true
-	ui.poll()
-	view := container.NewVScroll(ui.details)
-	view.SetMinSize(fyne.NewSize(420, 130))
-	d := dialog.NewCustom("Sync and backup", "Close", view, ui.w)
-	d.SetOnClosed(func() { ui.details = nil })
+	settings := ui.book.Settings()
+	offline := settings.Repository == "" && settings.Drive == ""
+	size := ui.w.Canvas().Size()
+	width := min(float32(424), size.Width-80)
+	var content fyne.CanvasObject
+	if offline {
+		message := widget.NewLabel("Your notes are saved on this device. Open Settings to sync with Git or back up to Google Drive.")
+		message.Wrapping = fyne.TextWrapWord
+		message.Resize(fyne.NewSize(width, 1))
+		content = minimum(width, 0, message)
+	} else {
+		ui.details = &syncDetails{git: widget.NewLabel(""), drive: widget.NewLabel("")}
+		row := func(name string, label *widget.Label) fyne.CanvasObject {
+			label.Wrapping, label.Selectable = fyne.TextWrapWord, true
+			return container.NewBorder(nil, nil, minimum(148, 0, heading(name, 14, ink)), nil, label)
+		}
+		rows := container.New(layout.NewCustomPaddedVBoxLayout(buttonGap),
+			row("Git sync", ui.details.git), widget.NewSeparator(), row("Google Drive backup", ui.details.drive))
+		ui.poll()
+		scroll := container.NewVScroll(rows)
+		scroll.SetMinSize(fyne.NewSize(width, min(116, size.Height-156)))
+		content = scroll
+	}
+	d := newPanel(ui.w, "Sync and backup", content)
+	d.closed = func() { ui.details = nil }
+	settingsButton := widget.NewButton("Open Settings", func() {
+		d.Hide()
+		ui.settings()
+	})
+	closeButton := widget.NewButton("Close", d.Hide)
+	if offline {
+		settingsButton.Importance = widget.HighImportance
+		d.actions(layout.NewSpacer(), closeButton, settingsButton)
+	} else {
+		d.actions(settingsButton, layout.NewSpacer(), closeButton)
+	}
 	d.Show()
 }
 
@@ -55,7 +95,9 @@ func (ui *notesWindow) showLicense() {
 	text.Selectable = true
 	scroll := container.NewVScroll(text)
 	scroll.SetMinSize(fyne.NewSize(530, min(450, ui.w.Canvas().Size().Height-130)))
-	dialog.ShowCustom("Credits and license", "Close", scroll, ui.w)
+	d := newPanel(ui.w, "Credits and license", scroll)
+	d.actions(layout.NewSpacer(), widget.NewButton("Close", d.Hide))
+	d.Show()
 }
 
 func hint(value string) *widget.Label {
@@ -93,7 +135,7 @@ func (ui *notesWindow) settings() {
 		}, ui.w)
 	})
 	label := func(text string) fyne.CanvasObject { return inset(6, 2, 1, 0, heading(text, 13, ink)) }
-	keyRow := container.NewBorder(nil, nil, nil, browse, key)
+	keyRow := container.NewBorder(nil, nil, nil, trailingAction(browse), key)
 	git := container.NewVBox(
 		heading("Git sync", 17, ink),
 		hint("Use a private repository and the same notebook password on each device. Leave the address blank to work offline."),
@@ -130,12 +172,12 @@ func (ui *notesWindow) settings() {
 		mod = "⌘"
 	}
 	keys := hint(fmt.Sprintf("%[1]s+N  New note        %[1]s+F  Search        %[1]s+E  Toggle Markdown        %[1]s+S  Sync now", mod))
-	content := inset(6, 4, 8, 10, container.NewVBox(panels, inset(8, 2, 0, 0, widget.NewSeparator()), keys))
-	width := min(float32(880), size.Width-68)
+	content := inset(2, 0, 0, 8, container.NewVBox(panels, inset(8, 2, 0, 0, widget.NewSeparator()), keys))
+	width := min(float32(880), size.Width-80)
 	content.Resize(fyne.NewSize(width, 400))
 	scroll := container.NewVScroll(content)
-	scroll.SetMinSize(fyne.NewSize(width, min(size.Height-135, content.MinSize().Height+6)))
-	d := dialog.NewCustomWithoutButtons("Settings", scroll, ui.w)
+	scroll.SetMinSize(fyne.NewSize(420, 130))
+	d := newPanel(ui.w, "Settings", scroll)
 	save := widget.NewButton("Save settings", func() {
 		n, err := strconv.Atoi(strings.TrimSpace(days.Text))
 		if err != nil || n < notebook.MinTrashDays {
@@ -157,7 +199,8 @@ func (ui *notesWindow) settings() {
 	save.Importance = widget.HighImportance
 	credits := widget.NewButton("Credits and license", ui.showLicense)
 	credits.Importance = widget.LowImportance
-	d.SetButtons([]fyne.CanvasObject{minimum(width-12, 0, container.NewHBox(credits, layout.NewSpacer(), widget.NewButton("Cancel", d.Hide), save))})
+	d.actions(credits, layout.NewSpacer(), widget.NewButton("Cancel", d.Hide), save)
+	d.Resize(fyne.NewSize(width+40, min(size.Height-36, d.MinSize().Height-130+content.MinSize().Height+4)))
 	d.Show()
 }
 
@@ -207,16 +250,16 @@ func (ui *notesWindow) driveSettings(next *notebook.Settings) fyne.CanvasObject 
 	return container.NewVBox(
 		heading("Google Drive backup", 17, ink),
 		hint("Optional. Save a daily ZIP of encrypted notes. Backups update automatically, even with Git turned off."),
-		status, container.NewHBox(connect, off),
+		status, buttonRow(connect, off),
 	)
 }
 
 func (ui *notesWindow) chooseDrive(set func(notebook.DriveAccount)) {
 	ctx, stop := context.WithCancel(context.Background())
-	options := container.NewVBox()
+	options := container.New(layout.NewCustomPaddedVBoxLayout(buttonGap))
 	view := container.NewVScroll(options)
 	view.SetMinSize(fyne.NewSize(min(500, ui.w.Canvas().Size().Width-80), 76))
-	var d *dialog.CustomDialog
+	var d *panel
 	selectAccount := func(account notebook.DriveAccount) {
 		set(account)
 		d.Hide()
@@ -264,8 +307,9 @@ func (ui *notesWindow) chooseDrive(set func(notebook.DriveAccount)) {
 			}
 		}, ui.w)
 	})
-	d = dialog.NewCustom("Connect Google Drive", "Cancel", container.NewVBox(hint(description), container.NewHBox(signIn, refresh), view, widget.NewSeparator(), hint("You can also select a folder that Google Drive already syncs on this computer."), container.NewHBox(folder)), ui.w)
-	d.SetOnClosed(stop)
+	d = newPanel(ui.w, "Connect Google Drive", container.New(layout.NewCustomPaddedVBoxLayout(buttonGap), hint(description), buttonRow(signIn, refresh), view, widget.NewSeparator(), hint("You can also select a folder that Google Drive already syncs on this computer."), container.NewHBox(folder)))
+	d.actions(layout.NewSpacer(), widget.NewButton("Cancel", d.Hide))
+	d.closed = stop
 	d.Show()
 	refresh.OnTapped()
 }

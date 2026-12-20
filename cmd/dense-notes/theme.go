@@ -99,6 +99,21 @@ func inset(top, bottom, left, right float32, obj fyne.CanvasObject) *fyne.Contai
 	return container.New(layout.NewCustomPaddedLayout(top, bottom, left, right), obj)
 }
 
+// Give adjacent actions more space than the compact text and list layouts.
+const (
+	buttonGap    float32 = 8
+	buttonMargin float32 = 12
+)
+
+func buttonRow(objects ...fyne.CanvasObject) *fyne.Container {
+	return container.New(layout.NewCustomPaddedHBoxLayout(buttonGap), objects...)
+}
+
+// Border layouts already separate a trailing action by one theme padding.
+func trailingAction(action fyne.CanvasObject) fyne.CanvasObject {
+	return inset(0, 0, buttonGap-theme.Padding(), 0, action)
+}
+
 func minimum(width, height float32, child fyne.CanvasObject) *fyne.Container {
 	spacer := canvas.NewRectangle(color.Transparent)
 	spacer.SetMinSize(fyne.NewSize(width, height))

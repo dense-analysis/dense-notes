@@ -88,7 +88,8 @@ type notesWindow struct {
 	list                                   *widget.List
 	search, title, tags, body              *input
 	group, count, saved, stats, git, drive *lineLabel
-	noMatches, details                     *widget.Label
+	noMatches                              *widget.Label
+	details                                *syncDetails
 
 	pin, modeButton, more, resolve *widget.Button
 	exportButton                   *widget.Button
@@ -136,6 +137,11 @@ func (ui *notesWindow) bindShortcuts() {
 	bind(fyne.KeyComma, ui.settings)
 	bind(fyne.KeyS, func() {
 		if ui.retrySave() {
+			cfg := ui.book.Settings()
+			if cfg.Repository == "" && cfg.Drive == "" {
+				ui.syncStatus()
+				return
+			}
 			ui.book.Run()
 			ui.poll()
 		}
@@ -152,7 +158,7 @@ func (ui *notesWindow) poll() {
 	setJobLabel(ui.git, "Git", s.Git)
 	setJobLabel(ui.drive, "Drive", s.Drive)
 	if ui.details != nil {
-		ui.details.SetText("Git   " + s.Git + "\n\nGoogle Drive   " + s.Drive)
+		ui.details.update(s)
 	}
 	if s.Version != ui.version && ui.saveErr == nil && ui.w.Canvas().Overlays().Top() == nil {
 		ui.refresh(false)

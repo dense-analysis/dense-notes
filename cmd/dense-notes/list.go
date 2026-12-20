@@ -77,9 +77,9 @@ func (ui *notesWindow) noteList() *fyne.Container {
 	}
 	add := button("", "add", ui.create)
 	add.Importance = widget.HighImportance
-	actions := container.NewHBox(sortButton, add)
-	bar := container.NewBorder(nil, nil, nil, actions, ui.group)
-	header := inset(11, 9, 12, 12, container.NewVBox(bar, inset(6, 0, 0, 0, ui.search)))
+	actions := buttonRow(sortButton, add)
+	bar := container.NewBorder(nil, nil, nil, trailingAction(actions), ui.group)
+	header := inset(buttonMargin, 9, buttonMargin, buttonMargin, container.NewVBox(bar, inset(6, 0, 0, 0, ui.search)))
 
 	ui.list = widget.NewList(func() int { return len(ui.notes) }, newRow, func(i int, o fyne.CanvasObject) {
 		n := ui.notes[i]
