@@ -4,6 +4,35 @@ This page records which checks ran for each Dense Notes build and how
 to repeat the checks. See [Build Dense Notes](build.md) for the required
 tools and [How Dense Notes works](implementation.md) for the source history.
 
+## KDE Wallet with separate services
+
+We reproduced the repeated notebook prompt in build `6fe3bc0` with
+KDE Wallet 6.32. On a private D-Bus session we started `ksecretd` with
+the wallet locked and left `kwalletd6` available for activation. The
+old client opened the notebook by password but saved no unlock record.
+
+We used the same test notebook in the rebuilt client. One manual unlock
+and KDE approval saved the key. The next two processes opened without
+another notebook password. We also checked the following cases.
+
+- On nested Weston we restarted twice and wrote a note after each
+  launch. The wallet dialogs ran on a virtual X display.
+- Setup worked with a new wallet, an open wallet and a locked wallet.
+  We observed a failed handle after successful creation and checked
+  that the retry obtained a working handle.
+- Cancelling an unlock, entering an incorrect notebook password and
+  then correcting it left the saved key and local record usable.
+- After the wallet wrote to disk, we stopped both KDE services. Once
+  KDE reopened its wallet, two launches reused the original record.
+  Killing the service immediately after enrollment could lose a pending
+  write. Keep the notebook password for recovery.
+- KDE Wallet 6.13 and GNOME Keyring each passed two restarts on X11.
+  We did not test the user's Plasma login or PAM configuration.
+
+The [private bus tests][kwtests] cover the two service owners, activation
+before the wallet process starts, cancellation, missing services and
+competition with another keyring. These tests use synthetic keys.
+
 ## Encrypted notebooks
 
 Tests created new notebooks in absent and empty directories. A populated

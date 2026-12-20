@@ -96,7 +96,7 @@ func startWallet(t *testing.T, c *dbus.Conn, version, mode string) *fakeWallet {
 		"wallets": func() ([]string, *dbus.Error) {
 			w.mu.Lock()
 			defer w.mu.Unlock()
-			if mode == "empty" && w.opens == 0 {
+			if (mode == "empty" || mode == "created") && w.opens == 0 {
 				return nil, nil
 			}
 			return []string{name}, nil
@@ -108,7 +108,7 @@ func startWallet(t *testing.T, c *dbus.Conn, version, mode string) *fakeWallet {
 			if n != name || window != 0 || app != "Dense Notes" {
 				t.Errorf("bad open %q %d %q", n, window, app)
 			}
-			if mode == "denied" {
+			if mode == "denied" || mode == "created" && w.opens == 1 {
 				return -1, nil
 			}
 			w.active = true
@@ -298,7 +298,12 @@ func serveSecrets(t *testing.T, c *dbus.Conn, w *fakeWallet, mode string) {
 	})
 	export(path, "org.freedesktop.DBus.Properties", map[string]any{
 		"Get": func(iface, property string) (dbus.Variant, *dbus.Error) {
-			return dbus.MakeVariant(mode == "lockedAlias"), nil
+			if property == "Label" {
+				return dbus.MakeVariant("Work Wallet"), nil
+			}
+			w.mu.Lock()
+			defer w.mu.Unlock()
+			return dbus.MakeVariant(mode == "stillLocked" || mode == "lockedAlias" && !w.active), nil
 		},
 	})
 	export(item, api+"Item", map[string]any{
@@ -393,6 +398,90 @@ func TestWalletAsSecretServiceWithoutDesktopHints(t *testing.T) {
 	}
 }
 
+// Since Frameworks 6.14 the Secret Service can already be running while
+// the KWallet facade has a different connection or awaits bus activation.
+func TestSplitKDEWallet(t *testing.T) {
+	for _, mode := range []string{"lockedAlias", "locked", "empty", "existing", "denied"} {
+		t.Run(mode, func(t *testing.T) {
+			c := privateBus(t)
+			w := startWallet(t, c, "6", "")
+			backend := busClient(t)
+			serveSecrets(t, backend, w, mode)
+			claim(t, backend, "org.kde.secretservicecompat")
+			key := bytes.Repeat([]byte{91}, keySize)
+			err := Store(testID, key)
+			if mode == "denied" {
+				if !errors.Is(err, ErrDenied) {
+					t.Fatal("ignored a refusal on the existing key", err)
+				}
+			} else {
+				if err != nil {
+					t.Fatal("could not save", err)
+				}
+				for range 2 {
+					if got, err := Load(testID); err != nil || !bytes.Equal(got, key) {
+						t.Fatal("could not reopen", err)
+					}
+				}
+			}
+			w.mu.Lock()
+			defer w.mu.Unlock()
+			if mode == "existing" || mode == "denied" {
+				if w.opens != 0 {
+					t.Fatal("unnecessarily opened the wallet")
+				}
+			} else if w.opens != 3 || w.closes != 3 {
+				t.Fatalf("opened %d and closed %d times", w.opens, w.closes)
+			}
+		})
+	}
+}
+
+func TestSplitKDEWalletActivation(t *testing.T) {
+	c := privateBus(t)
+	serveSecrets(t, c, &fakeWallet{}, "lockedAlias")
+	claim(t, c, "org.kde.secretservicecompat")
+	// A real desktop provides a .service file for activation. Check the
+	// destination selected before kwalletd6 has acquired its name.
+	w, shared := (keyring{conn: c, ctx: t.Context()}).wallet()
+	if !shared || w == nil || w.obj.Destination() != "org.kde.kwalletd6" || w.obj.Path() != "/modules/kwalletd6" {
+		t.Fatal("did not select the activatable wallet facade")
+	}
+	if err := Store(testID, make([]byte, keySize)); !errors.Is(err, ErrUnavailable) || errors.Is(err, ErrNoService) {
+		t.Fatal("missing facade treated a locked service as absent", err)
+	}
+}
+
+func TestSplitKDEWalletCreationAndCancellation(t *testing.T) {
+	for _, tc := range []struct {
+		name, wallet, backend string
+		want                  error
+		opens                 int
+	}{
+		{"created and unlocked", "created", "empty", nil, 2},
+		{"cancelled creation", "created", "stillLocked", ErrDenied, 1},
+		{"cancelled existing", "denied", "empty", ErrDenied, 1},
+		{"stale handle after cancellation", "", "stillLocked", ErrDenied, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := privateBus(t)
+			w := startWallet(t, c, "6", tc.wallet)
+			backend := busClient(t)
+			serveSecrets(t, backend, w, tc.backend)
+			claim(t, backend, "org.kde.secretservicecompat")
+			err := Store(testID, make([]byte, keySize))
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("store error %v, want %v", err, tc.want)
+			}
+			w.mu.Lock()
+			defer w.mu.Unlock()
+			if w.opens != tc.opens || (len(w.entries) == 1) != (tc.want == nil) {
+				t.Fatalf("%d open attempts, %d saved entries", w.opens, len(w.entries))
+			}
+		})
+	}
+}
+
 func TestStoredWalletKeyWithAnotherSecretService(t *testing.T) {
 	for _, mode := range []string{"lockedAlias", "locked"} {
 		t.Run(mode, func(t *testing.T) {
@@ -412,5 +501,19 @@ func TestStoredWalletKeyWithAnotherSecretService(t *testing.T) {
 				t.Fatal("unrelated collection prevented automatic unlock", err)
 			}
 		})
+	}
+}
+
+func TestPrivateKDEBackendWithSeparateLockedKeyring(t *testing.T) {
+	c := privateBus(t)
+	w := startWallet(t, c, "6", "")
+	claim(t, busClient(t), "org.kde.secretservicecompat")
+	serveSecrets(t, busClient(t), w, "lockedAlias")
+	key := bytes.Repeat([]byte{57}, keySize)
+	if err := Store(testID, key); err != nil {
+		t.Fatal("unrelated default collection prevented KDE enrollment", err)
+	}
+	if got, err := Load(testID); err != nil || !bytes.Equal(got, key) {
+		t.Fatal("could not reopen using the private KDE backend", err)
 	}
 }

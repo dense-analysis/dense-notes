@@ -13,6 +13,7 @@ import (
 
 const (
 	walletAPI    = "org.kde.KWallet."
+	kdeSecrets   = "org.kde.secretservicecompat"
 	walletApp    = "Dense Notes"
 	walletFolder = "Dense Notes"
 )
@@ -46,19 +47,27 @@ func (s keyring) owner(name string) string {
 }
 
 type wallet struct {
-	bus    keyring
-	obj    dbus.BusObject
-	handle int32
+	bus     keyring
+	obj     dbus.BusObject
+	handle  int32
+	backend string
 }
 
 func (w *wallet) call(method string, args ...any) *dbus.Call {
 	return w.bus.invoke(w.obj, walletAPI+method, args...)
 }
 
-// Query existing owners without auto-starting either daemon. KDE 6 may
-// own both names. Only KDE sessions may activate a daemon on first use.
+// Check ownership without activating a provider. In Frameworks 6.14+
+// ksecretd owns both Secret Service names. The native API lives in a
+// separate, bus-activated kwalletd6, which may not be running yet.
 func (s keyring) wallet() (*wallet, bool) {
 	secretOwner := s.owner(service)
+	if backend := s.owner(kdeSecrets); backend != "" && (backend == secretOwner || kdeSession()) {
+		return &wallet{
+			bus: s, obj: s.conn.Object("org.kde.kwalletd6", "/modules/kwalletd6"),
+			backend: backend,
+		}, backend == secretOwner
+	}
 	var current *wallet
 	for _, v := range walletVersions() {
 		owner := s.owner("org.kde.kwalletd" + v)
@@ -116,6 +125,12 @@ func (r *request) run(s keyring) error {
 		if owns {
 			return r.useWallet(w, sharedService)
 		}
+		// On Plasma, ksecretd can run privately alongside another
+		// provider. Its unrelated default collection need not be unlocked
+		// to use the local KDE wallet.
+		if w != nil && w.backend != "" {
+			return r.useWallet(w, nativeWallet)
+		}
 		// An existing native credential can predate a change to another
 		// provider. Check it before consulting the new provider's default
 		// collection, which may itself be locked. A locked matching item
@@ -153,7 +168,8 @@ func (r *request) run(s keyring) error {
 func (r *request) useWallet(w *wallet, route walletRoute) error {
 	var enabled bool
 	if err := w.call("isEnabled").Store(&enabled); err != nil {
-		if reason := serviceError(err); reason == ErrNoService || reason == ErrDenied {
+		// An absent facade does not make a running Secret Service absent.
+		if reason := serviceError(err); reason == ErrDenied || reason == ErrNoService && route == nativeWallet && w.backend == "" {
 			return reason
 		}
 		return errUnavailable
@@ -175,7 +191,8 @@ func (r *request) useWallet(w *wallet, route walletRoute) error {
 	if err := w.call("wallets").Store(&names); err != nil {
 		return transferError(err)
 	}
-	if !slices.Contains(names, name) {
+	existed := slices.Contains(names, name)
+	if !existed {
 		if route == lockedWalletService {
 			return ErrDenied
 		}
@@ -194,10 +211,25 @@ func (r *request) useWallet(w *wallet, route walletRoute) error {
 	}
 	// The daemon owns the setup/unlock and application authorization dialogs.
 	// A zero native window ID works without an X11 window on Wayland.
-	if w.call("open", name, int64(0), walletApp).Store(&w.handle) != nil || w.handle < 0 {
+	open := func() bool {
+		return w.call("open", name, int64(0), walletApp).Store(&w.handle) == nil
+	}
+	if !open() {
 		return ErrDenied
 	}
+	// With the split service a newly created wallet can already be
+	// unlocked before the facade sees it. Never retry a refusal.
+	if w.handle < 0 {
+		if existed || !w.justCreated(name) || !open() || w.handle < 0 {
+			return ErrDenied
+		}
+	}
 	defer w.call("close", w.handle, false, walletApp)
+	// A cached handle can also outlive a lock. In particular a cancelled
+	// prompt must not be mistaken for a damaged key and trigger a write.
+	if locked, known := w.defaultLocked(name); known && locked {
+		return ErrDenied
+	}
 	if route == lockedWalletService || route == sharedService {
 		items, err := w.bus.items(r.id)
 		if err == ErrNoService {
@@ -215,6 +247,43 @@ func (r *request) useWallet(w *wallet, route walletRoute) error {
 		}
 	}
 	return r.entry(w)
+}
+
+func (w *wallet) justCreated(name string) bool {
+	locked, known := w.defaultLocked(name)
+	return known && !locked
+}
+
+// Consult the active KDE backend only. A third-party keyring can expose
+// an unrelated default collection, even with the same wallet name.
+func (w *wallet) defaultLocked(name string) (bool, bool) {
+	owner := w.backend
+	if owner == "" {
+		// The native open call may itself have activated ksecretd.
+		owner = w.bus.owner(kdeSecrets)
+	}
+	if owner == "" {
+		return false, false
+	}
+	var path dbus.ObjectPath
+	service := w.bus.conn.Object(owner, root)
+	if w.bus.invoke(service, api+"Service.ReadAlias", "default").Store(&path) != nil || !path.IsValid() || path == "/" {
+		return false, false
+	}
+	collection := w.bus.conn.Object(owner, path)
+	get := func(property string) any {
+		var v dbus.Variant
+		err := w.bus.invoke(collection, "org.freedesktop.DBus.Properties.Get", api+"Collection", property).Store(&v)
+		if err != nil {
+			return nil
+		}
+		return v.Value()
+	}
+	if get("Label") != name {
+		return false, false
+	}
+	locked, ok := get("Locked").(bool)
+	return locked, ok
 }
 
 func (w *wallet) read(id string) ([]byte, error) {

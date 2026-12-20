@@ -319,6 +319,13 @@ uses the same startup flow. Its local notebook and each Git branch can
 have independent Argon2id salts, including branches first encountered
 after restarting. A local vault key alone cannot open those branches.
 
+The Standard Notes desktop app checks Linux keychain access in
+`Main/Keychain/Keychain.ts`. It calls `keytar`, which uses
+[libsecret on Linux][keytar]. Its `Renderer/DesktopDevice.ts` can use
+local storage if native keychain access is disabled. Dense Notes requires
+OS protection for saved access and keeps password entry available if
+that protection is unavailable.
+
 After a successful manual unlock, [the shared core][device] generates a
 random 256-bit device key. It encrypts the notebook password with that
 key using AES-GCM and a fresh nonce. The resulting `device.unlock` file
@@ -344,7 +351,16 @@ Secret Service entries first. On Plasma the [KDE Wallet client][wallet]
 can open the configured wallet directly, even when KDE's Secret Service
 interface is off. The wallet handles unlocking and permission prompts.
 Dense Notes uses a stable application name and a `Dense Notes` folder,
-flushes the new entry and checks it by reading it back.
+requests a sync and reads the key back. The wallet service controls when
+it writes to disk.
+
+Since KDE Frameworks 6.14, [KWallet][kde-wallet] splits its work between
+`ksecretd` and `kwalletd6`. The former owns `org.kde.secretservicecompat`
+and may also own `org.freedesktop.secrets`. Dense Notes recognizes this
+pair and can start the native wallet interface on demand through D-Bus.
+When a new wallet opens before the interface returns a valid handle,
+Dense Notes checks its name and lock state before retrying once.
+A locked matching item in another keyring still stops the lookup.
 
 Declining wallet access stops automatic retries. Entering the password
 then opens the notebook for this session without changing the saved key.
@@ -359,6 +375,8 @@ no plaintext fallback key. See [automatic unlock][automatic] for recovery.
 
 [device]: ../packages/notebook/device.go
 [wallet]: ../packages/credentials/kwallet_linux.go
+[kde-wallet]: https://github.com/KDE/kwallet
+[keytar]: https://github.com/atom/node-keytar/blob/v7.9.0/src/keytar_posix.cc
 [keystore]: https://developer.android.com/privacy-and-security/keystore
 [automatic]: sync.md#automatic-unlock
 [creds]: ../packages/credentials/systemd_linux.go
