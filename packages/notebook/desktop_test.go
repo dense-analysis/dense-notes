@@ -5,6 +5,7 @@ package notebook
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -156,4 +157,31 @@ func TestDesktopLockAfterWrongPassword(t *testing.T) {
 		t.Fatal("failed unlock held the desktop lock", err)
 	}
 	b.Close()
+}
+
+func TestDesktopLockBetweenProcesses(t *testing.T) {
+	const env = "DENSE_TEST_LOCK_DIR"
+	if dir := os.Getenv(env); dir != "" {
+		file, err := os.OpenFile(filepath.Join(dir, "notebook.lock"), os.O_RDWR, 0600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer file.Close()
+		if err = lockFile(file); !errors.Is(err, errAlreadyOpen) {
+			t.Fatal("second process acquired lock", err)
+		}
+		return
+	}
+	dir := t.TempDir()
+	t.Setenv("DENSE_NOTES_HOME", dir)
+	book, err := OpenDesktop(testPassword, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer book.Close()
+	child := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestDesktopLockBetweenProcesses$")
+	child.Env = append(os.Environ(), env+"="+dir)
+	if output, err := child.CombinedOutput(); err != nil {
+		t.Fatalf("lock test: %v %s", err, output)
+	}
 }

@@ -10,8 +10,9 @@ import (
 	"path/filepath"
 
 	"dense.notes/packages/credentials"
-	"github.com/gofrs/flock"
 )
+
+var errAlreadyOpen = errors.New("this notebook is already open in another window")
 
 func desktopDir() (string, error) {
 	dir := os.Getenv("DENSE_NOTES_HOME")
@@ -45,20 +46,22 @@ func openDesktop(dir string, password []byte, setup bool) (*Book, error) {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
-	lock := flock.New(filepath.Join(dir, "notebook.lock"))
-	ok, err := lock.TryLock()
+	// Always keep the same inode. Closing the file releases the OS lock,
+	// including when a process dies or authentication fails.
+	lock, err := os.OpenFile(filepath.Join(dir, "notebook.lock"), os.O_CREATE|os.O_RDWR, 0600)
 	if err != nil {
 		return nil, err
 	}
-	if !ok {
-		return nil, errors.New("this notebook is already open in another window")
+	if err = lockFile(lock); err != nil {
+		lock.Close()
+		return nil, err
 	}
 	b, err := openApp(dir, password, setup, uploadDrive)
 	if err != nil {
-		lock.Unlock()
+		lock.Close()
 		return nil, err
 	}
-	b.unlock = lock.Unlock
+	b.unlock = lock.Close
 	return b, nil
 }
 

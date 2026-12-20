@@ -20,7 +20,6 @@ import (
 	"github.com/go-git/go-git/v5/plumbing/filemode"
 	"github.com/go-git/go-git/v5/plumbing/object"
 	"github.com/go-git/go-git/v5/plumbing/transport"
-	"github.com/google/uuid"
 )
 
 var address = regexp.MustCompile(`^(ssh://([\w.-]+@)?[\w.-]+(:[0-9]+)?/|[\w.-]+@[\w.-]+:)/?[\w.~/+-]+$`)
@@ -360,7 +359,7 @@ func (b *Book) merge(base, remote map[string]Note) error {
 			}
 			// Unlike a new editor draft, the incoming version retains
 			// its Trash status and retention date in either sync order.
-			r.ID, r.ConflictOf = uuid.NewString(), l.groupID()
+			r.ID, r.ConflictOf = NewID(), l.groupID()
 			if b.hasConflictCopy(r) {
 				continue
 			}

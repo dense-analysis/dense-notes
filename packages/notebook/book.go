@@ -16,8 +16,6 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
-
-	"github.com/google/uuid"
 )
 
 var errClosed = errors.New("notebook closed")
@@ -191,11 +189,6 @@ func revisionID(plain []byte) string {
 	return fmt.Sprintf("%x", sha256.Sum256(plain))
 }
 
-func validID(id string) bool {
-	u, err := uuid.Parse(id)
-	return err == nil && u.String() == id
-}
-
 func decode(file string, data []byte) (Note, error) {
 	var n Note
 	// Accept Windows front matter but keep the original body byte for byte.
@@ -256,7 +249,7 @@ func (b *Book) write(n Note) error {
 }
 
 func New(tags ...string) Note {
-	return Note{ID: uuid.NewString(), Created: time.Now().UnixMilli(), Tags: tags}
+	return Note{ID: NewID(), Created: time.Now().UnixMilli(), Tags: tags}
 }
 
 func (n Note) Name() string {
@@ -270,7 +263,7 @@ func conflict(n Note) Note {
 	if n.ConflictOf == "" {
 		n.ConflictOf = n.ID
 	}
-	n.ID = uuid.NewString()
+	n.ID = NewID()
 	n.Trashed, n.TrashedAt = false, 0
 	return n
 }

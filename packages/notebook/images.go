@@ -13,7 +13,6 @@ import (
 
 	"dense.notes/packages/markdown"
 	"dense.notes/packages/pictures"
-	"github.com/google/uuid"
 )
 
 const imageMagic = "Dense Image\x00v1"
@@ -66,7 +65,7 @@ func (b *Book) AddImage(data []byte) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	name := uuid.NewString() + "." + ext
+	name := NewID() + "." + ext
 	path := "images/" + name
 	if err := atomicWrite(filepath.Join(dir, name), v.sealImage(path, data)); err != nil {
 		return "", err

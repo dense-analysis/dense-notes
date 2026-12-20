@@ -15,8 +15,6 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
-
-	"github.com/google/uuid"
 )
 
 // DriveAccount labels a user-selectable system account or mounted Drive.
@@ -37,7 +35,7 @@ func backupID(dir string) (string, error) {
 	path := filepath.Join(dir, "backup-id")
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
-		id := uuid.NewString()
+		id := NewID()
 		return id, atomicWrite(path, []byte(id))
 	}
 	if err != nil {

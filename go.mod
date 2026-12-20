@@ -8,8 +8,6 @@ require (
 	github.com/arlintdev/go-mermaid v0.3.3
 	github.com/go-git/go-git/v5 v5.19.5
 	github.com/godbus/dbus/v5 v5.2.2
-	github.com/gofrs/flock v0.13.2
-	github.com/google/uuid v1.6.0
 	github.com/yuin/goldmark v1.8.8
 	golang.org/x/crypto v0.62.0
 	golang.org/x/image v0.49.0

@@ -14,7 +14,6 @@ import (
 	"dense.notes/packages/markdown"
 	"dense.notes/packages/notebook"
 	"dense.notes/packages/pictures"
-	"github.com/google/uuid"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -136,7 +135,7 @@ func (c *Client) ImportKey(data []byte) (string, error) {
 	if _, err := ssh.ParsePrivateKey(data); err != nil {
 		return "", errors.New("select an unencrypted SSH private key")
 	}
-	path := filepath.Join(c.dir, "identity-"+uuid.NewString())
+	path := filepath.Join(c.dir, "identity-"+notebook.NewID())
 	return path, os.WriteFile(path, data, 0600)
 }
 
