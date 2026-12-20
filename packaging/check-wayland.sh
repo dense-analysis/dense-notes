@@ -75,4 +75,28 @@ printf '%s' '<p><font color="red"><b>Lake</b></font></p>' \
 sleep 0.4
 xdotool key ctrl+v
 DENSE_TEST_WAYLAND="$DENSE_NOTES_HOME" go test -count=1 -run '^TestWaylandPaste$' ./packages/notebook
-echo "Wayland identity, icon, password setup, encrypted save and rich paste passed"
+
+# Requesting HTML from a text-only owner can temporarily take focus on
+# Wayland. Ensure the original text is still pasted. Replace the clipboard
+# before copying it back so a no-op paste and copy cannot pass together.
+xdotool key ctrl+n
+sleep 0.4
+xdotool type "Diagram"
+xdotool key Return
+sleep 0.4
+xdotool key ctrl+e
+sleep 0.4
+printf '%s\n%s\n%s\n%s' '```mermaid' 'flowchart LR' 'A --> B' '```' >"$work/source"
+wl-copy --type text/plain <"$work/source" 2>>"$work/clipboard.log"
+sleep 0.4
+xdotool key ctrl+v
+sleep 1
+printf 'clipboard replaced' | wl-copy --type text/plain 2>>"$work/clipboard.log"
+sleep 0.4
+xdotool key ctrl+a
+sleep 0.3
+xdotool key ctrl+c
+sleep 0.5
+timeout 4 wl-paste --no-newline --type 'text/plain;charset=utf-8' >"$work/copied"
+cmp "$work/source" "$work/copied"
+echo "Wayland identity, icon, setup, encrypted save, rich paste and Markdown copy passed"

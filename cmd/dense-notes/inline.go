@@ -1,7 +1,6 @@
 package main
 
 import (
-	"image/color"
 	"strings"
 	"unicode/utf8"
 
@@ -179,17 +178,12 @@ func (r *liveRenderer) selection() {
 	if selected == "" {
 		return
 	}
-	from, to := offset-len(selected), offset
-	if !strings.HasSuffix(e.Text[:offset], selected) || e.anchor > offset && strings.HasPrefix(e.Text[offset:], selected) {
-		from, to = offset, offset+len(selected)
-	}
+	from, to := e.selectedBytes()
 	for _, g := range r.pieces {
 		if g.end <= from || g.start >= to {
 			continue
 		}
-		rect := canvas.NewRectangle(color.NRGBA{R: 8, G: 109, B: 214, A: 57})
-		rect.Move(fyne.NewPos(g.x(from), g.pos.Y))
-		rect.Resize(fyne.NewSize(g.x(to)-g.x(from), g.text.Size().Height))
+		rect := selectionRect(fyne.NewPos(g.x(from), g.pos.Y), fyne.NewSize(g.x(to)-g.x(from), g.text.Size().Height))
 		r.highlight.Objects = append(r.highlight.Objects, rect)
 	}
 	r.highlight.Refresh()
@@ -229,9 +223,15 @@ func (e *input) entryPoint(p fyne.Position) fyne.Position {
 func (e *input) MouseDown(event *desktop.MouseEvent) {
 	if e.doc != nil {
 		e.doc.heading = nil
+		if event.Button == desktop.MouseButtonPrimary {
+			e.doc.clearRange()
+		}
 	}
 	if e.live == nil || !e.live.active() {
 		e.Entry.MouseDown(event)
+		if !e.shift {
+			e.anchor = e.byteOffset()
+		}
 		return
 	}
 	m := *event
@@ -240,19 +240,6 @@ func (e *input) MouseDown(event *desktop.MouseEvent) {
 	if !e.shift {
 		e.anchor = e.byteOffset()
 	}
-	e.Refresh()
-}
-
-func (e *input) Dragged(event *fyne.DragEvent) {
-	if e.live == nil || !e.live.active() {
-		e.Entry.Dragged(event)
-		return
-	}
-	m := *event
-	start := e.entryPoint(m.Position.Subtract(m.Dragged))
-	m.Position = e.entryPoint(m.Position)
-	m.Dragged = fyne.NewDelta(m.Position.X-start.X, m.Position.Y-start.Y)
-	e.Entry.Dragged(&m)
 	e.Refresh()
 }
 

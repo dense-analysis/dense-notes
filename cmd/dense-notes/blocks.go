@@ -53,6 +53,7 @@ type richBlock struct {
 	doc           *document
 	editCell      func(int)
 	fallback, end int
+	shiftClick    bool
 }
 
 func (b *richBlock) CreateRenderer() fyne.WidgetRenderer {
@@ -61,43 +62,71 @@ func (b *richBlock) CreateRenderer() fyne.WidgetRenderer {
 }
 
 func (b *richBlock) Cursor() desktop.Cursor { return desktop.TextCursor }
+func (b *richBlock) MouseDown(event *desktop.MouseEvent) {
+	b.shiftClick = event.Modifier&fyne.KeyModifierShift != 0
+}
+func (b *richBlock) MouseUp(*desktop.MouseEvent) {}
 func (b *richBlock) Tapped(e *fyne.PointEvent) {
 	offset := b.at(e.Position)
 	if b.editCell != nil {
 		b.editCell(offset)
+	} else if b.shiftClick && b.doc.cell == nil {
+		d := b.doc
+		d.selectRange(d.selectionAnchor(), d.position(offset))
+		d.ui.focusBody()
 	} else {
 		b.doc.edit(offset)
 	}
 }
 
 func (b *richBlock) TappedSecondary(e *fyne.PointEvent) {
-	b.Tapped(e)
+	if b.doc.span == nil {
+		b.Tapped(e)
+	}
 	b.doc.ui.body.TappedSecondary(e)
 }
 
 func (b *richBlock) at(p fyne.Position) int {
 	nearest := math.Inf(1)
 	hit := b.fallback
+	b.glyphs(func(g glyphRun) bool {
+		x, y := p.X-g.pos.X, p.Y-g.pos.Y
+		dx := max(0, -x, x-g.text.Size().Width)
+		dy := max(0, -y, y-g.text.Size().Height)
+		dist := float64(dx) + float64(dy)*10000
+		if dist < nearest {
+			nearest = dist
+			hit = g.start + byteAt(g.text.Text, x, g.text.TextSize, g.text.TextStyle)
+		}
+		return dist != 0
+	})
+	return min(hit, b.end)
+}
+
+func (b *richBlock) glyphs(visit func(glyphRun) bool) {
 	runIndex, used := 0, 0
 	for _, obj := range b.renderer.Objects() {
 		pos := obj.Position()
-		var str string
-		var size float32
-		var style fyne.TextStyle
-		switch text := obj.(type) {
-		case *canvas.Text:
-			str, size, style = text.Text, text.TextSize, text.TextStyle
-		case *fyne.Container:
-			for _, part := range text.Objects {
-				switch label := part.(type) {
-				case *canvas.Text:
-					str, size, style = label.Text, label.TextSize, label.TextStyle
-					pos = pos.Add(label.Position())
-				case *widget.Hyperlink:
-					str, size, style = label.Text, theme.TextSize(), label.TextStyle
+		g, ok := obj.(*canvas.Text)
+		if !ok {
+			if group, ok := obj.(*fyne.Container); ok {
+				for _, child := range group.Objects {
+					switch label := child.(type) {
+					case *canvas.Text:
+						g = label
+						pos = pos.Add(g.Position())
+					case *widget.Hyperlink:
+						g = canvas.NewText(label.Text, blue)
+						g.TextSize, g.TextStyle = theme.TextSize(), label.TextStyle
+						g.Resize(obj.Size())
+					}
 				}
 			}
 		}
+		if g == nil {
+			continue
+		}
+		str := g.Text
 		if str == "" {
 			continue
 		}
@@ -112,20 +141,12 @@ func (b *richBlock) at(p fyne.Position) int {
 		if skip := strings.Index(run.Text[used:], str); skip >= 0 {
 			used += skip
 		}
-		x, y := p.X-pos.X, p.Y-pos.Y
-		dx := max(0, -x, x-obj.Size().Width)
-		dy := max(0, -y, y-obj.Size().Height)
-		dist := float64(dx) + float64(dy)*10000
-		if dist < nearest {
-			nearest = dist
-			hit = run.Start + used + byteAt(str, x, size, style)
-			if dist == 0 {
-				break
-			}
+		start := run.Start + used
+		if !visit(glyphRun{g, pos, start, start + len(str)}) {
+			return
 		}
 		used += len(str)
 	}
-	return min(hit, b.end)
 }
 
 // Find the closest caret boundary rather than rounding by average glyph width.

@@ -3,12 +3,10 @@ package main
 import (
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"dense.notes/packages/markdown"
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
-	"fyne.io/fyne/v2/driver/desktop"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 )
@@ -81,26 +79,12 @@ func (e *input) selection() (int, int) {
 	return start, start + length
 }
 
-func (e *input) selectBytes(start, end int) {
-	e.setCursor(start)
-	e.anchor = start
-	if end <= start || start < 0 || end > len(e.Text) {
-		return
-	}
-	// Establish the anchor, then extend once at the last character.
-	shift := &fyne.KeyEvent{Name: desktop.KeyShiftLeft}
-	e.Entry.KeyDown(shift)
-	_, size := utf8.DecodeLastRuneInString(e.Text[:end])
-	e.setCursor(end - size)
-	e.Entry.TypedKey(&fyne.KeyEvent{Name: fyne.KeyRight})
-	e.Entry.KeyUp(shift)
-}
-
 func (d *document) format(action string) bool {
 	if d.ui.selected.ID == "" {
 		return false
 	}
 	e := d.ui.body
+	d.editRange()
 	start, end := e.selection()
 	text := d.ui.selected.Text
 	if d.inline != nil && (action == "bold" || action == "italic" || action == "strike" || action == "code") {

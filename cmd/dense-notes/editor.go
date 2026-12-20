@@ -56,7 +56,13 @@ func (e *input) TypedShortcut(shortcut fyne.Shortcut) {
 				return
 			}
 		}
-		switch shortcut.(type) {
+		switch s := shortcut.(type) {
+		case *fyne.ShortcutCopy:
+			e.doc.copySelection(s.Clipboard, false)
+			return
+		case *fyne.ShortcutCut:
+			e.doc.copySelection(s.Clipboard, true)
+			return
 		case *fyne.ShortcutUndo:
 			e.doc.undo(false)
 			return
@@ -65,8 +71,9 @@ func (e *input) TypedShortcut(shortcut fyne.Shortcut) {
 			return
 		case *fyne.ShortcutSelectAll:
 			e.anchor = 0
-			if e.doc.cell == nil && (e.doc.marker == nil || e.doc.marker.Kind == "heading") && !e.doc.literal {
-				e.doc.expand()
+			if !e.doc.source && e.doc.cell == nil {
+				e.doc.selectRange(0, len(e.doc.ui.selected.Text))
+				return
 			}
 		}
 	}
@@ -75,11 +82,14 @@ func (e *input) TypedShortcut(shortcut fyne.Shortcut) {
 		e.Entry.TypedShortcut(shortcut)
 		return
 	}
+	// Asking wl-paste for HTML can temporarily take keyboard focus and
+	// invalidate GLFW's Wayland offer. Read its text while we still have it.
+	plain := pasteText{paste.Clipboard, paste.Clipboard.Content()}
 	rich := ""
 	if !paste.Secondary {
 		rich = clipboard.HTML()
 	}
-	e.paste(paste.Clipboard, rich)
+	e.paste(plain, rich)
 }
 
 func (e *input) paste(content fyne.Clipboard, rich string) {
@@ -88,6 +98,7 @@ func (e *input) paste(content fyne.Clipboard, rich string) {
 	if text == "" {
 		return
 	}
+	expanded := e.doc != nil && e.doc.editRange()
 	if e.doc != nil {
 		e.doc.lastEdit = time.Time{}
 	}
@@ -101,6 +112,8 @@ func (e *input) paste(content fyne.Clipboard, rich string) {
 	}
 	if e.doc != nil && e.doc.cell == nil && !e.doc.source && (strings.Contains(text, "\n") || (e.Text == text || e.doc.ui.selected.Text == text) && formattedLine(text)) {
 		e.doc.afterPaste()
+	} else if expanded {
+		e.doc.place(e.doc.cursor(), false)
 	}
 }
 
@@ -345,7 +358,7 @@ func (e *input) TappedSecondary(event *fyne.PointEvent) {
 	add("Undo", &fyne.ShortcutUndo{}, len(d.undoStack) > 0)
 	add("Redo", &fyne.ShortcutRedo{}, len(d.redoStack) > 0)
 	menu.Items = append(menu.Items, fyne.NewMenuItemSeparator())
-	selected := e.SelectedText() != ""
+	selected := d.span != nil || e.SelectedText() != ""
 	add("Cut", &fyne.ShortcutCut{Clipboard: clipboard}, selected)
 	add("Copy", &fyne.ShortcutCopy{Clipboard: clipboard}, selected)
 	add("Paste", &fyne.ShortcutPaste{Clipboard: clipboard}, true)

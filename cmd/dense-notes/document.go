@@ -24,8 +24,12 @@ import (
 type document struct {
 	activeRow             fyne.CanvasObject
 	imageLine             *canvas.Rectangle
-	writeImage            func(string, string, []byte) error
 	active                *fyne.Container
+	span                  *textRange
+	dragAnchor            *int
+	highlights            *fyne.Container
+	writeHTML             func(string, string) error
+	writeImage            func(string, string, []byte) error
 	marker                *markdown.Block
 	heading               *headingSequence
 	inline                *markdown.Rich
@@ -70,11 +74,14 @@ func newDocument(ui *notesWindow) *document {
 	e.doc = d
 	e.SetMinRowsVisible(1)
 	e.OnChanged = d.changed
+	d.writeHTML = clipboard.WriteHTML
 	d.writeImage = clipboard.WriteImage
+	d.highlights = container.NewWithoutLayout()
 	d.imageLine = canvas.NewRectangle(blue)
 	d.imageLine.Hide()
-	page := &clickArea{content: container.NewStack(
+	page := &clickArea{content: container.New(notePageLayout{d},
 		inset(10, noteBottomPadding, 14, 12, d.column),
+		inset(10, noteBottomPadding, 14, 12, d.highlights),
 		container.NewWithoutLayout(d.imageLine),
 	)}
 	page.click = func(fyne.Position) {
@@ -89,10 +96,14 @@ func newDocument(ui *notesWindow) *document {
 	page.ExtendBaseWidget(page)
 	d.scroll = container.NewVScroll(page)
 	d.active = d.withPageWheel(e, nil)
+	drag := &textDragArea{entry: e}
+	drag.ExtendBaseWidget(drag)
+	d.active.Add(drag)
 	return d
 }
 
 func (d *document) reset() {
+	d.dragAnchor = nil
 	d.undoStack, d.redoStack = nil, nil
 	d.rendered = nil
 	d.lastEdit = time.Time{}
@@ -175,6 +186,7 @@ func (d *document) placeAt(pos int, tail bool, target *tableCell) {
 
 func (d *document) mount(text string, pos int, blocks []markdown.Block) {
 	d.heading = nil
+	d.clearRange()
 	d.loading = true
 	defer func() { d.loading = false }()
 	e := d.ui.body
@@ -301,13 +313,14 @@ func (d *document) blankLines(text string, previous, next int) fyne.CanvasObject
 	space := canvas.NewRectangle(color.Transparent)
 	space.SetMinSize(fyne.NewSize(1, float32(lines)*height))
 	area := &clickArea{content: space}
-	area.click = func(p fyne.Position) {
+	area.blankAt = func(y float32) int {
 		offset := start
-		for i := min(lines-1, int(p.Y/height)); i > 0; i-- {
+		for i := min(lines-1, int(y/height)); i > 0; i-- {
 			offset += strings.IndexByte(text[offset:next], '\n') + 1
 		}
-		d.edit(offset)
+		return offset
 	}
+	area.click = func(p fyne.Position) { d.edit(area.blankAt(p.Y)) }
 	area.ExtendBaseWidget(area)
 	return area
 }
@@ -667,6 +680,10 @@ func (e *input) MinSize() fyne.Size {
 }
 
 func (e *input) TypedRune(r rune) {
+	if e.doc != nil && e.doc.editRange() {
+		d := e.doc
+		defer func() { d.place(d.cursor(), false); d.reveal() }()
+	}
 	if e.doc != nil && e.doc.retypeHeading(r) {
 		e.doc.reveal()
 		return
@@ -697,6 +714,17 @@ func (e *input) TypedKey(key *fyne.KeyEvent) {
 		fyne.KeyEscape, fyne.KeyEnter, fyne.KeyReturn:
 		defer d.reveal()
 		d.heading = nil
+	}
+	if d.selectKey(key) {
+		return
+	}
+	switch key.Name {
+	case fyne.KeyReturn, fyne.KeyEnter:
+		d.editRange()
+	case fyne.KeyDelete, fyne.KeyBackspace, fyne.KeyTab:
+		if d.editRange() {
+			defer func() { d.place(d.cursor(), false) }()
+		}
 	}
 	if d.cell != nil {
 		if !d.cellKey(key.Name, e.shift) {
@@ -901,6 +929,7 @@ type clickArea struct {
 	widget.BaseWidget
 	content fyne.CanvasObject
 	click   func(fyne.Position)
+	blankAt func(float32) int
 }
 
 func (w *clickArea) CreateRenderer() fyne.WidgetRenderer { return widget.NewSimpleRenderer(w.content) }
