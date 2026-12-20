@@ -25,9 +25,10 @@ The password protects titles, tags, flags, timestamps and Markdown, including
 archived and trashed notes. Attached images are encrypted too.
 File names reveal IDs and image types. Sizes and Git dates are visible.
 Keep the repository private. Settings and SSH keys stay separate and
-need their own protection. Clipboard contents,
-shared text, other copies, device memory and system snapshots can still
-expose information. Dense Notes cannot import encrypted Standard Notes data.
+need their own protection. Clipboard contents, shared text, other copies,
+device memory and system snapshots can still expose information. See
+[secret handling](secrets.md) for what the app can erase. Dense Notes cannot
+import encrypted Standard Notes data.
 
 ### Automatic unlock
 

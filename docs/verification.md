@@ -4,6 +4,81 @@ This page records which checks ran for each Dense Notes build and how
 to repeat the checks. See [Build Dense Notes](build.md) for the required
 tools and [How Dense Notes works](implementation.md) for the source history.
 
+## Protected secrets and smaller builds
+
+We compared the binaries in `out/` before these changes with new builds
+from the same checkout. The release APK comparison uses two unsigned
+dual-ABI builds from the same toolchain. Sizes are bytes on disk.
+
+| Build | Before | After | Smaller |
+| --- | ---: | ---: | ---: |
+| Linux x86-64 | 32,679,320 | 29,784,568 | 8.9% |
+| Linux x86-64 AppImage | 14,907,896 | 14,162,424 | 5.0% |
+| Windows x64 | 33,206,784 | 30,304,768 | 8.7% |
+| macOS Intel | 32,585,288 | 29,556,624 | 9.3% |
+| macOS Arm | 30,734,002 | 27,768,306 | 9.6% |
+| Android debug | 34,459,201 | 15,284,585 | 55.6% |
+| Android release | 34,143,175 | 11,629,419 | 65.9% |
+
+A separate stripped Linux rebuild of `a76c3b3` from a clean archive
+was 32,655,352 bytes with Go 1.26.12. The new Linux executable was byte
+identical on consecutive builds. Every packaged build inflates and
+compares the original font bytes. Driver tests covered OpenGL and GLES
+on Linux. We kept both SVG readers after finding decoding differences.
+We retained standard cryptography and Git's SSH and object libraries.
+
+We compared the runtime imports from `go list -deps` with cgo enabled
+for each target and checked the Android tools separately. Excluding the
+main module, Linux and Windows went from 49 to 45 modules, macOS from
+48 to 44 and the Android Go core from 28 to 25. Four external modules
+left go.mod. Browser-only transitive modules required by `go mod tidy`
+do not appear in the native runtime graphs.
+
+### Checks and limits
+
+- `make test`, `go mod tidy -diff`, release metadata checks and race
+  tests for the shared packages and the desktop editor passed. The Go
+  notebook, credential and secret tests also passed with
+  `GOEXPERIMENT=runtimesecret`.
+- We tested nested formatting, structured logs, JSON and XML, revocation,
+  cancellation, panic cleanup, cloning, racing borrows and shutdown.
+  Linux smaps confirmed inaccessible idle pages, dump exclusion and
+  fork protection. Under Wine, VirtualQuery confirmed idle and active
+  permissions. See [memory limits](secrets.md#memory-protection-and-limits).
+- An isolated GNOME Keyring accepted enrollment and opened the notebook
+  on two subsequent launches without re-entry. The KDE service tests
+  used private D-Bus fixtures. We did not repeat the earlier live
+  KDE Wallet integration tests for this build.
+- The native Wayland AppImage check passed setup, encrypted save, paste
+  and copy. Linux and Windows under Wine passed the desktop SSH test.
+  Shared tests covered offline restart, separate process locks, conflicts,
+  encrypted images, ZIP export and failed backups. We used temporary SSH
+  identities and simulated LFS and Drive responses without live accounts.
+- We compared 209 paste samples against the old converter. Normalized
+  results matched in 186. We reviewed differences in whitespace, inline
+  punctuation, code, headings and table layout. Additional generated
+  cases exposed regressions around links following literal exclamation
+  marks, styled checkboxes, neighboring code and multiline table cells.
+  New regression tests and Markdown fuzz runs passed.
+- macOS cross-builds completed for both CPUs. We did not launch a Mac or
+  run on native Windows. Windows lock contention and vault tests passed
+  under Wine. We did not test a physical Android device.
+- Android built debug, release, trial and instrumentation APKs. Lint
+  completed without errors. Both native libraries retained 16 KiB load
+  alignment. We verified test signatures. The debug APK in `out/` keeps
+  its previous signing identity. A disposable release signer was used
+  for the emulator upgrade test only.
+- On an Android 10 x86-64 emulator we installed the compressed R8 build
+  over an APK built from the previous sources with the same test signer.
+  The existing encrypted notebook reopened using its Keystore key.
+  Only the x86-64 native library was extracted, using 14,727,832 bytes
+  in addition to the signed 11,638,974-byte APK.
+- Android debug instrumentation passed the SSH round trip in 68 seconds.
+  We streamed a temporary private key over adb stdin. The suite covered
+  Autofill fields, Unicode, credential cleanup, Keystore recovery, failed
+  backup, headings and selections, Markdown, images, Mermaid and export.
+  We did not run on Arm Android or with a third-party Autofill provider.
+
 ## KDE Wallet with separate services
 
 We reproduced the repeated notebook prompt in build `6fe3bc0` with

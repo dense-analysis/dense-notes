@@ -77,6 +77,32 @@ To inspect the files in `squashfs-root`, use `"$image" --appimage-extract`.
 
 [appdir]: https://docs.appimage.org/reference/appdir.html
 
+## Desktop packaging
+
+The [packaging command](../packaging/desktop/) runs on the build host.
+It uses Go's release build tag for Fyne, trims paths and strips debug
+symbols. It stages the pinned Fyne and Go GL modules under `out/` and
+builds with a temporary module file. It leaves the source modules and
+Go cache untouched. The temporary paths in `go version -m` refer to
+these copies. The versions and checksums come from go.mod and go.sum.
+
+- The tool losslessly compresses all seven embedded fonts, including
+  emoji. It decompresses and compares every byte before building. The
+  application restores the original resources at startup. This trades
+  startup work and heap memory for a smaller executable.
+- The build keeps all mandatory OpenGL and GLES entry points and removes
+  optional extension wrappers and their loader calls. A future use of a
+  removed function breaks the build. Review the required function counts
+  and font declarations when updating the upstream modules.
+- Linux amd64 and arm64 builds enable `GOEXPERIMENT=runtimesecret` when
+  the environment has no explicit experiment setting. See the limits on
+  [memory protection](secrets.md#memory-protection-and-limits).
+- The AppImage uses 1 MiB SquashFS blocks with Zstandard level 19.
+
+A normal `go build ./cmd/dense-notes` still builds a development binary
+from the original dependency sources. Use `go mod tidy -diff` to check
+dependencies across target platforms, tests and Android build tools.
+
 ## Windows x64
 
 Install 64-bit Go and MinGW-w64. Put the 64-bit GCC executable on
@@ -84,8 +110,7 @@ Install 64-bit Go and MinGW-w64. Put the 64-bit GCC executable on
 
 ```powershell
 $env:CGO_ENABLED = "1"
-go build -ldflags="-s -w -H windowsgui" -o out/dense-notes.exe `
-  ./cmd/dense-notes
+go run ./packaging/desktop -o out/dense-notes.exe
 .\out\dense-notes.exe
 ```
 
@@ -135,6 +160,12 @@ The [Makefile](../Makefile) installs `gomobile` and `gobind` in
 The Gradle 8.14.3 wrapper packages the library with native Kotlin views
 using Android Gradle Plugin 8.11.2 and Kotlin 2.2.21. The project targets
 API 36 and supports Android 9 (API 28) and newer on arm64 and x86-64.
+
+Release and trial builds use R8 and resource shrinking with the JNI keep
+rules from the Go archive. All builds pack native relocations in Android's
+API 28 format and compress both native libraries in the APK. Installation
+extracts the library for the matching CPU. Leave room for the extracted
+library as well as the APK. The debug build keeps its test hooks.
 
 To install the debug APK on a connected device with USB debugging enabled,
 authorize the computer on the device and run the following.

@@ -49,6 +49,7 @@ Both use build number 2 so installers can distinguish the update.
 | [Desktop](../cmd/dense-notes/) | Go and Fyne windows and block editor |
 | [Clipboard](../packages/clipboard/) | Native HTML clipboard formats |
 | [Credentials](../packages/credentials/) | Desktop system credential stores |
+| [Secrets](../packages/secret/) | Protected credential storage and erasure |
 | [Icons](../packages/icons/) | Embedded artwork and desktop resources |
 | [Markdown](../packages/markdown/) | Parsing, task edits and HTML conversion |
 | [Notebook](../packages/notebook/) | Local files, search, Git and ZIP jobs |
@@ -61,7 +62,9 @@ panes, keyboard shortcuts and context menus. The editor keeps
 the current selection and undo history when unrelated notes change. If a
 disk write fails, the editor keeps the draft and retries before closing or
 switching notes. A file lock prevents two desktop windows from writing to
-the same notebook.
+the same notebook. The desktop keeps a nonblocking exclusive lock on
+`notebook.lock` via flock on Unix or LockFileEx on Windows. Closing the
+file releases the lock, even when opening the vault fails.
 
 Desktop toolbars and action groups follow the [eight-unit gap][spacing]
 between adjacent buttons. Main controls sit at least 12 units from the
@@ -240,7 +243,8 @@ mode copies ordinary Markdown text without running the HTML renderer.
 2. [Paste conversion](../packages/markdown/paste.go) preserves plain
    Markdown when a rich copy just adds styling. For structured HTML, it
    strips scripts, style rules, classes, fonts and unsafe destinations.
-   It converts lists, tables, checkboxes and inline structure to Markdown.
+   A single HTML tree from Go's x/net parser feeds a native Markdown
+   writer for lists, tables, checkboxes, code and inline structure.
 3. [The parser](../packages/markdown/markdown.go) uses Goldmark with GitHub
    Flavored Markdown and footnotes. It emits blocks and styled text runs
    for native widgets. The editor never interprets HTML as executable
@@ -250,6 +254,10 @@ mode copies ordinary Markdown text without running the HTML renderer.
    surrounding text, including non-ASCII characters and code examples.
 
 ## From edit to disk
+
+[New IDs](../packages/notebook/id.go) use 16 bytes from crypto/rand
+with the UUIDv4 version and variant bits set. Existing lowercase canonical
+UUIDs remain valid regardless of their version.
 
 [The notebook](../packages/notebook/book.go) indexes notes by UUID in
 memory after a successful unlock. A new notebook starts with the
@@ -282,8 +290,9 @@ body's line endings across restart, Git and export. Editors treat CRLF
 as one newline and use LF when saving edits.
 The files in `notes/` contain neither the password nor a key. While unlocked,
 the app retains the password in memory to derive a key for another device's
-branch salt. Closing clears the session password buffer and releases the
-index and keys. Managed runtimes can retain other copies in memory.
+branch salt. Closing destroys the session password and releases the index
+and keys. See [secret handling](secrets.md) for the platform protections,
+ownership rules and limits on erasure.
 
 The app creates a vault only when `notes/` is absent or empty. It writes
 the authenticated header before saving the first note. A populated
@@ -387,8 +396,10 @@ no plaintext fallback key. See [automatic unlock][automatic] for recovery.
 [The Git client](../packages/notebook/git.go) uses go-git over SSH. Each
 repository and branch pair has a local baseline commit ID and an
 [encrypted object cache](../packages/notebook/git_objects.go). The storer
-authenticates objects against their Git IDs. Later launches can fetch
-incrementally. Authentication uses a dedicated SSH private key.
+authenticates objects against their Git IDs. The cache keeps the encrypted
+storer and uses go-git's object readers directly. It has no working tree.
+Later launches can fetch incrementally. Authentication uses a dedicated
+SSH private key.
 
 [Host checks](../packages/notebook/ssh.go) honor previous pins and
 OpenSSH trust databases. For an unknown host, the first connection records
