@@ -13,8 +13,8 @@ import (
 	"github.com/go-git/go-git/v5/storage/memory"
 )
 
-// Fetched packs may contain plaintext legacy history, even on branches
-// with an encrypted tip. Expose only the standard Storer interface (no raw
+// Fetched packs may contain private data, even on branches with
+// an encrypted tip. Expose only the standard Storer interface (no raw
 // pack writer) so go-git always passes individual objects through Seal.
 // Config, the index and transient refs stay in memory.
 type gitObjects struct {
@@ -36,7 +36,7 @@ func openGitObjects(path string, v *vault) (*git.Repository, error) {
 	if err != nil {
 		return nil, err
 	}
-	// An upgrade or cache removal requires one full fetch. Otherwise
+	// A cache removal requires one full fetch. Otherwise
 	// advertise the last shared commit to request only newer objects.
 	if !base.IsZero() {
 		if err := store.HasEncodedObject(base); err == nil {

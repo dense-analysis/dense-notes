@@ -7,8 +7,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	git "github.com/go-git/go-git/v5"
 )
 
 func TestAutomaticEncryptedGitSync(t *testing.T) {
@@ -120,105 +118,49 @@ func TestGitRejectsVaultRemovalAndReplacement(t *testing.T) {
 	check()
 }
 
-func TestLegacyGitMigration(t *testing.T) {
+func TestGitRejectsPlaintext(t *testing.T) {
 	s, dir := sshRepository(t)
+	b := testBook(t, s)
+	local := save(t, b, New())
+	remote := New()
+	remote.Text = "Private text in untrusted Git input"
 	work := t.TempDir()
 	gitCommand(t, work, "clone", dir, ".")
-	kept, deleted := New(), New()
-	kept.Text = "private legacy content"
-	home := t.TempDir()
-	for _, folder := range []string{work, home} {
-		if err := os.Mkdir(filepath.Join(folder, "notes"), 0700); err != nil {
-			t.Fatal(err)
+	folder := filepath.Join(work, "notes")
+	if err := os.Mkdir(folder, 0700); err != nil {
+		t.Fatal(err)
+	}
+	putBytes(t, filepath.Join(folder, remote.ID+".md"), encode(remote))
+	check := func(want string) {
+		t.Helper()
+		commitFixture(t, work)
+		tip := gitCommand(t, dir, "rev-parse", "main")
+		if err := b.syncGit(t.Context(), s); err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatal("expected sync to reject plaintext", err)
 		}
-		if err := os.WriteFile(filepath.Join(folder, "notes", kept.ID+".md"), encode(kept), 0600); err != nil {
-			t.Fatal(err)
+		if gitCommand(t, dir, "rev-parse", "main") != tip || len(b.notes) != 1 || !same(b.notes[local.ID], local) {
+			t.Fatal("changed local or remote notes while rejecting plaintext")
+		}
+		if base, err := readBase(gitPath(b.dir, s) + ".base"); err != nil || !base.IsZero() {
+			t.Fatal("recorded unauthenticated baseline", base, err)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(work, "notes", deleted.ID+".md"), encode(deleted), 0600); err != nil {
-		t.Fatal(err)
-	}
-	commitFixture(t, work)
-	legacy := strings.TrimSpace(gitCommand(t, dir, "rev-parse", "main"))
-	path := gitPath(home, s)
-	if _, err := git.PlainInit(path, true); err != nil {
-		t.Fatal(err)
-	}
-	gitCommand(t, path, "fetch", "--no-tags", dir, "refs/heads/main:"+baseline.String())
-	// Simulate a failed migration: the old objects must not be discarded
-	// until the baseline is safe and retrying must preserve the local edit.
-	if err := os.Mkdir(path+".base", 0700); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Open(home, testPassword, true); err == nil {
-		t.Fatal("ignored baseline write failure")
-	}
-	if _, err := os.Stat(filepath.Join(path, "objects")); err != nil {
-		t.Fatal("discarded previous cache", err)
-	}
-	if err := os.Remove(path + ".base"); err != nil {
-		t.Fatal(err)
-	}
-	b, err := Open(home, testPassword, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer b.Close()
-	if got, err := readBase(path + ".base"); err != nil || got.String() != legacy {
-		t.Fatal("lost Git baseline during migration", got, err)
-	}
-	if _, err := os.Stat(filepath.Join(path, "objects")); !os.IsNotExist(err) {
-		t.Fatal("retained old Git cache", err)
-	}
-	// Importing a plaintext tip must upgrade it even with no new edits.
-	peer := testBook(t, s)
-	syncNow(t, peer)
-	if !same(readGitNote(t, dir, "main", kept.ID), kept) || strings.TrimSpace(gitCommand(t, dir, "rev-parse", "main^")) != legacy {
-		t.Fatal("lost note or rewrote plain history")
-	}
-	// This device deleted a note while offline, before either upgrade.
-	if err := b.Configure(s); err != nil {
-		t.Fatal(err)
-	}
-	syncNow(t, b)
-	syncNow(t, peer)
-	if len(peer.notes) != 1 || !same(peer.notes[kept.ID], kept) {
-		t.Fatal("lost offline deletion across cache migration", peer.notes)
-	}
-	if _, err := os.Stat(filepath.Join(path, "objects")); !os.IsNotExist(err) {
-		t.Fatal("recreated old Git cache", err)
-	}
-	// The original plaintext blob in the remote history must only reach
-	// the new on-disk cache in encrypted form.
-	blob := strings.TrimSpace(gitCommand(t, dir, "rev-parse", legacy+":notes/"+kept.ID+".md"))
-	cached, err := os.ReadFile(filepath.Join(path+".cache", blob))
-	if err != nil || bytes.Contains(cached, []byte(kept.Text)) {
-		t.Fatal("missing or plaintext cached object", err)
+	check("vault header")
+	// Even rejected input from a fetched pack is encrypted in the cache.
+	blob := strings.TrimSpace(gitCommand(t, dir, "rev-parse", "main:notes/"+remote.ID+".md"))
+	cached := readBytes(t, filepath.Join(gitPath(b.dir, s)+".cache", blob))
+	if bytes.Contains(cached, []byte(remote.Text)) {
+		t.Fatal("cached plaintext Git data")
 	}
 	b = reopen(t, b)
+	putBytes(t, filepath.Join(folder, vaultFile), b.vault.header)
+	check("expected encrypted note")
+	// After repair, fetch the authenticated tip without importing its history.
+	putBytes(t, filepath.Join(folder, remote.ID+".md"), b.vault.seal(remote))
+	commitFixture(t, work)
 	syncNow(t, b)
-	if len(b.notes) != 1 || !same(b.notes[kept.ID], kept) {
-		t.Fatal("lost migrated notes after restart")
-	}
-}
-
-func TestGitCacheMigrationRefusesLinks(t *testing.T) {
-	dir, target := t.TempDir(), t.TempDir()
-	old := gitPath(dir, Settings{})
-	if _, err := git.PlainInit(target, true); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(filepath.Dir(old), 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(target, old); err != nil {
-		t.Skip("cannot create test symlink", err)
-	}
-	if migrateGitCaches(dir) == nil {
-		t.Fatal("followed a symbolic link to an unrelated cache")
-	}
-	if _, err := os.Stat(filepath.Join(target, "objects")); err != nil {
-		t.Fatal("removed unrelated Git data", err)
+	if len(b.notes) != 2 || !same(b.notes[remote.ID], remote) || !same(readGitNote(t, dir, "main", local.ID), local) {
+		t.Fatal("failed to recover after the tip was repaired")
 	}
 }
 

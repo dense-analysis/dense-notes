@@ -50,7 +50,6 @@ func validate(s Settings) error {
 
 const (
 	incoming plumbing.ReferenceName = "refs/dense/incoming"
-	baseline plumbing.ReferenceName = "refs/dense/base"
 	outgoing plumbing.ReferenceName = "refs/dense/outgoing"
 )
 
@@ -139,15 +138,11 @@ func (b *Book) readRevision(repo *git.Repository, hash plumbing.Hash, prev revis
 			}
 		}
 	}
-	if prev.vault != nil && rev.vault == nil {
-		return rev, errors.New("Git vault header disappeared, local notes kept")
-	}
-	if rev.images != nil && rev.vault == nil {
-		return rev, errors.New("expected encrypted Git images")
-	}
-	read := decode
-	if rev.vault != nil {
-		read = rev.vault.open
+	if rev.vault == nil {
+		if prev.vault != nil || len(files.Entries) != 0 {
+			return rev, errors.New("missing Git vault header, local notes kept")
+		}
+		return rev, nil // An empty branch or unrelated top-level files.
 	}
 	for _, e := range files.Entries {
 		if e.Name == vaultFile || e.Name == "images" {
@@ -164,7 +159,7 @@ func (b *Book) readRevision(repo *git.Repository, hash plumbing.Hash, prev revis
 			if err != nil {
 				return rev, err
 			}
-			n, err = read(e.Name, data)
+			n, err = rev.vault.open(e.Name, data)
 			if err != nil {
 				return rev, err
 			}
@@ -218,7 +213,7 @@ func (c *gitCache) commitNotes(parent revision, notes map[string]Note, images pl
 	for id, n := range notes {
 		// Reuse the exact randomized ciphertext for unchanged notes.
 		hash := parent.blobs[id]
-		if parent.vault == nil || !same(parent.notes[id], n) {
+		if !same(parent.notes[id], n) {
 			hash, err = putBlob(c.repo, v.seal(n))
 			if err != nil {
 				return plumbing.ZeroHash, err

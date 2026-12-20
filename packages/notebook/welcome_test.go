@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 
 	"dense.notes/packages/diagrams"
@@ -85,16 +84,13 @@ func TestWelcomeShowcase(t *testing.T) {
 func TestWelcomeUpgrade(t *testing.T) {
 	old := initialWelcome()
 	old.Text = previousWelcome
-	for _, action := range []string{"untouched", "original", "slider", "edited", "pinned", "deleted", "collision"} {
+	for _, action := range []string{"untouched", "slider", "edited", "pinned", "deleted", "collision"} {
 		t.Run(action, func(t *testing.T) {
 			b := testBook(t, Settings{})
 			n := old
 			switch action {
 			case "slider":
 				n.Text = sliderWelcome
-			case "original":
-				prefix, _, _ := strings.Cut(previousWelcome, " Use the same notebook")
-				n.Text = prefix + " Your Markdown files are plain text.\n"
 			case "edited":
 				n.Text += "My own tips"
 			case "pinned":
@@ -127,7 +123,7 @@ func TestWelcomeUpgrade(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer app.Close()
-			if action == "untouched" || action == "original" || action == "slider" {
+			if action == "untouched" || action == "slider" {
 				n = initialWelcome()
 				data, err := app.Image(welcomeImage)
 				if err != nil || !bytes.Equal(data, welcomePicture) {

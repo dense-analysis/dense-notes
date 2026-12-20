@@ -6,7 +6,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 )
 
 // Every installation uses the same IDs and original bytes. The ciphertext
@@ -34,16 +33,11 @@ func isPreviousWelcome(n Note) bool {
 	if n.ID != welcomeID || n.Updated != 1 {
 		return false
 	}
-	old := initialWelcome()
-	old.Text = previousWelcome
-	if n.Text == sliderWelcome {
-		old.Text = sliderWelcome
-	} else if n.Text != previousWelcome {
-		// The guide distributed before encryption had a different ending.
-		prefix, _, _ := strings.Cut(previousWelcome, "backups are optional.")
-		old.Text = prefix + "backups are optional. Your Markdown files are plain text.\n"
+	if n.Text != previousWelcome && n.Text != sliderWelcome {
+		return false
 	}
-	return same(n, old)
+	n.Text = welcome
+	return same(n, initialWelcome())
 }
 
 func (b *Book) writeWelcome() error {

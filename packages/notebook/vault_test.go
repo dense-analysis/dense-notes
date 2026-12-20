@@ -108,66 +108,69 @@ func TestVaultAuth(t *testing.T) {
 	if _, err = Open(dir, testPassword, true); err == nil {
 		t.Fatal("reset password despite existing ciphertext")
 	}
-	original[stateIndex] ^= 1
-	putBytes(t, header, original)
+	// Even a correctly authenticated header must use supported v1 flags.
+	v, err := unlockVault([]byte(password), original)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prefix := bytes.Clone(original[:reservedIndex+1])
+	prefix[reservedIndex] = 1
+	unsupported := append(prefix, v.aead.Seal(nil, nil, nil, prefix)...)
+	putBytes(t, header, unsupported)
 	if _, err = Open(dir, password, false); err == nil {
-		t.Fatal("accepted unauthenticated migration flag")
+		t.Fatal("accepted unsupported vault flags")
+	}
+	if !bytes.Equal(readBytes(t, header), unsupported) || !bytes.Equal(readBytes(t, path), data) {
+		t.Fatal("rewrote an unsupported vault")
 	}
 }
 
-func TestLegacyMigration(t *testing.T) {
+func TestSetupRequiresEmptyNotes(t *testing.T) {
 	dir := t.TempDir()
 	folder := filepath.Join(dir, "notes")
 	if err := os.Mkdir(folder, 0700); err != nil {
 		t.Fatal(err)
 	}
-	n := New("Personal")
-	n.Text, n.Pinned, n.Updated = "Legacy note **body**", true, 22
-	path := filepath.Join(folder, n.ID+".md")
-	putBytes(t, path, encode(n))
-	tempNote := filepath.Join(folder, ".save-1234")
-	tempZip := filepath.Join(dir, ".backup-12345.zip")
-	other := filepath.Join(dir, ".backup-2026.zip")
-	putBytes(t, tempNote, encode(n))
-	putBytes(t, tempZip, []byte("PK\x03\x04"+strings.Repeat("\x00", 26)+"notes/"+n.ID+".md"))
-	putBytes(t, other, []byte("unrelated"))
-	damaged := filepath.Join(folder, "z.md")
-	putBytes(t, damaged, []byte("broken file"))
-	if _, err := Open(dir, testPassword, true); err == nil {
-		t.Fatal("accepted invalid input")
+	if needs, err := NeedsSetup(dir); err != nil || !needs {
+		t.Fatal("expected setup for empty directory", err)
 	}
-	if needs, err := NeedsSetup(dir); err != nil || !needs || !bytes.Equal(readBytes(t, path), encode(n)) {
-		t.Fatal("partial migration before validation", err)
-	}
-	if err := os.Remove(damaged); err != nil {
+	b, err := OpenApp(dir, testPassword, true, nil)
+	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := Open(dir, testPassword, true)
-	if err != nil || !same(b.notes[n.ID], n) || bytes.Contains(readBytes(t, path), []byte(n.Text)) {
-		t.Fatal("legacy note was lost or remained readable", err)
+	b = reopen(t, b)
+	if !same(b.notes[welcomeID], initialWelcome()) {
+		t.Fatal("empty notes directory did not receive an encrypted guide")
 	}
-	for _, path := range []string{tempNote, tempZip} {
-		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
-			t.Fatal("stale plaintext temporary file", err)
+}
+
+func TestRejectHeaderlessNotes(t *testing.T) {
+	n := New("Personal")
+	n.Text = "Private note **body**"
+	for _, file := range []struct {
+		name string
+		data []byte
+	}{
+		{n.ID + ".md", encode(n)},
+		{"images/" + n.ID + ".png", sampleImage(t)},
+	} {
+		dir := t.TempDir()
+		folder := filepath.Join(dir, "notes")
+		path := filepath.Join(folder, file.name)
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		putBytes(t, path, file.data)
+		if needs, err := NeedsSetup(dir); err == nil || needs || !strings.Contains(err.Error(), "notes/vault") {
+			t.Fatal("offered setup over unprotected data", err)
+		}
+		for _, setup := range []bool{true, false} {
+			if _, err := Open(dir, testPassword, setup); err == nil {
+				t.Fatal("opened a notebook with no vault header")
+			}
+		}
+		if _, err := os.Stat(filepath.Join(folder, vaultFile)); !errors.Is(err, os.ErrNotExist) || !bytes.Equal(readBytes(t, path), file.data) {
+			t.Fatal("modified files during failed setup", err)
 		}
 	}
-	if string(readBytes(t, other)) != "unrelated" {
-		t.Fatal("modified unrelated file")
-	}
-	// Simulate an interruption between two atomic file replacements.
-	putBytes(t, filepath.Join(folder, vaultFile), b.vault.makeHeader(true))
-	b.Close()
-	next := New()
-	next.Archived, next.Text = true, "Second legacy note"
-	nextPath := filepath.Join(folder, next.ID+".md")
-	putBytes(t, nextPath, encode(next))
-	if _, err = Open(dir, "wrong password", false); err == nil || !bytes.Equal(readBytes(t, nextPath), encode(next)) {
-		t.Fatal("resumed migration without authentication")
-	}
-	b, err = Open(dir, testPassword, false)
-	if err != nil || !same(b.notes[next.ID], next) || !same(b.notes[n.ID], n) ||
-		bytes.Contains(readBytes(t, nextPath), []byte(next.Text)) || b.vault.header[stateIndex] != 0 {
-		t.Fatal("failed to complete migration", err)
-	}
-	b.Close()
 }

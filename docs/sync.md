@@ -51,32 +51,14 @@ On desktop, choose the sync icon to check both destinations. If neither
 is set up, **Open Settings** leads to the repository and backup options.
 You can also close the dialog and continue working offline.
 
-### Upgrade a plaintext notebook
-
-1. Finish syncing your existing devices and close older clients. Keep a
-   protected backup until you have checked the upgrade. Update every device.
-2. Open Dense Notes and choose **Encrypt notes** after entering the same
-   password twice. It checks existing files before converting them. If
-   interrupted, reopen with the chosen password to finish. Let each device
-   finish upgrading before opening another one on the same branch.
-3. Check **Updated** for Git and any enabled backup. The first successful
-   sync adds an encrypted snapshot to the branch. It can also bring in
-   notes written by the previous version. Older clients cannot read the
-   new files. Verify a second device can unlock and see the changes.
-
-**Past Git commits, clones and old backups can remain readable.** Dense
-Notes does not rewrite history or securely erase old disk blocks. To keep
-plaintext history out of a new repository, first reconcile all devices.
-Then connect the upgraded notebook to a fresh private repository. Verify
-the new copy before retiring old copies, including backup version history.
-
 ## Set up Git sync
 
 Dense Notes connects directly to your repository through [go-git over SSH][git].
 It needs neither a system Git executable nor a running application server.
 
 1. Create a private repository, ideally empty. Reserve its `notes/` directory
-   for Dense Notes. The app preserves unrelated files outside that directory.
+   for Dense Notes. Start with an empty directory or a complete encrypted
+   notebook. The app preserves unrelated files outside that directory.
 2. Give each device its own SSH key with read and write access limited to this
    repository. Dense Notes requires a key without a passphrase. Keep the
    private key outside the repository. Register only the public key with the
@@ -158,9 +140,6 @@ both versions from either view until the usual Trash deadline.
 If a push was interrupted, sync again. Dense Notes checks which changes the
 server already accepted before applying later edits.
 
-Copies made by older clients with **(conflict copy)** in their titles lack
-a link to the original. Compare and move those copies to Trash manually.
-
 ## Export all notes as plaintext
 
 **Anyone who can open this ZIP can read all your notes.** Choose a private
@@ -185,11 +164,11 @@ no passwords, settings, SSH keys, Git history or vault header in this ZIP.
 Keep the adjacent `notes/images/` folder with the notes. Shared images
 appear only once and the Markdown uses relative links. Mermaid diagrams
 remain editable fenced code blocks.
-To use the files in Dense Notes again, follow the
-[restore steps](#restore-a-zip-safely) for a plaintext archive and choose
-a password. Protect or remove the plaintext ZIP after use.
 
-This action runs once. Automatic backups continue to use encrypted notes.
+A plaintext export is for reading in other tools. To bring back individual
+notes, paste their Markdown bodies into the editor and insert the pictures.
+Keep exports out of the live notebook directory. For a complete restore
+with metadata, use an [encrypted backup](#restore-a-zip-safely).
 
 ## Optional Google Drive backup
 
@@ -268,14 +247,14 @@ files cannot restore those images. Automatic backups include full copies.
 
 1. Download a copy of the ZIP. Keep your current notebook intact. Check the
    archive contains only regular note files, optional `images/` files
-   and the matching `vault` under `notes/`. Manual exports and older
-   backups have no vault header. If an encrypted backup is incomplete,
-   try an earlier backup or Git history.
+   and the matching `vault` under `notes/`. If an encrypted backup is
+   incomplete, try an earlier backup or Git revision. A manual plaintext
+   export cannot be opened as an encrypted notebook.
 2. Extract into a new, empty folder on desktop. For example, create
    `Recovered` in your home folder and verify it contains `notes/` directly.
 3. Launch Dense Notes with `DENSE_NOTES_HOME` pointing to `Recovered`.
-   Unlock with the original password. For a plaintext ZIP, set a password
-   to encrypt the extracted notes. Leave Git and Drive off while reviewing.
+   Unlock with the original password. Leave Git and Drive off while
+   reviewing.
 4. For individual notes, copy the Markdown bodies into new notes in the
    original notebook using the editor. Reattach images from a plaintext
    export of the recovered notes. To keep the recovered notebook
@@ -324,8 +303,8 @@ Start-Process .\out\dense-notes.exe -Wait
   set up with a different password, preserve its local edits first. Use
   a fresh notebook with the matching password and copy edits through the
   editor. There is no in-place password change. To start a separate
-  notebook with a new password, [export](#export-all-notes-as-plaintext),
-  restore in a new directory and use a fresh repository.
+  notebook with a new password, create it in an empty directory and use a
+  fresh repository. Copy the notes you want to keep through the editor.
 - **Missing image.** Check that the referenced file is available under
   `notes/images/`. Restore a complete matching backup in a separate folder
   if the original is missing. A broken link can prevent a complete export.

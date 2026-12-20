@@ -22,10 +22,8 @@ Drop in an image or choose **… → Insert image**.
 On desktop, browse tags on the left, search notes in the middle and edit
 on the right. On Android, tap a note to open it and use Back for the list.
 
-Dense Notes encrypts notes on the device, in new Git commits and in
+Dense Notes encrypts notes and images on the device, in Git and in
 automatic backups. **Manual plaintext exports are readable by anyone.**
-Older commits and backups can also contain plaintext.
-Read the [upgrade guide](docs/sync.md#protect-your-notes) before syncing.
 
 ## Guides
 

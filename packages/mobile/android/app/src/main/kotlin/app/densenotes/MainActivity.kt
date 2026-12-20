@@ -25,7 +25,7 @@ import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.Executors
 
-// Serialize opening, saving the device key and closing across activity recreation and upgrades.
+// Serialize opening, saving the device key and closing across activity recreation.
 private val opener = Executors.newSingleThreadExecutor()
 
 // Invoked by Go's independent backup worker. Open the completed archive before
@@ -108,7 +108,7 @@ class MainActivity : Activity() {
                 }
                 val create = setup.getOrElse {
                     AlertDialog.Builder(this).setTitle("Could not open notes").setMessage(it.message)
-                        .setPositiveButton("Close") { _, _ -> finish() }.setCancelable(false).show()
+                        .setPositiveButton("Close") { _, _ -> finish() }.setCancelable(false).privateDialog().show()
                     return@post
                 }
                 val form = Unlock(this, create) { password -> open(state, password, create) }
@@ -177,8 +177,8 @@ class MainActivity : Activity() {
                 else finish()
             }
             else -> {
-                if (current is Unlock && current.encrypting) {
-                    message("Please wait while your notes are encrypted.")
+                if (current is Unlock && current.creating) {
+                    message("Please wait while your notebook is created.")
                     return
                 }
                 getSystemService(AutofillManager::class.java)?.cancel()

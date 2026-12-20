@@ -170,10 +170,16 @@ func TestDeviceUnlockFailures(t *testing.T) {
 	record[len(record)-1] ^= 1
 	putBytes(t, path, record)
 	vaultPath := filepath.Join(b.dir, header)
-	for _, stale := range [][]byte{b.vault.makeHeader(false), b.vault.makeHeader(true), nil} {
+	otherVault, err := newVault([]byte(testPassword))
+	if err != nil {
+		t.Fatal(err)
+	}
+	unsupported := bytes.Clone(b.vault.header)
+	unsupported[reservedIndex] = 1
+	for _, stale := range [][]byte{otherVault.header, unsupported, nil} {
 		putBytes(t, vaultPath, stale)
 		if _, err := OpenRemembered(b.dir, key, nil); !errors.Is(err, errDevice) {
-			t.Fatal("accepted a stale or migrating notebook")
+			t.Fatal("accepted a stale or unsupported notebook")
 		}
 	}
 	putBytes(t, vaultPath, b.vault.header)

@@ -114,28 +114,20 @@ func TestArchivesWithImagesAndMermaid(t *testing.T) {
 		if err != nil || bytes.Contains(md, []byte("flowchart LR")) != plain {
 			t.Fatal("wrong diagram format", err)
 		}
-		dir := t.TempDir()
-		count := 4
-		password := testPassword
 		if plain {
-			count = 3
-			password = "newly restored archive"
-		}
-		if len(z.File) != count {
-			t.Fatal("unexpected files", len(z.File))
-		}
-		for _, entry := range z.File {
-			file := filepath.Join(dir, entry.Name)
-			if err := os.MkdirAll(filepath.Dir(file), 0700); err != nil {
-				t.Fatal(err)
+			if len(z.File) != 3 || !bytes.Equal(md, encode(n)) {
+				t.Fatal("unexpected plaintext export")
 			}
-			data, err := fs.ReadFile(z, entry.Name)
-			if err != nil {
-				t.Fatal(err)
-			}
-			putBytes(t, file, data)
+			continue
 		}
-		restored, err := Open(dir, password, plain)
+		if len(z.File) != 4 {
+			t.Fatal("unexpected backup entries", len(z.File))
+		}
+		dir := t.TempDir()
+		if err := os.CopyFS(dir, z); err != nil {
+			t.Fatal(err)
+		}
+		restored, err := Open(dir, testPassword, false)
 		if err != nil {
 			t.Fatal(err)
 		}

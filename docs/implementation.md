@@ -199,8 +199,7 @@ Hidden notes and dialogs block imports. GLFW requires local file URIs.
 
 A snapshot collects unique links across all its notes. The workers read
 one image at a time. Backups contain full encrypted files. Manual exports
-write original bytes in chunks beside the Markdown. An import of a
-plaintext archive checks images before starting resumable encryption.
+write original bytes in chunks beside the Markdown.
 Removing a link can remove an unreferenced image from a later snapshot.
 Local encrypted copies remain available for undo and recovery.
 
@@ -270,14 +269,14 @@ available and retries on the next unlock.
 [The vault](../packages/notebook/vault.go) derives a 256-bit AES key with
 Argon2id using the second [RFC 9106 profile][argon]. Version 1 fixes the
 cost at 64 MiB, three passes and four lanes with a random 16-byte salt.
-The `notes/vault` header authenticates the version, salt and migration state
-with AES-GCM, so an empty notebook also requires the right password.
+The `notes/vault` header authenticates the version, salt and a reserved
+zero byte with AES-GCM. Even an empty notebook requires the right password.
 [Go's random-nonce GCM][gcm] prepends a fresh 12-byte nonce to each
 ciphertext and includes a 16-byte authentication tag.
 
 Each note has a binary version prefix. The prefix and filename serve as
-authenticated data. The encrypted payload contains the previous UTF-8
-format, a JSON metadata line between two `---` lines followed by Markdown.
+authenticated data. The UTF-8 payload contains a JSON metadata line
+between two `---` lines followed by Markdown.
 The reader checks that the UUID matches the filename. It preserves the
 body's line endings across restart, Git and export. Editors treat CRLF
 as one newline and use LF when saving edits.
@@ -286,13 +285,13 @@ the app retains the password in memory to derive a key for another device's
 branch salt. Closing clears the session password buffer and releases the
 index and keys. Managed runtimes can retain other copies in memory.
 
-Setup validates all files, writes an authenticated migration marker and
-replaces plaintext files one at a time. After an interruption the same
-password unlocks the mixed directory to finish conversion. Setup also
-cleans up old temporary saves and ZIPs left by interrupted writes. Completed
-notebooks reject plaintext. Workers start only after successful opening.
+The app creates a vault only when `notes/` is absent or empty. It writes
+the authenticated header before saving the first note. A populated
+directory without its header fails closed and the files stay unchanged.
+Only encrypted files are accepted as notes, locally and over Git.
+Workers start only after successful opening.
 Android uses [system Autofill][fill] for the setup and unlock fields.
-See [password setup and upgrade](sync.md#protect-your-notes).
+See [password setup](sync.md#protect-your-notes).
 
 A save encrypts in memory and writes a temporary file alongside the
 destination, flushes and closes it, then renames it into place. Only a
@@ -358,9 +357,7 @@ no plaintext fallback key. See [automatic unlock][automatic] for recovery.
 [The Git client](../packages/notebook/git.go) uses go-git over SSH. Each
 repository and branch pair has a local baseline commit ID and an
 [encrypted object cache](../packages/notebook/git_objects.go). The storer
-authenticates objects against their Git IDs. This also covers fetched
-history from before encryption. Upgrade preserves the old baseline before
-removing the former bare cache's object store. Later launches can fetch
+authenticates objects against their Git IDs. Later launches can fetch
 incrementally. Authentication uses a dedicated SSH private key.
 
 [Host checks](../packages/notebook/ssh.go) honor previous pins and
@@ -373,16 +370,16 @@ branch and key. See [first connection precautions](sync.md#set-up-git-sync).
    incoming tree directly without checking out files or executing hooks.
 2. Authenticate the branch header and notes before merging. The first
    writer supplies the vault. Each device can use its own salt locally
-   and the common branch salt for Git. Reject a changed or missing header
-   after the branch has been encrypted. Preserve other top-level
-   entries by Git object ID. If a previously synced branch disappears or
-   its tip no longer descends from the last shared commit, stop the sync.
+   and the common branch salt for Git. Reject populated note trees without
+   a header and reject changes to an established header. Preserve other
+   top-level entries by Git object ID. If a previously synced branch goes
+   missing or diverges from the last shared commit, stop the sync.
 3. Compare the local notes and the incoming notes with that shared version.
    Apply independent changes by UUID. Keep both divergent edits as separate
    notes linked by an encrypted original ID. Keep an edit when the other
    copy was permanently deleted.
-4. Save the reconciled files locally. If the snapshot differs from the
-   incoming tree or the tip needs encryption, commit on the fetched tip.
+4. Save the reconciled files locally. Commit on the fetched tip when the
+   snapshot differs from the incoming tree or the branch needs a vault.
    Keep exact blob IDs for unchanged encrypted notes. Only new or changed
    notes need fresh ciphertext. Git can track changes by file while Dense
    Notes handles comparisons after decryption.

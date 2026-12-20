@@ -7,10 +7,8 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"unicode/utf8"
 
@@ -20,12 +18,12 @@ import (
 // Version 1 fixes the KDF parameters, so untrusted input cannot request
 // arbitrary memory or CPU costs. NULs tell Git to treat these files as binary.
 const (
-	vaultFile   = "vault"
-	vaultMagic  = "Dense Notes\x00v1"
-	noteMagic   = "Dense Note\x00v1"
-	saltSize    = 16
-	stateIndex  = len(vaultMagic) + saltSize
-	gcmOverhead = 12 + 16 // Random nonce and authentication tag.
+	vaultFile     = "vault"
+	vaultMagic    = "Dense Notes\x00v1"
+	noteMagic     = "Dense Note\x00v1"
+	saltSize      = 16
+	reservedIndex = len(vaultMagic) + saltSize
+	gcmOverhead   = 12 + 16 // Random nonce and authentication tag.
 )
 
 type vault struct {
@@ -63,32 +61,27 @@ func newVault(password []byte) (*vault, error) {
 	if err != nil {
 		return nil, err
 	}
-	v := &vault{header: append([]byte(vaultMagic), salt...), aead: aead}
-	v.header = v.makeHeader(true)
-	return v, nil
+	// Authenticate the v1 prefix, including its reserved zero byte, even
+	// when the notebook contains no notes.
+	prefix := append(append([]byte(vaultMagic), salt...), 0)
+	header := append(prefix, aead.Seal(nil, nil, nil, prefix)...)
+	return &vault{header: header, aead: aead}, nil
 }
 
-// The header authenticates the version, salt and migration state even with
-// zero notes. There is no stored password or wrapped key.
-func (v *vault) makeHeader(migrating bool) []byte {
-	prefix := bytes.Clone(v.header[:len(vaultMagic)+saltSize])
-	if migrating {
-		prefix = append(prefix, 1)
-	} else {
-		prefix = append(prefix, 0)
-	}
-	return append(prefix, v.aead.Seal(nil, nil, nil, prefix)...)
+func validHeader(header []byte) bool {
+	return len(header) == reservedIndex+1+gcmOverhead &&
+		bytes.HasPrefix(header, []byte(vaultMagic)) && header[reservedIndex] == 0
 }
 
 func unlockVault(password, header []byte) (*vault, error) {
-	if len(header) != stateIndex+1+gcmOverhead || !bytes.HasPrefix(header, []byte(vaultMagic)) || header[stateIndex] > 1 {
+	if !validHeader(header) {
 		return nil, errors.New("invalid or unsupported Dense Notes vault")
 	}
-	aead, err := derive(password, header[len(vaultMagic):stateIndex])
+	aead, err := derive(password, header[len(vaultMagic):reservedIndex])
 	if err != nil {
 		return nil, err
 	}
-	if _, err = aead.Open(nil, nil, header[stateIndex+1:], header[:stateIndex+1]); err != nil {
+	if _, err = aead.Open(nil, nil, header[reservedIndex+1:], header[:reservedIndex+1]); err != nil {
 		return nil, errors.New("incorrect password or damaged notebook header")
 	}
 	return &vault{header: header, aead: aead}, nil
@@ -140,9 +133,6 @@ func (b *Book) remoteVault(header []byte) (*vault, error) {
 	if err != nil {
 		return nil, fmt.Errorf("Git notebook: %w", err)
 	}
-	if v.header[stateIndex] != 0 {
-		return nil, errors.New("incomplete Git notebook migration")
-	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.closed {
@@ -152,12 +142,20 @@ func (b *Book) remoteVault(header []byte) (*vault, error) {
 	return v, nil
 }
 
-// NeedsSetup never creates a directory or changes a notebook. The caller
-// must explicitly request setup, which also covers older plaintext files.
+// NeedsSetup allows setup only in a new or empty notes directory.
+// A missing header in a populated notebook requires recovery.
 func NeedsSetup(dir string) (bool, error) {
-	info, err := os.Lstat(filepath.Join(dir, "notes", vaultFile))
+	folder := filepath.Join(dir, "notes")
+	info, err := os.Lstat(filepath.Join(folder, vaultFile))
 	if errors.Is(err, os.ErrNotExist) {
-		return true, nil
+		files, err := os.ReadDir(folder)
+		if errors.Is(err, os.ErrNotExist) || err == nil && len(files) == 0 {
+			return true, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		return false, errors.New("missing notebook header, restore the matching notes/vault from an encrypted backup")
 	}
 	if err != nil {
 		return false, err
@@ -179,27 +177,26 @@ func (b *Book) load(setup bool) error {
 	path := filepath.Join(b.Folder(), vaultFile)
 	if setup {
 		b.vault, err = newVault(b.password)
-	} else {
-		var data []byte
-		data, err = os.ReadFile(path)
-		if err == nil {
-			b.vault, err = unlockVault(b.password, data)
+		if err != nil {
+			return err
 		}
-	}
-	if err != nil {
-		return err
-	}
-	migrating := setup || b.vault.header[stateIndex] == 1
-	if setup {
 		if err := os.MkdirAll(b.Folder(), 0700); err != nil {
 			return err
 		}
+		return atomicWrite(path, b.vault.header)
+	}
+	header, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	b.vault, err = unlockVault(b.password, header)
+	if err != nil {
+		return err
 	}
 	files, err := os.ReadDir(b.Folder())
 	if err != nil {
 		return err
 	}
-	var legacy []Note
 	for _, file := range files {
 		name := file.Name()
 		if !strings.HasSuffix(name, ".md") {
@@ -212,94 +209,11 @@ func (b *Book) load(setup bool) error {
 		if err != nil {
 			return err
 		}
-		var n Note
-		if migrating && bytes.HasPrefix(data, []byte("---")) {
-			n, err = decode(name, data)
-			legacy = append(legacy, n)
-		} else if setup {
-			return fmt.Errorf("cannot migrate %q, check the file or restore the matching notes/vault", name)
-		} else {
-			n, err = b.vault.open(name, data)
-		}
+		n, err := b.vault.open(name, data)
 		if err != nil {
 			return err
 		}
 		b.notes[n.ID] = n
-	}
-	if !migrating {
-		return nil
-	}
-	images, err := b.checkImages(setup)
-	if err != nil {
-		return err
-	}
-
-	// Validate everything before making changes. A crash leaves an
-	// authenticated marker and individually readable old or new files.
-	if setup {
-		if err := atomicWrite(path, b.vault.header); err != nil {
-			return err
-		}
-	}
-	for _, n := range legacy {
-		if err := b.write(n); err != nil {
-			return err
-		}
-	}
-	for _, path := range images {
-		raw, err := b.readImage(path)
-		if err != nil {
-			return err
-		}
-		if err = atomicWrite(filepath.Join(b.Folder(), path), b.vault.sealImage(path, raw)); err != nil {
-			return err
-		}
-	}
-	if err := discardOldTemps(b.Folder(), `^\.save-[0-9]{1,10}$`, "---\n{\"ID\":\""); err != nil {
-		return err
-	}
-	if err := discardOldTemps(b.dir, `^\.backup-[0-9]{1,10}\.zip$`, "PK\x03\x04"); err != nil {
-		return err
-	}
-	if err := migrateGitCaches(b.dir); err != nil {
-		return err
-	}
-	b.vault.header = b.vault.makeHeader(false)
-	return atomicWrite(path, b.vault.header)
-}
-
-// An interrupted pre-upgrade save or upload can leave a plaintext scratch
-// file behind. Apply the old writer's deferred cleanup only to its reserved
-// os.CreateTemp names, after validating and converting the durable copies.
-func discardOldTemps(dir, pattern, prefix string) error {
-	match := regexp.MustCompile(pattern)
-	files, err := os.ReadDir(dir)
-	if err != nil {
-		return err
-	}
-	for _, file := range files {
-		if !file.Type().IsRegular() || !match.MatchString(file.Name()) {
-			continue
-		}
-		path := filepath.Join(dir, file.Name())
-		f, err := os.Open(path)
-		if err != nil {
-			return err
-		}
-		header, err := io.ReadAll(io.LimitReader(f, 80))
-		f.Close()
-		if err != nil {
-			return err
-		}
-		// An old backup starts with a local ZIP entry for notes/<uuid>.md.
-		if strings.HasPrefix(string(header), prefix) &&
-			(!strings.HasSuffix(path, ".zip") || len(header) >= 75 &&
-				string(header[30:36]) == "notes/" && validID(string(header[36:72])) &&
-				string(header[72:75]) == ".md") {
-			if err := os.Remove(path); err != nil {
-				return err
-			}
-		}
 	}
 	return nil
 }

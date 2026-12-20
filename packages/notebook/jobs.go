@@ -219,16 +219,14 @@ func OpenApp(dir, password string, setup bool, upload Upload) (*Book, error) {
 }
 
 func openApp(dir string, password []byte, setup bool, upload Upload) (*Book, error) {
-	_, err := os.Stat(filepath.Join(dir, "notes"))
-	first := errors.Is(err, os.ErrNotExist)
 	b, err := openBook(dir, password, setup)
 	if err != nil {
 		return nil, err
 	}
-	if first || isPreviousWelcome(b.notes[welcomeID]) {
+	if setup || isPreviousWelcome(b.notes[welcomeID]) {
 		// Failure to refresh an old example must never block access to
 		// existing notes. The old guide stays intact for the next open.
-		if err := b.writeWelcome(); err != nil && first {
+		if err := b.writeWelcome(); err != nil && setup {
 			b.Close()
 			return nil, err
 		}
@@ -241,7 +239,7 @@ func openApp(dir string, password []byte, setup bool, upload Upload) (*Book, err
 // know the original built-in guide. Use that one common ancestor to avoid
 // reviving a deleted guide or treating the default text as a new edit.
 func (b *Book) firstSyncBase(base, remote revision) map[string]Note {
-	if base.hash.IsZero() && b.notes[welcomeID].ID != "" && (remote.vault != nil || len(remote.notes) != 0) {
+	if base.hash.IsZero() && b.notes[welcomeID].ID != "" && remote.vault != nil {
 		return map[string]Note{welcomeID: initialWelcome()}
 	}
 	return base.notes

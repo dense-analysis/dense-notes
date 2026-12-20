@@ -19,7 +19,7 @@ import (
 )
 
 // Read one line only on explicit request. Refuse terminals, which could echo
-// the password, and never use piped input to create or migrate a notebook.
+// the password, and never use piped input to create a notebook.
 func pipedPassword(input *os.File) (string, error) {
 	info, err := input.Stat()
 	if err != nil || info.Mode()&os.ModeNamedPipe == 0 {
@@ -43,7 +43,7 @@ func requestPassword(w fyne.Window, fromPipe bool, previous error) {
 	open := func(password string, method unlockMethod) {
 		progress := "Unlocking notes…"
 		if setup {
-			progress = "Encrypting notes…"
+			progress = "Creating notebook…"
 		}
 		openNotebook(w, progress, method, func() (*notebook.Book, error) {
 			return notebook.OpenDesktop(password, setup)
@@ -147,9 +147,9 @@ func passwordForm(w fyne.Window, setup bool, previous error, submit func(string)
 	description := "Enter your notebook password or paste it from your password manager."
 	height := float32(345)
 	if setup {
-		title, action = "Protect your notes", "Encrypt notes"
+		title, action = "Protect your notes", "Create notebook"
 		description = "Choose at least 12 characters. Use the same password on every device you sync."
-		height = 495
+		height = 455
 	}
 	logo := canvas.NewImageFromResource(icons.Resource("logo"))
 	logo.SetMinSize(fyne.NewSquareSize(34))
@@ -162,7 +162,6 @@ func passwordForm(w fyne.Window, setup bool, previous error, submit func(string)
 		form.Add(inset(8, 0, 0, 0, heading("Confirm password", 13, ink)))
 		form.Add(confirm)
 		form.Add(inset(8, 0, 0, 0, hint("Save this password in a password manager. Dense Notes cannot recover it.")))
-		form.Add(hint("Existing notes will be encrypted. Older backups and Git history can still contain readable copies."))
 	}
 
 	form.Add(inset(6, 0, 0, 0, hint("This computer will remember the unlock key when secure storage is available.")))

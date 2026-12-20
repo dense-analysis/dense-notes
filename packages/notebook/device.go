@@ -1,7 +1,6 @@
 package notebook
 
 import (
-	"bytes"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
@@ -43,7 +42,7 @@ func DeviceID(dir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if len(header) != stateIndex+1+gcmOverhead || !bytes.HasPrefix(header, []byte(vaultMagic)) || header[stateIndex] != 0 {
+	if !validHeader(header) {
 		return "", errDevice
 	}
 	return deviceID(dir, header)
@@ -134,7 +133,6 @@ func OpenRemembered(dir string, key []byte, upload Upload) (*Book, error) {
 		return nil, err
 	}
 	defer clear(password)
-	// Use normal vault authentication. Never set up or convert a notebook
-	// based on a credential retrieved from another session.
+	// A saved credential can only open an existing, authenticated vault.
 	return openApp(dir, password, false, upload)
 }

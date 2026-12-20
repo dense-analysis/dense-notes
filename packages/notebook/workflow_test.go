@@ -6,7 +6,7 @@ import (
 	"image"
 	"image/color"
 	"image/gif"
-	"os"
+	"io/fs"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -114,15 +114,6 @@ func TestRememberedSyncConflictAndRecovery(t *testing.T) {
 	if err != nil || len(z.File) != 4 {
 		t.Fatal("expected two Markdown files and both originals", err)
 	}
-	dir := t.TempDir()
-	if err := os.CopyFS(dir, z); err != nil {
-		t.Fatal(err)
-	}
-	restored, err := Open(dir, "different restore password", true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer restored.Close()
 	for _, tc := range []struct {
 		view, text, path string
 		image            []byte
@@ -130,10 +121,10 @@ func TestRememberedSyncConflictAndRecovery(t *testing.T) {
 		{"All notes", rightText, rightPath, other.Bytes()},
 		{"Trash", leftText, leftPath, original},
 	} {
-		for _, b := range []*Book{peer, local, restored} {
+		for _, b := range []*Book{peer, local} {
 			notes := b.List(tc.view, "Lake itinerary")
 			if len(notes) != 1 || notes[0].HasConflict || notes[0].Text != tc.text {
-				t.Fatalf("wrong %s version after sync or restore: %+v", tc.view, notes)
+				t.Fatalf("wrong %s version after sync: %+v", tc.view, notes)
 			}
 			n := notes[0]
 			if markdown.ChecklistSummary(n.Text) != "1 of 2 checked" || !strings.Contains(n.Text, "width=65%") ||
@@ -154,6 +145,15 @@ func TestRememberedSyncConflictAndRecovery(t *testing.T) {
 			checkEncrypted(readBytes(t, filepath.Join(b.Folder(), name)))
 			if b == peer {
 				checkEncrypted([]byte(gitCommand(t, repository, "show", "main:notes/"+name)))
+				continue
+			}
+			md, err := fs.ReadFile(z, "notes/"+name)
+			if err != nil || !bytes.Equal(md, encode(n)) {
+				t.Fatal("wrong exported Markdown for "+tc.view, err)
+			}
+			picture, err := fs.ReadFile(z, "notes/"+tc.path)
+			if err != nil || !bytes.Equal(picture, tc.image) {
+				t.Fatal("wrong exported image for "+tc.view, err)
 			}
 		}
 	}

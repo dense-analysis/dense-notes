@@ -152,6 +152,8 @@ class SmokeTest : Instrumentation() {
             val form = Unlock(context, setup) { submitted = it }
             val labels = form.descendants().filterIsInstance<TextView>().map { it.text.toString() }.toList()
             check(labels.any { "automatically" in it } && labels.none { "forget" in it.lowercase() })
+            check((if (setup) "Create notebook" else "Unlock") in labels)
+            if (setup) check(labels.any { "password manager" in it } && labels.any { "encrypt" in it })
             val fields = form.descendants().filterIsInstance<EditText>().toList()
             check(fields.size == if (setup) 2 else 1)
             for (field in fields) {
@@ -168,10 +170,33 @@ class SmokeTest : Instrumentation() {
             }
             fields.forEach { it.autofill(AutofillValue.forText(PASSWORD)) }
             fields.last().onEditorAction(EditorInfo.IME_ACTION_DONE)
-            check(submitted == PASSWORD)
+            check(submitted == PASSWORD && form.creating == setup)
             form.commitAutofill()
+            check(!form.creating)
             check(fields.all { it.isEnabled && it.autofillValue?.textValue?.toString() == PASSWORD })
         }
+    }
+
+    private fun unencryptedNote(folder: File): File {
+        val id = UUID.randomUUID()
+        return File(folder, "notes/$id.md").apply {
+            writeText("---\n{\"ID\":\"$id\"}\n---\nPrivate fixture")
+        }
+    }
+
+    private fun encryptedSetup(folder: File, uploader: Uploader) {
+        val dir = folder.absolutePath
+        check(Mobile.needsSetup(dir))
+        val notes = File(folder, "notes")
+        check(notes.mkdir() && Mobile.needsSetup(dir))
+        val file = unencryptedNote(folder)
+        val original = file.readBytes()
+        check(runCatching { Mobile.needsSetup(dir) }.isFailure)
+        for (setup in listOf(true, false)) {
+            check(runCatching { Mobile.open(dir, PASSWORD, setup, uploader).close() }.isFailure)
+            check(notes.listFiles()?.single() == file && file.readBytes().contentEquals(original))
+        }
+        check(file.delete() && Mobile.needsSetup(dir))
     }
 
     private fun savedUnlock(folder: File, uploader: Uploader) {
@@ -209,6 +234,10 @@ class SmokeTest : Instrumentation() {
             check(info.blockModes.toList() == listOf("GCM"))
             check(wrapped.length() == 60L && PASSWORD !in wrapped.readText() && PASSWORD !in record.readText())
             val saved = wrapped.readBytes()
+            // Reject a stray plaintext note without discarding a working device key.
+            val stray = unencryptedNote(folder)
+            check(local.openIfSaved(dir, uploader) == null)
+            check(stray.readText().endsWith("Private fixture") && stray.delete())
             val reopened = checkNotNull(DeviceUnlock(targetContext, alias).openIfSaved(dir, uploader))
             try {
                 check("Simple text" in reopened.list("#test", "Offline check"))
@@ -1067,7 +1096,7 @@ class SmokeTest : Instrumentation() {
             }
             renderFailure?.let { throw it }
             check("- [x] Done" in edited)
-            check(Mobile.needsSetup(folder.absolutePath))
+            encryptedSetup(folder, uploader)
             val client = Mobile.open(folder.absolutePath, PASSWORD, true, uploader)
             try {
                 welcome(client)

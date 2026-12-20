@@ -22,7 +22,7 @@ private const val TAG_BITS = 128
 
 // One installation has one notebook. The Keystore key stays on this device.
 // The wrapped device secret is separate from Go's encrypted unlock record.
-// Call from the same serial worker that opens and upgrades the notebook.
+// Call from the same serial worker that opens and closes the notebook.
 internal class DeviceUnlock(context: Context, private val alias: String = "dense-notes-unlock-v1") {
     private val record by lazy { AtomicFile(File(context.noBackupFilesDir, alias)) }
     private fun store() = KeyStore.getInstance(STORE).apply { load(null) }

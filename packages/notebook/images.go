@@ -10,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 
 	"dense.notes/packages/markdown"
 	"dense.notes/packages/pictures"
@@ -111,46 +110,6 @@ func (b *Book) Image(path string) ([]byte, error) {
 		return nil, err
 	}
 	return v.openImage(path, data)
-}
-
-// Validate a plaintext export or an interrupted conversion one file at a
-// time. Only after the entire preflight succeeds is the marker written.
-func (b *Book) checkImages(setup bool) ([]string, error) {
-	dir, err := b.imageDir(false)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	files, err := os.ReadDir(dir)
-	if err != nil {
-		return nil, err
-	}
-	var plain []string
-	for _, entry := range files {
-		name := entry.Name()
-		if name == ".gitattributes" || strings.HasPrefix(name, ".save-") {
-			continue
-		}
-		path := "images/" + name
-		data, err := b.readImage(path)
-		if err != nil {
-			return nil, err
-		}
-		if bytes.HasPrefix(data, []byte(imageMagic)) && !setup {
-			if _, err = b.vault.openImage(path, data); err != nil {
-				return nil, err
-			}
-			continue
-		}
-		ext, err := pictures.Validate(data)
-		if err != nil || !strings.HasSuffix(name, "."+ext) {
-			return nil, fmt.Errorf("cannot migrate %s, check the file or restore notes/vault", path)
-		}
-		plain = append(plain, path)
-	}
-	return plain, nil
 }
 
 // Snapshot references include archived, conflicting and trashed notes. Images

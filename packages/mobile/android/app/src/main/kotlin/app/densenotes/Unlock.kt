@@ -26,8 +26,8 @@ internal class Unlock(context: Context, private val setup: Boolean, private val 
     private val password = field(R.id.password, if (setup) "New password" else "Password")
     private val confirm = if (setup) field(R.id.confirm_password, "Confirm password") else null
     private val status = context.label("", 15, danger)
-    private val button = context.button(if (setup) "Encrypt notes" else "Unlock", ::submit)
-    val encrypting get() = setup && !button.isEnabled
+    private val button = context.button(if (setup) "Create notebook" else "Unlock", ::submit)
+    val creating get() = setup && !button.isEnabled
 
     init {
         isFillViewport = true
@@ -36,14 +36,14 @@ internal class Unlock(context: Context, private val setup: Boolean, private val 
             pad(24, 24)
             addView(context.label(if (setup) "Protect your notes" else "Unlock Dense Notes", 24, bold = true))
             if (setup) {
-                addView(context.label("Use at least 12 characters and the same password on all synced devices. " +
-                    "Save it in a password manager. There is no password reset.", 16).apply { pad(0, 12) })
-                addView(context.label("This encrypts existing notes on this device. Earlier backups and Git history " +
-                    "may still contain readable copies.", 14, neutral).apply { pad(0, 6) })
+                addView(context.label("Choose a password of at least 12 characters to encrypt your notes. " +
+                    "Use the same password on every device you sync.", 16).apply { pad(0, 12) })
+                addView(context.label("Save the password in a password manager. Dense Notes cannot recover it.",
+                    14, neutral).apply { pad(0, 6) })
                 password.imeOptions = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING or EditorInfo.IME_ACTION_NEXT
                 password.nextFocusForwardId = R.id.confirm_password
             }
-            addView(context.label("This device will open your notes automatically. " +
+            addView(context.label("This device opens your notes automatically when secure storage is available. " +
                 "Use a screen lock to protect access.", 14, neutral).apply { pad(0, 6) })
             for (input in listOfNotNull(password, confirm)) {
                 addView(input, LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(12) })
@@ -84,7 +84,7 @@ internal class Unlock(context: Context, private val setup: Boolean, private val 
         }
         setBusy(true)
         status.setTextColor(neutral)
-        status.text = if (setup) "Encrypting notes…" else "Unlocking…"
+        status.text = if (setup) "Creating notebook…" else "Unlocking…"
         open(secret)
     }
 

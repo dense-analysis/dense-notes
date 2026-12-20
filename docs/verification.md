@@ -4,6 +4,30 @@ This page records which checks ran for each Dense Notes build and how
 to repeat the checks. See [Build Dense Notes](build.md) for the required
 tools and [How Dense Notes works](implementation.md) for the source history.
 
+## Encrypted notebooks
+
+Tests created new notebooks in absent and empty directories. A populated
+directory missing its vault header refused setup and left its files alone.
+A Git branch containing plaintext notes stopped sync before merging or
+pushing. We also checked encrypted backup recovery, Git conflicts and
+the contents of the streamed Markdown and image export.
+
+We exchanged encrypted notebooks with build `ab4363a` in both directions.
+The saved device key, original image bytes and CRLF text survived restart.
+The tests used temporary directories, repositories and credentials.
+
+On an Android 10 emulator we created a note in the previous encrypted
+APK and installed the new build over it. The emulator exited during the
+first verification run. After a full reboot with the same data, the
+activity showed the saved note without displaying a password field.
+We used a disposable Android Keystore and a debug signing key.
+
+The Android smoke suite and Git over SSH round trip passed. Setup refused
+a populated folder without a header. Adding a plaintext note to a valid
+vault blocked opening it. Removing that file restored automatic unlock
+with the original Keystore entry. APK signature and 16 KiB alignment
+checks passed. Android lint reported nine existing warnings and no errors.
+
 ## Automatic unlock and editing
 
 We used a private D-Bus session and a test Secret Service under Weston.
@@ -295,9 +319,9 @@ go test -run '^$' -bench '^BenchmarkWindowResize$' -benchmem ./cmd/dense-notes
 The [workflow tests](../packages/notebook/workflow_test.go) restart an
 offline device using its saved key. Two clients edit a shared note with
 different images and Mermaid source, then sync over SSH. They resolve
-the conflict, restart and export the notebook. Restoring with a different
-password recovers both the chosen and trashed versions with the expected
-formatting, image widths and byte-identical originals. Another test edits
+the conflict, restart and export the notebook. The ZIP contains both
+the chosen and trashed versions with their formatting, image widths
+and byte-identical originals. Another test edits
 a linked copy during resolution and checks both orders of pushing to Git.
 
 Desktop tests also switch between the table, diagram viewer and Markdown
@@ -349,7 +373,7 @@ See [pictures](writing.md#add-and-view-pictures),
 
 - Go tests covered six raster formats, dimensions and file size limits,
   path validation, authenticated storage, offline reopen and corruption.
-  Plaintext exports and encrypted backups restored original images and
+  Plaintext exports and encrypted backups contained original images and
   editable diagrams. Repeated references produced one file per image.
 - Two clients synced via loopback SSH using encrypted Git blobs, simulated
   LFS objects and fallback on an unavailable LFS upload. Resizing changed
@@ -405,9 +429,9 @@ We tested the [one-time export](sync.md#export-all-notes-as-plaintext)
 with temporary notebooks and synthetic data.
 
 - The shared tests covered duplicate titles, archived and trashed notes,
-  edits during export and recovery with a new password. Both sides of an
-  unresolved conflict were still linked after recovery. Simulating a full
-  destination stopped the writer during the first large note. Retrying
+  edits during export and metadata for unresolved conflicts. We compared
+  each exported file with the original. Simulating a full destination
+  stopped the writer during the first large note. Retrying
   succeeded. The mobile binding forwarded write errors and progress.
 - With sixteen 4 MiB bodies, the destination had received 27,873,280 bytes
   halfway through and 55,780,288 bytes at completion. We read all entries
@@ -429,12 +453,12 @@ We used temporary notebooks, loopback SSH repositories and test keys. See
 
 - Go tests, vet and race checks passed. Tests covered offline restart,
   wrong passwords with and without notes, exact spaces and Unicode,
-  modified or renamed ciphertext, rejection of plaintext after setup,
-  legacy conversion, an interrupted upgrade and backup ZIP recovery.
+  modified or renamed ciphertext, rejection of plaintext during setup
+  and restart, and encrypted backup ZIP recovery.
 - Two independent clients running their automatic workers synced without
   manual requests. Changing one note produced one changed Git path.
-  Tests verified unchanged blob reuse, wrong-password rejection, preservation
-  of offline deletions during upgrade and encryption of legacy Git objects.
+  Tests verified unchanged blob reuse, wrong-password rejection, encrypted
+  object caching and rejection of plaintext notes on the branch.
   An unavailable or stalled backup left editing and Git available.
 - A conflict survived restart and appeared on both devices. Selecting the
   other device's version synced that choice, left the other version in

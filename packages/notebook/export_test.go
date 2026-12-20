@@ -26,15 +26,16 @@ func TestPlaintextExport(t *testing.T) {
 		n.Archived, n.Trashed, n.Pinned = i == 1, i == 2, i == 0
 		originals = append(originals, save(t, b, n))
 	}
-	// Include both sides of an unresolved conflict. A restored notebook
-	// should still offer the picker with the same pair of versions.
+	// Include both sides of an unresolved conflict with their metadata.
 	stale := originals[0]
 	originals[0] = save(t, b, stale)
 	stale.Text = "Conflicting itinerary"
 	other := save(t, b, stale)
 	other.HasConflict = false // Derived by the UI, absent from the file.
 	originals = append(originals, other)
-	versions := b.Conflicts(stale.ID)
+	if len(b.Conflicts(stale.ID)) != 2 || other.ConflictOf != stale.ID {
+		t.Fatal("expected both versions in the exported snapshot")
+	}
 	var dst bytes.Buffer
 	var reports []int
 	err := b.ExportPlaintext(&dst, func(done, total int) {
@@ -80,18 +81,8 @@ func TestPlaintextExport(t *testing.T) {
 			t.Fatal("export replaced an encrypted note")
 		}
 	}
-	restored, err := Open(dir, "new independent passphrase", true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer restored.Close()
-	if len(versions) != 2 || !slices.EqualFunc(restored.Conflicts(stale.ID), versions, same) {
-		t.Fatal("lost conflict while exporting or restoring")
-	}
-	for _, n := range originals {
-		if !same(restored.notes[n.ID], n) {
-			t.Fatal("lost note during re-import", n.ID)
-		}
+	if _, err := Open(dir, testPassword, true); err == nil {
+		t.Fatal("opened plaintext export as a live notebook")
 	}
 	b.Close()
 	if err := b.ExportPlaintext(io.Discard, nil); !errors.Is(err, errClosed) {

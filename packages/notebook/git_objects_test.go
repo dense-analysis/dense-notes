@@ -16,7 +16,7 @@ func TestEncryptedObjectCache(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	secret := []byte("Legacy note contents")
+	secret := []byte("Private Git object")
 	hash, err := putBlob(repo, secret)
 	if err != nil {
 		t.Fatal(err)

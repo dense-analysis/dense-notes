@@ -36,8 +36,7 @@ func (b *Book) ExportPlaintext(dst io.Writer, progress func(done, total int)) er
 			progress(i, len(notes))
 		}
 		// IDs are canonical UUIDs, independent of duplicate titles or
-		// path separators. The resulting folder can be opened as a legacy
-		// notebook and encrypted with a new password.
+		// path separators. Each exported file is readable Markdown.
 		header := &zip.FileHeader{Name: "notes/" + n.ID + ".md", Method: zip.Deflate}
 		header.SetMode(0600)
 		entry, err := archive.CreateHeader(header)

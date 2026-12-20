@@ -184,7 +184,7 @@ func encode(n Note) []byte {
 	return append(frontMatter(n), n.Text...)
 }
 
-// A peer or legacy import can replace content without changing Updated.
+// A peer can replace content without changing Updated.
 // Compare the exact version loaded by the editor, including metadata, even
 // when devices have independently encrypted the same note.
 func revisionID(plain []byte) string {
