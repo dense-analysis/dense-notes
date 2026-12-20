@@ -57,6 +57,12 @@ unlock** to try the wallet again. You can also enter the notebook
 password for this session. After you decline access, Dense Notes leaves
 your saved key alone and waits until the next launch to ask again.
 
+If the app cannot save access, a notice appears above the editor. You can
+dismiss it and keep writing. The same message remains in **Settings**
+for that session. Check wallet permissions or disk access as indicated.
+The next manual unlock will try to save the key again. If the saved key
+is missing, use your notebook password to create a replacement.
+
 [kde]:
   https://docs.kde.org/stable_kf6/en/kwalletmanager/kwalletmanager/index.html
 

@@ -119,10 +119,14 @@ func (method unlockMethod) try(open func() (*notebook.Book, error), remember fun
 		err = remember(b)
 	}
 	if errors.Is(err, credentials.ErrDenied) {
-		return b, "Automatic unlock needs permission to save a key in your desktop wallet.", nil
+		return b, "Automatic unlock needs permission to save a key. Allow Dense Notes access to your desktop wallet.", nil
+	}
+	var fileErr *os.PathError
+	if errors.As(err, &fileErr) {
+		return b, "Automatic unlock could not save its local record. Check disk space and notebook folder permissions.", nil
 	}
 	if err != nil {
-		return b, "Secure storage unavailable. You may need your notebook password at next launch.", nil
+		return b, "Secure storage unavailable. Unlock your desktop wallet before the next launch. You may need your notebook password again.", nil
 	}
 	return b, "", nil
 }

@@ -33,6 +33,7 @@ func TestDesktopRememberPolicy(t *testing.T) {
 		{"invalid password", manualUnlock, nil, fail, nil, false, ""},
 		{"cannot remember", manualUnlock, book, nil, fail, true, "Secure storage unavailable"},
 		{"wallet refused save", manualUnlock, book, nil, credentials.ErrDenied, true, "needs permission"},
+		{"record write failed", manualUnlock, book, nil, &os.PathError{Op: "write", Path: "private", Err: os.ErrPermission}, true, "folder permissions"},
 		{"wallet cancelled", recoveryMethod(credentials.ErrDenied), book, nil, nil, false, ""},
 		{"recover missing key", recoveryMethod(nil), book, nil, nil, true, ""},
 		{"stdin", pipeUnlock, book, nil, nil, false, ""},
@@ -49,10 +50,40 @@ func TestDesktopRememberPolicy(t *testing.T) {
 				return tc.keychainErr
 			})
 			if got != tc.book || err != tc.openErr || saved != tc.save ||
-				(status == "") != (tc.status == "") || !strings.Contains(status, tc.status) {
+				(status == "") != (tc.status == "") || !strings.Contains(status, tc.status) || strings.Contains(status, "private") {
 				t.Fatalf("book %p, error %v, saved %t, status %q", got, err, saved, status)
 			}
 		})
+	}
+}
+
+func TestUnlockWarningIsVisibleAndNonblocking(t *testing.T) {
+	ui, _ := testWindow(t)
+	ui.create()
+	before := ui.w.Content()
+	const warning = "Automatic unlock could not save the key."
+	ui.showUnlockWarning(warning)
+	ui.w.Resize(fyne.NewSize(680, 520))
+	var message *widget.Label
+	var dismiss *widget.Button
+	for _, obj := range test.LaidOutObjects(ui.w.Content()) {
+		switch v := obj.(type) {
+		case *widget.Label:
+			if v.Text == warning {
+				message = v
+			}
+		case *widget.Button:
+			if v.Text == "Dismiss" {
+				dismiss = v
+			}
+		}
+	}
+	if message == nil || dismiss == nil || ui.w.Canvas().Overlays().Top() != nil {
+		t.Fatal("expected a non-modal warning")
+	}
+	test.Tap(dismiss)
+	if ui.unlockWarning != warning || before.Position().Y != 0 {
+		t.Fatal("dismissal must restore the editor area and retain the Settings explanation")
 	}
 }
 

@@ -91,8 +91,11 @@ func trySavedDesktop(load func(string) ([]byte, error)) (*Book, error) {
 		return nil, err
 	}
 	key, err := load(id)
-	if err != nil || len(key) == 0 {
+	if err != nil {
 		return nil, err
+	}
+	if len(key) == 0 {
+		return nil, errors.New("The desktop wallet has no saved key for this notebook. Enter your password to save a new key.")
 	}
 	defer clear(key)
 	password, err := devicePassword(dir, key)

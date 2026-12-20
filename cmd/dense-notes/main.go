@@ -2,6 +2,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"slices"
 	"strings"
@@ -34,7 +35,12 @@ func main() {
 
 func showNotebook(w fyne.Window, b *notebook.Book, unlockStatus string) {
 	ui := newWindow(w, b)
-	ui.unlockWarning = unlockStatus
+	if unlockStatus != "" {
+		// Only report the fixed, user-facing summary. Provider errors may
+		// contain private details and must never reach the terminal.
+		fmt.Fprintln(os.Stderr, "Dense Notes automatic unlock failed.", unlockStatus)
+		ui.showUnlockWarning(unlockStatus)
+	}
 	done := make(chan struct{})
 	w.SetOnClosed(func() {
 		close(done)
@@ -65,6 +71,24 @@ func showNotebook(w fyne.Window, b *notebook.Book, unlockStatus string) {
 			}
 		}
 	}()
+}
+
+// A failed save used to be visible only in Settings, leaving the next
+// password request unexplained. Keep the notebook usable while displaying it.
+func (ui *notesWindow) showUnlockWarning(message string) {
+	ui.unlockWarning = message
+	dismiss := widget.NewButton("Dismiss", nil)
+	dismiss.Importance = widget.LowImportance
+	row := container.NewBorder(nil, nil, nil, dismiss, hint(message))
+	notice := container.NewVBox(inset(3, 0, 10, 10, row), widget.NewSeparator())
+	content := container.NewBorder(notice, nil, nil, nil, ui.w.Content())
+	dismiss.OnTapped = func() {
+		notice.Hide()
+		content.Refresh()
+		ui.focusBody()
+	}
+	ui.w.SetContent(content)
+	ui.focusBody()
 }
 
 type notesWindow struct {

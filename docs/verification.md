@@ -33,6 +33,12 @@ The [private bus tests][kwtests] cover the two service owners, activation
 before the wallet process starts, cancellation, missing services and
 competition with another keyring. These tests use synthetic keys.
 
+We also declined enrollment and saw the warning above the editor.
+The terminal printed a fixed message with no password or key. The UI
+tests checked dismissal, editor layout and the message in Settings.
+The Windows round trip passed under Wine. Both macOS architectures
+cross-compiled. We did not exercise native Windows or macOS logins.
+
 ## Encrypted notebooks
 
 Tests created new notebooks in absent and empty directories. A populated

@@ -154,8 +154,8 @@ func TestDeviceUnlockFailures(t *testing.T) {
 	if b, err := trySavedDesktop(func(string) ([]byte, error) { return nil, locked }); b != nil || !errors.Is(err, locked) {
 		t.Fatal("accepted a locked credential")
 	}
-	if b, err := trySavedDesktop(func(string) ([]byte, error) { return nil, nil }); b != nil || err != nil {
-		t.Fatal("missing credential did not fall back")
+	if b, err := trySavedDesktop(func(string) ([]byte, error) { return nil, nil }); b != nil || err == nil || !strings.Contains(err.Error(), "no saved key") {
+		t.Fatal("missing credential did not explain the password prompt")
 	}
 	for _, invalid := range [][]byte{nil, key[:16], make([]byte, 32)} {
 		if _, err := OpenRemembered(b.dir, invalid, nil); !errors.Is(err, errDevice) {
