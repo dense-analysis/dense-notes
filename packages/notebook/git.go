@@ -20,6 +20,7 @@ import (
 	"github.com/go-git/go-git/v5/plumbing/filemode"
 	"github.com/go-git/go-git/v5/plumbing/object"
 	"github.com/go-git/go-git/v5/plumbing/transport"
+	"github.com/google/uuid"
 )
 
 var address = regexp.MustCompile(`^(ssh://([\w.-]+@)?[\w.-]+(:[0-9]+)?/|[\w.-]+@[\w.-]+:)/?[\w.~/+-]+$`)
@@ -267,7 +268,7 @@ func (b *Book) hasConflictCopy(copy Note) bool {
 	for id, existing := range b.notes {
 		if existing.ConflictOf == copy.ConflictOf {
 			copy.ID = id
-			if same(copy, existing) {
+			if unchanged(copy, existing) {
 				return true
 			}
 		}
@@ -275,13 +276,57 @@ func (b *Book) hasConflictCopy(copy Note) bool {
 	return false
 }
 
+// A peer resolving a collision keeps its own edit under the original ID
+// and moves the other edit to a fresh ID. Match that copy before comparing
+// the originals so a third writer doesn't create a duplicate. Only inspect
+// new copies of the same note, never independent notes with similar text.
+func (b *Book) matchConflictCopies(base, remote, review map[string]Note) error {
+	for id, moved := range remote {
+		root := moved.ConflictOf
+		if root == "" || base[id].ID != "" {
+			continue
+		}
+		l, r, old := b.notes[root], remote[root], base[root]
+		if selected, ok := review[root]; ok && !same(selected, r) {
+			continue
+		}
+		if old.ID == "" || l.ID == "" || r.ID == "" ||
+			old.ConflictOf != "" || l.ConflictOf != "" || r.ConflictOf != "" ||
+			unchanged(l, old) || unchanged(r, old) || sameEdit(l, r) {
+			continue
+		}
+		original := moved
+		original.ID, original.ConflictOf = root, ""
+		existing := b.notes[id]
+		switch {
+		case sameEdit(original, l) && (existing.ID == "" || same(existing, moved)):
+			// Both writers made the same edit. Durably save it under
+			// the shared ID before accepting the peer's original.
+			if existing.ID == "" {
+				if err := b.write(moved); err != nil {
+					return err
+				}
+			}
+			review[root] = r
+		case same(original, old) && existing.ID == "":
+			// This is our exact last upload. Our newer local edit
+			// supersedes it. Leave this ID absent during the merge.
+			review[id] = Note{}
+		}
+	}
+	return nil
+}
+
 // Merge by immutable ID, never by clock. An edit wins over deletion. If both sides
 // changed the same note, preserve the local edit and save the other one separately.
 func (b *Book) merge(base, remote map[string]Note) error {
 	review := competingSelections(base, b.notes, remote)
+	if err := b.matchConflictCopies(base, remote, review); err != nil {
+		return err
+	}
 	for id, r := range remote {
 		if selected, ok := review[id]; ok {
-			if !same(b.notes[id], selected) {
+			if selected.ID != "" && !same(b.notes[id], selected) {
 				if err := b.write(selected); err != nil {
 					return err
 				}
@@ -291,6 +336,11 @@ func (b *Book) merge(base, remote map[string]Note) error {
 		l, old := b.notes[id], base[id]
 		if same(l, r) || same(r, old) || (unchanged(r, old) && !unchanged(l, old)) {
 			continue
+		}
+		if old.Trashed && r.Trashed && !unchanged(r, old) && r.Updated <= old.Updated {
+			// A direct edit in Git may leave the original metadata intact.
+			// An expiry on this device must not discard that incoming edit.
+			r.TrashedAt = time.Now().UnixMilli()
 		}
 		if l.ID != "" && !unchanged(l, old) && !sameEdit(l, r) {
 			// A peer may have picked this copy while we were editing
@@ -302,15 +352,12 @@ func (b *Book) merge(base, remote map[string]Note) error {
 					return err
 				}
 			}
-			r = conflict(r)
-			r.ConflictOf = l.groupID()
+			// Unlike a new editor draft, the incoming version retains
+			// its Trash status and retention date in either sync order.
+			r.ID, r.ConflictOf = uuid.NewString(), l.groupID()
 			if b.hasConflictCopy(r) {
 				continue
 			}
-		} else if old.Trashed && r.Trashed && !unchanged(r, old) && r.Updated <= old.Updated {
-			// A direct edit in Git may leave the original metadata intact.
-			// An expiry on this device must not discard that incoming edit.
-			r.TrashedAt = time.Now().UnixMilli()
 		}
 		if err := b.write(r); err != nil {
 			return err

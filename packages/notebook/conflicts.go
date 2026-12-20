@@ -93,7 +93,7 @@ func (b *Book) Resolve(versions []Note, keep []string) error {
 	return nil
 }
 
-// Two devices can resolve the same comparison differently while offline.
+// Devices can resolve the same comparison differently while offline.
 // If their only disagreement is which versions to keep, compare the union
 // of their choices once. Merging those as independent edits would duplicate
 // each version, pairing it with its own trashed copy.
@@ -114,21 +114,22 @@ groups:
 		different := false
 		for _, id := range ids {
 			l, r := local[id], remote[id]
-			// Resolve detaches every copy and updates every stamp.
-			// Missing versions and divergent content use the usual merge.
-			if r.ConflictOf != "" || min(l.Updated, r.Updated) <= base[id].Updated {
+			// Resolve updates every stamp. An earlier merge may already
+			// have relinked some choices, locally after an interrupted
+			// sync or remotely after two other devices disagreed.
+			if l.ID == "" || r.ID == "" || min(l.Updated, r.Updated) <= base[id].Updated {
 				continue groups
 			}
-			// A previous merge may already have restored a link before
-			// the baseline write failed. Only those new links can retry.
-			if l.ConflictOf != "" && (l.Trashed || l.Updated <= r.Updated) {
-				continue groups
+			for _, n := range []Note{l, r} {
+				if link := n.ConflictOf; link != "" && (n.Trashed || base[link].groupID() != group) {
+					continue groups
+				}
 			}
-			different = different || l.Trashed != r.Trashed || l.ConflictOf != ""
+			different = different || l.Trashed != r.Trashed || l.ConflictOf != r.ConflictOf
 			if !l.Trashed || !r.Trashed {
 				keep = append(keep, id)
 			}
-			l.Trashed, l.ConflictOf = r.Trashed, ""
+			l.Trashed, l.ConflictOf = r.Trashed, r.ConflictOf
 			if !sameEdit(l, r) {
 				continue groups
 			}
@@ -142,17 +143,14 @@ groups:
 			root = slices.Min(keep)
 		}
 		for _, id := range keep {
-			if link := local[id].ConflictOf; link != "" && link != root {
-				continue groups
-			}
-		}
-		for _, id := range keep {
 			n := local[id]
-			n.Trashed, n.TrashedAt = false, 0
+			n.Trashed, n.TrashedAt, n.ConflictOf = false, 0, ""
 			if id != root {
 				n.ConflictOf = root
 			}
-			if !sameEdit(n, local[id]) {
+			if sameEdit(n, remote[id]) {
+				n = remote[id]
+			} else if !sameEdit(n, local[id]) {
 				n.Updated = max(n.Updated, remote[id].Updated) + 1
 			}
 			result[id] = n

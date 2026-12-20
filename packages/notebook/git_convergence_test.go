@@ -2,6 +2,7 @@ package notebook
 
 import (
 	"context"
+	"maps"
 	"os"
 	"testing"
 )
@@ -38,6 +39,101 @@ func TestConcurrentConflictSelections(t *testing.T) {
 	}
 }
 
+func TestThreeDeviceConflictSelections(t *testing.T) {
+	s, repo := sshRepository(t)
+	a, b, c := testBook(t, s), testBook(t, s), testBook(t, s)
+	base := save(t, a, New())
+	var ids []string
+	for _, label := range []string{"Original", "A", "B", "Rejected by everyone"} {
+		base.Text = label
+		ids = append(ids, save(t, a, base).ID)
+	}
+	// The first two devices reject the original, so their comparison
+	// will have a different root. The third device picks the original.
+	for i, book := range []*Book{a, b, c} {
+		syncNow(t, book)
+		if err := book.Resolve(book.Conflicts(base.ID), []string{ids[(i+1)%3]}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c = reopen(t, c)
+	for _, book := range []*Book{a, b, c} {
+		syncNow(t, book)
+	}
+	tip := gitCommand(t, repo, "rev-parse", "main")
+	for _, book := range []*Book{a, b, c} {
+		syncNow(t, book)
+		if len(book.notes) != 4 || len(book.List("Trash", "")) != 1 ||
+			!book.notes[ids[3]].Trashed || book.notes[ids[3]].ConflictOf != "" {
+			t.Fatalf("lost a choice or restored a common rejection: %+v", book.notes)
+		}
+		for _, id := range ids[:3] {
+			if len(book.Conflicts(id)) != 3 || book.notes[id].groupID() != base.ID {
+				t.Fatalf("split comparison: %+v", book.notes)
+			}
+		}
+	}
+	if tip != gitCommand(t, repo, "rev-parse", "main") {
+		t.Fatal("choices did not converge")
+	}
+}
+
+func TestThreeDeviceEditsWithMovedCopies(t *testing.T) {
+	s, repo := sshRepository(t)
+	a, b, c := testBook(t, s), testBook(t, s), testBook(t, s)
+	duplicate := save(t, a, New())
+	continued := save(t, a, New())
+	pictures := save(t, a, New())
+	var paths []string
+	for i, book := range []*Book{a, b, c} {
+		syncNow(t, book)
+		duplicate.Text = []string{"A", "B", "A"}[i]
+		save(t, book, duplicate)
+		_, path := attach(t, book, pictures)
+		paths = append(paths, path)
+	}
+	continued.Text = "A"
+	first := save(t, a, continued)
+	continued.Text = "B"
+	save(t, b, continued)
+	syncNow(t, a)
+	syncNow(t, b)
+	// B has moved A's versions under new IDs. C independently made
+	// the same edit as A, while A kept writing before fetching B.
+	first.Text = "A2"
+	save(t, a, first)
+	syncNow(t, c)
+	syncNow(t, a)
+	tip := gitCommand(t, repo, "rev-parse", "main")
+	for _, book := range []*Book{a, b, c} {
+		syncNow(t, book)
+		if len(book.notes) != 7 || !maps.EqualFunc(book.notes, a.notes, same) {
+			t.Fatalf("clients disagree or duplicated edits: %+v", book.notes)
+		}
+		for id, want := range map[string]string{duplicate.ID: "A", continued.ID: "A2"} {
+			versions := book.Conflicts(id)
+			seen := map[string]bool{}
+			for _, n := range versions {
+				seen[n.Text] = true
+			}
+			if len(versions) != 2 || !seen[want] || !seen["B"] {
+				t.Fatalf("expected %q and B: %+v", want, versions)
+			}
+		}
+		if len(book.Conflicts(pictures.ID)) != 3 {
+			t.Fatal("lost an independent image edit")
+		}
+		for _, path := range paths {
+			if _, err := book.Image(path); err != nil || len(book.List("All notes", path)) != 1 {
+				t.Fatal("lost or duplicated a picture", path, err)
+			}
+		}
+	}
+	if tip != gitCommand(t, repo, "rev-parse", "main") {
+		t.Fatal("moved copies did not converge")
+	}
+}
+
 func TestSyncPreservesArchivedConflict(t *testing.T) {
 	s, _ := sshRepository(t)
 	a, b := testBook(t, s), testBook(t, s)
@@ -67,6 +163,54 @@ func TestSyncPreservesArchivedConflict(t *testing.T) {
 	syncNow(t, a)
 	if len(a.List("Archived", "Record")) != 1 || len(a.List("Trash", "Draft")) != 1 {
 		t.Fatal("choosing an archived conflict changed its status")
+	}
+}
+
+func TestSyncPreservesTrashConflictInEitherOrder(t *testing.T) {
+	s, _ := sshRepository(t)
+	a, b := testBook(t, s), testBook(t, s)
+	left, right := New(), New()
+	left.Text, right.Text = "left", "right"
+	left, right = save(t, a, left), save(t, a, right)
+	syncNow(t, a)
+	syncNow(t, b)
+	move := func(book *Book, n Note) int64 {
+		n.Trashed = true
+		return save(t, book, n).TrashedAt
+	}
+	dates := map[string]int64{"left": move(a, left), "right": move(b, right)}
+	left.Text, right.Text = "edited left", "edited right"
+	save(t, b, left)
+	save(t, a, right)
+	for _, book := range []*Book{a, b, a, b} {
+		syncNow(t, book)
+	}
+	for _, book := range []*Book{a, b} {
+		active, trash := book.List("All notes", ""), book.List("Trash", "")
+		if len(active) != 2 || len(trash) != 2 {
+			t.Fatalf("sync changed Trash status: %+v", book.notes)
+		}
+		for _, n := range trash {
+			if n.TrashedAt == 0 || n.TrashedAt != dates[n.Text] {
+				t.Fatalf("changed retention date: %+v", n)
+			}
+		}
+		for _, n := range append(active, trash...) {
+			if !n.HasConflict || len(book.Conflicts(n.ID)) != 2 {
+				t.Fatalf("missing comparison from %q", n.Text)
+			}
+		}
+	}
+	// A version in Trash can still be chosen and restored.
+	n := a.List("Trash", "left")[0]
+	if err := a.Resolve(a.Conflicts(n.ID), []string{n.ID}); err != nil {
+		t.Fatal(err)
+	}
+	syncNow(t, a)
+	syncNow(t, b)
+	if got := b.notes[n.ID]; got.Trashed || got.TrashedAt != 0 || got.ConflictOf != "" ||
+		len(b.Conflicts(n.ID)) != 0 || len(b.List("Trash", "edited left")) != 1 {
+		t.Fatalf("failed to restore selected version: %+v", b.notes)
 	}
 }
 
