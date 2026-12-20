@@ -6,8 +6,10 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 )
@@ -191,6 +193,9 @@ func (b *Book) backup(s Settings, upload Upload) error {
 		if _, err = entry.Write(data); err != nil {
 			return err
 		}
+	}
+	if err = b.writeImages(w, slices.Collect(maps.Values(notes)), false); err != nil {
+		return err
 	}
 	if err = w.Close(); err != nil {
 		return err

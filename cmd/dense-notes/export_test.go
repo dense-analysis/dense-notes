@@ -35,7 +35,8 @@ func TestPlaintextExportPrompt(t *testing.T) {
 	for _, o := range test.LaidOutObjects(ui.w.Canvas().Overlays().Top()) {
 		switch v := o.(type) {
 		case *widget.Label:
-			if strings.Contains(v.Text, "Anyone") && strings.Contains(v.Text, "archived") && strings.Contains(v.Text, "Trash") {
+			if strings.Contains(v.Text, "Anyone") && strings.Contains(v.Text, "archived") &&
+				strings.Contains(v.Text, "images") && strings.Contains(v.Text, "Trash") {
 				warning = true
 			}
 		case *widget.Button:

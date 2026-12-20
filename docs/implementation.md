@@ -110,6 +110,32 @@ the normal encrypted save path. See [editing tables](writing.md#edit-a-table).
 [tables]: https://support.apple.com/guide/notes/apd0a136b9cc/mac
 [docs-tables]: https://support.google.com/docs/answer/1696711?hl=en
 
+### Images and diagrams
+
+[Picture validation](../packages/pictures/) uses the decoded format and
+bounded dimensions. The [attachment store](../packages/notebook/images.go)
+creates a UUID for each import. It encrypts the original bytes with the
+local vault and authenticates the version and relative path. The app saves
+that file before inserting an ordinary Markdown image with a title such as
+`"width=75%"`. Resizing changes this percentage. It never resamples the
+stored original. Image file names omit the original name and directory.
+
+A snapshot collects unique links across all its notes. The workers read
+one image at a time. Backups contain full encrypted files. Manual exports
+write original bytes in chunks beside the Markdown. An import of a
+plaintext archive checks images before starting resumable encryption.
+Removing a link can remove an unreferenced image from a later snapshot.
+Local encrypted copies remain available for undo and recovery.
+
+[The renderer](../packages/diagrams/) uses [go-mermaid][mermaid] to
+draw fenced Mermaid blocks in memory. Source limits are 32 KiB and 512
+lines. Preview limits include 4096 pixels per side and about 4 megapixels
+total. Rendering needs no browser, network or disk cache. Only the source
+is saved, encrypted, merged and exported. See
+[diagrams](writing.md#draw-a-mermaid-diagram).
+
+[mermaid]: https://github.com/arlintdev/go-mermaid
+
 ## From paste to formatted text
 
 1. Linux requests HTML through `wl-paste` or `xclip`. Windows reads CF_HTML
@@ -122,7 +148,7 @@ the normal encrypted save path. See [editing tables](writing.md#edit-a-table).
 3. [The parser](../packages/markdown/markdown.go) uses Goldmark with GitHub
    Flavored Markdown and footnotes. It emits blocks and styled text runs
    for native widgets. The editor never interprets HTML as executable
-   content. Image descriptions link out without fetching remote images.
+   content. Only recognized local image paths can load an attachment.
 4. A task carries the byte offset of its marker in the original Markdown.
    A click toggles just that marker and saves the note. This preserves
    surrounding text, including non-ASCII characters and code examples.
@@ -219,6 +245,26 @@ synced change. No conflict requires permanent deletion.
 
 The worker takes a snapshot before pushing. A user can continue editing
 during the transfer. Edits made after the snapshot schedule another pass.
+
+### Git image storage
+
+[Image sync](../packages/notebook/git_images.go) maintains a separate
+`notes/images/` tree. Immutable image blobs can be reused by ID. Each new
+image uses the branch vault. Before merging, the client authenticates the
+incoming images and writes missing ones under the device vault.
+
+The [GitHub LFS client](../packages/notebook/lfs.go) uses the same SSH
+identity and host checks for [LFS authorization][auth]. For GitHub only,
+it talks to the [LFS batch endpoint][batch] over HTTPS. Short-lived
+credentials stay in memory. The app refuses redirects, never uses a URL
+from note data and sends only the action's headers to storage. The OID
+is the SHA-256 of the encrypted object. Verify size and hash before
+decrypting. The app writes a pointer and per-file `.gitattributes` rule
+only after upload or confirmation that the object exists. A failed new
+upload can fall back to a normal encrypted Git blob.
+
+[auth]: https://github.com/git-lfs/git-lfs/blob/main/docs/api/authentication.md
+[batch]: https://github.com/git-lfs/git-lfs/blob/main/docs/api/batch.md
 
 ## How backup stays independent
 

@@ -50,7 +50,7 @@ internal class Preferences(private val host: MainActivity, private val settings:
     }
     private val export = host.button(host.getString(R.string.export_plaintext)) {
         AlertDialog.Builder(host).setTitle("Export all notes without encryption?")
-            .setMessage("Anyone with this ZIP can read every note, including archived notes and notes in Trash. " +
+            .setMessage("Anyone with this ZIP can read every note and its images, including archived notes and notes in Trash. " +
                 "Choose a secure location for this one-time export.")
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Choose file") { _, _ -> pick(EXPORT, Intent.ACTION_CREATE_DOCUMENT, "application/zip") }

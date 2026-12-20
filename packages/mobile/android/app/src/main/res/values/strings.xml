@@ -6,4 +6,6 @@
     <string name="saved_locally">Saved locally</string>
     <string name="saved_conflict_copy">Saved conflict copy</string>
     <string name="not_saved">Not saved</string>
+    <string name="note_width">Note width %1$d%%</string>
+    <string name="preview_unavailable">Preview unavailable</string>
 </resources>

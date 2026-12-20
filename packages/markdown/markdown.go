@@ -10,6 +10,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"dense.notes/packages/pictures"
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/extension"
@@ -27,6 +28,8 @@ type Run struct {
 	Strike bool
 	Code   bool
 	URL    string
+	Image  string `json:",omitempty"`
+	Width  int    `json:",omitempty"`
 }
 
 type Block struct {
@@ -41,6 +44,8 @@ type Block struct {
 	Runs    []Run
 	Rows    [][][]Run // Header first, then body rows. Each cell has inline runs.
 	Align   []string
+	Image   string `json:",omitempty"`
+	Width   int    `json:",omitempty"`
 }
 
 var parser = goldmark.New(goldmark.WithExtensions(extension.GFM, extension.Footnote)).Parser()
@@ -169,6 +174,9 @@ func renderBlocks(out *[]Block, data []byte, parent ast.Node, depth int, marker 
 			block.Runs = inline(data, n)
 		case *ast.CodeBlock, *ast.FencedCodeBlock:
 			block.Kind = "code"
+			if fence, ok := node.(*ast.FencedCodeBlock); ok && bytes.EqualFold(fence.Language(data), []byte("mermaid")) {
+				block.Kind = "mermaid"
+			}
 			code := strings.ReplaceAll(string(n.Lines().Value(data)), "\r\n", "\n")
 			code = strings.TrimSuffix(code, "\n")
 			start := n.Pos()
@@ -211,6 +219,9 @@ func renderBlocks(out *[]Block, data []byte, parent ast.Node, depth int, marker 
 				block.Kind = "item"
 			} else if quote {
 				block.Kind = "quote"
+			} else if len(block.Runs) == 1 && block.Runs[0].Image != "" && n.FirstChild().Kind() == ast.KindImage && n.ChildCount() == 1 {
+				block.Kind = "image"
+				block.Image, block.Width = block.Runs[0].Image, block.Runs[0].Width
 			} else {
 				block.Kind = "paragraph"
 			}
@@ -273,6 +284,21 @@ func inline(data []byte, parent ast.Node) []Run {
 		case *ast.Link:
 			style.URL = link(string(util.URLEscape(n.Destination, true)))
 		case *ast.Image:
+			if path := string(n.Destination); pictures.ValidPath(path) {
+				style.Image = path
+				style.Width = imageWidth(string(n.Title))
+				var alt strings.Builder
+				for child := n.FirstChild(); child != nil; child = child.NextSibling() {
+					for _, run := range inline(data, child) {
+						alt.WriteString(run.Text)
+					}
+				}
+				style.Text = alt.String()
+				if style.Text == "" {
+					style.Text = "Image"
+				}
+				break
+			}
 			// Render linked alt text. Loading remote media would disclose note views.
 			style.URL = link(string(util.URLEscape(n.Destination, true)))
 			if !n.HasChildren() {

@@ -222,6 +222,8 @@ func (d *document) renderBlock(block markdown.Block) fyne.CanvasObject {
 	var content fyne.CanvasObject
 	top, bottom := float32(1), float32(3)
 	switch block.Kind {
+	case "image", "mermaid":
+		return d.newPicture(block)
 	case "heading":
 		top = 9
 		content = d.rich(block, block.Runs)

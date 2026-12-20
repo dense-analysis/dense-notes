@@ -42,6 +42,9 @@ func Format(source string, start, end int, action string) Edit {
 		return e.inline("~~")
 	case "code":
 		return e.inline("`")
+	case "mermaid":
+		nl := newline(e.Text)
+		return e.insertBlock("```mermaid"+nl+"flowchart LR"+nl+"    A[Plan] --> B[Do] --> C[Review]"+nl+"```", 0)
 	case "table":
 		return e.insertTable()
 	default:

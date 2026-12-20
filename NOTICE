@@ -9,6 +9,9 @@ It retains icon artwork and adapts the Android project, navigation and
 sharing workflow. Dense Notes replaces the application runtime, editor,
 storage, synchronization and backup with native Go and Kotlin code.
 
+Offline diagrams use go-mermaid by Zac Krebbekx under the MIT license.
+See licenses/THIRD-PARTY.txt for third-party licenses and notices.
+
 Upstream source
 https://github.com/standardnotes/app/tree/9cd8ddcf6aca08cca504310ad3b3aa144dc93079
 

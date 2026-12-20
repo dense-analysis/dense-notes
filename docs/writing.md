@@ -63,6 +63,49 @@ from a browser or written in Markdown.
 If a row has more cells than the header, the editor falls back to editing
 the table as Markdown so you can fix the extra cells without losing data.
 
+## Add and view pictures
+
+Drop image files on the note or choose **Image** to browse for one. On
+Android, drag from an app that supports sharing files across windows or
+use the system picker. Dense Notes saves an encrypted copy before adding
+the link. The original file stays where it was.
+
+- Click or tap an image to enlarge it. Zoom in and drag to look around.
+  On Android you can pinch or double-tap.
+- Adjust the width slider to set a percentage of the note's width. The
+  height follows automatically, even when the window changes size.
+- Remove an image to take its link out of this note. Other references,
+  backups and earlier commits can still contain the original.
+
+Use JPEG, PNG, GIF, WebP, BMP or TIFF files up to 20 MiB and 24 megapixels
+each. The app displays still previews and preserves the original bytes,
+including embedded photo metadata. Keep each image on its own line for
+the inline viewer. Links to remote images never trigger downloads.
+
+## Draw a Mermaid diagram
+
+Choose **More → Mermaid diagram** to start with a small example. You can
+also paste a [flowchart][flow] in a fenced Markdown block.
+
+~~~~markdown
+```mermaid
+flowchart LR
+    A[Pack] --> B[Catch ferry]
+    B --> C[Visit museum]
+```
+~~~~
+
+Formatted mode displays the diagram. Click or tap it to zoom and pan.
+Choose **Edit source** to change the Mermaid text. Leave the block to see
+the updated drawing. You can also use **Markdown** mode at any time.
+
+Previews work offline. The renderer covers common diagram types including
+flowcharts, sequences, classes, states, pie charts and mind maps. If a
+diagram is too large, unsupported or incomplete, you can still edit the
+original text. Plaintext export keeps the Mermaid syntax in the note.
+
+[flow]: https://mermaid.js.org/syntax/flowchart.html
+
 ## Try a Markdown example
 
 Paste this example into the body and finish editing the paragraph.
@@ -98,7 +141,7 @@ Both clients use [Goldmark](https://github.com/yuin/goldmark) to read
 GitHub Flavored Markdown and footnotes. They also recognize bare web
 addresses. Only HTTP, HTTPS and email links can open in other apps.
 The editor never runs HTML or downloads remote images. An image appears
-as a link using its description.
+as a link using its description unless it is a local Dense Notes image.
 
 ## Paste and share
 

@@ -218,6 +218,15 @@ class MainActivity : Activity() {
     @Deprecated("The Android platform routes document picker results here")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == IMAGE) {
+            if (resultCode == RESULT_OK && data != null) {
+                val clip = data.clipData
+                val uris = if (clip == null) listOfNotNull(data.data)
+                    else (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }
+                (page as? Editor)?.pickedImages(uris) ?: message("Open the note and choose the image again.")
+            }
+            return
+        }
         if (resultCode == RESULT_OK) data?.data?.let {
             if (::client.isInitialized) (page as? Preferences)?.picked(requestCode, it)
             else pendingPick = requestCode to it

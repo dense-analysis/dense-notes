@@ -1,10 +1,14 @@
 package app.densenotes
 
 import android.app.AlertDialog
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.Typeface
+import android.net.Uri
 import android.os.Bundle
 import android.text.InputType
+import android.view.DragAndDropPermissions
+import android.view.DragEvent
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.LinearLayout
@@ -13,6 +17,7 @@ import android.widget.ScrollView
 import mobile.Mobile
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlin.concurrent.thread
 
 internal class Editor(
     private val host: MainActivity, private var note: JSONObject, state: Bundle? = null
@@ -30,7 +35,10 @@ internal class Editor(
     private var dirty = note.getLong("Updated") == 0L && note.getString("Text").isNotEmpty()
     private val saveLater = Runnable { flush() }
 
-    private val body = MarkdownEditor(host, note.getString("Text")) { change("Text", it) }
+    private val body = MarkdownEditor(host, note.getString("Text"), client) { change("Text", it) }
+    private var imageTarget: ImageTarget? = null
+    private var importing = false
+    private var imageDrag = false
     private val scroll = ScrollView(host).apply { isFillViewport = true }
     private val tags = TagEditor(host, { JSONArray(client.tags()).values() }) { change("Tags", it) }
     private val title = host.field(note.getString("Title"), "Title").apply {
@@ -52,6 +60,7 @@ internal class Editor(
 
     init {
         orientation = VERTICAL
+        body.pickImage = ::pickImage
         val menu = host.icon(R.drawable.ic_more, "Note actions") {}
         menu.setOnClickListener { if (flush()) actions(PopupMenu(host, menu)) }
         if (state != null) {
@@ -112,6 +121,75 @@ internal class Editor(
     }
 
     fun keyboardHidden() = body.finishBlock()
+
+    private data class ImageTarget(val id: String, val text: String, val offset: Int)
+
+    private fun captureTarget(offset: Int) = ImageTarget(note.getString("ID"), note.getString("Text"), offset)
+
+    @Suppress("DEPRECATION")
+    private fun pickImage() {
+        if (importing || !flush()) return
+        imageTarget = captureTarget(body.insertionPoint)
+        val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "image/*"
+            putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+        }
+        try {
+            host.startActivityForResult(picker, IMAGE)
+        } catch (_: ActivityNotFoundException) {
+            imageTarget = null
+            host.message("No document picker is available on this device.")
+        }
+    }
+
+    // Intercept image drops before an EditText can paste the provider URI.
+    override fun dispatchDragEvent(event: DragEvent): Boolean {
+        if (event.action == DragEvent.ACTION_DRAG_STARTED) {
+            imageDrag = event.clipDescription?.hasMimeType("image/*") == true
+        }
+        if (!imageDrag) return super.dispatchDragEvent(event)
+        if (event.action == DragEvent.ACTION_DRAG_ENDED) imageDrag = false
+        if (event.action == DragEvent.ACTION_DROP) {
+            if (importing || !flush()) return false
+            val clip = event.clipData ?: return false
+            val uris = (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }
+            if (uris.isEmpty()) return false
+            imageTarget = captureTarget(body.dropPoint(this, event))
+            pickedImages(uris, host.requestDragAndDropPermissions(event))
+        }
+        return true
+    }
+
+    fun pickedImages(uris: List<Uri>, permissions: DragAndDropPermissions? = null) {
+        val target = imageTarget
+        imageTarget = null
+        if (target == null || importing || uris.isEmpty()) {
+            permissions?.release()
+            host.message("Choose the image again.")
+            return
+        }
+        importing = true
+        val resolver = host.applicationContext.contentResolver
+        thread(name = "Import note images") {
+            val result = runCatching { uris.map { client.addImage(resolver.readImage(it)) } }
+            permissions?.release()
+            host.runOnUiThread {
+                importing = false
+                if (!isAttachedToWindow) return@runOnUiThread
+                val paths = result.getOrElse {
+                    host.message(it.message ?: "Could not add image")
+                    return@runOnUiThread
+                }
+                if (note.getString("ID") != target.id || note.getString("Text") != target.text) {
+                    host.message("The note changed. Choose the image again.")
+                    return@runOnUiThread
+                }
+                body.insertImages(paths, target.offset)
+                flush()
+            }
+        }
+    }
 
     // Persist text locally, then let the system retain just the navigation
     // position. Keep tag names and any unfinished tag prompt out of the bundle.

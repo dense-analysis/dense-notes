@@ -5,7 +5,7 @@ Android. You can keep your notes on one device or sync them directly to
 your own Git repository over SSH. Google Drive backups are optional.
 Writing needs no account, service or subscription.
 
-![Dense Notes with tags, search, tasks and a table](docs/desktop.png)
+![Dense Notes with an image, tasks and a table](docs/desktop.png)
 
 ## Write your first note
 
@@ -15,6 +15,7 @@ same password on every device. **There is no password reset.**
 Choose **+**, enter a title and write in the body. Changes save locally.
 Choose **Checklist**, type a task and press Enter for the next one.
 Choose **Table** or paste a table, then edit its cells directly.
+Drop in an image or use **Image**. Use **More** for a Mermaid diagram.
 
 On desktop, browse tags on the left, search notes in the middle and edit
 on the right. On Android, tap a note to open it and use Back for the list.

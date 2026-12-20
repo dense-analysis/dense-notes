@@ -24,6 +24,10 @@ type document struct {
 	task                  *markdown.Block
 	cell                  *tableCell
 	formatBar, cellBar    *fyne.Container
+	diagramBar            *fyne.Container
+	diagram               bool
+	importing, previewing bool
+	background            func(func())
 	rendered              map[int]renderedBlock
 	ui                    *notesWindow
 	scroll                *container.Scroll
@@ -43,11 +47,11 @@ type renderedBlock struct {
 type change struct {
 	at        int
 	old, next string
-	checkbox  bool
+	rendered  bool
 }
 
 func newDocument(ui *notesWindow) *document {
-	d := &document{ui: ui, column: container.NewVBox()}
+	d := &document{ui: ui, column: container.NewVBox(), background: func(f func()) { go f() }}
 	ui.body = ui.input()
 	e := ui.body
 	e.MultiLine = true
@@ -94,7 +98,7 @@ func (d *document) place(pos int, tail bool) {
 func (d *document) placeAt(pos int, tail bool, target *tableCell) {
 	text := d.ui.selected.Text
 	pos = min(max(0, pos), len(text))
-	d.task, d.cell = nil, nil
+	d.task, d.cell, d.diagram = nil, nil, false
 	d.gap = ""
 	var blocks []markdown.Block
 	d.from, d.to = 0, len(text)
@@ -110,10 +114,10 @@ func (d *document) placeAt(pos int, tail bool, target *tableCell) {
 			if text != "" && !strings.HasSuffix(text, "\n") {
 				d.gap = "\n"
 			}
-			// Separate the next paragraph from the final table or list.
+			// Keep a new paragraph separate from the previous block.
 			if len(blocks) > 0 && !strings.HasSuffix(text, "\n\n") {
 				switch blocks[len(blocks)-1].Kind {
-				case "table", "item", "task":
+				case "table", "item", "task", "image":
 					d.gap += "\n"
 				}
 			}
@@ -122,6 +126,8 @@ func (d *document) placeAt(pos int, tail bool, target *tableCell) {
 				if b.Start <= pos && pos <= b.End && b.Start < b.End {
 					d.from, d.to = b.Start, b.End
 					switch b.Kind {
+					case "mermaid":
+						d.diagram = true
 					case "task":
 						// Keep the checkbox live and edit only its label.
 						d.task = &b
@@ -163,8 +169,14 @@ func (d *document) mount(text string, pos int, blocks []markdown.Block) {
 			placeholder = "Heading"
 		}
 		d.formatBar.Hide()
+		d.diagramBar.Hide()
 		d.cellBar.Show()
+	} else if d.diagram {
+		d.formatBar.Hide()
+		d.cellBar.Hide()
+		d.diagramBar.Show()
 	} else {
+		d.diagramBar.Hide()
 		d.cellBar.Hide()
 		d.formatBar.Show()
 	}
@@ -205,6 +217,7 @@ func (d *document) mount(text string, pos int, blocks []markdown.Block) {
 	d.column.Objects = rows
 	d.scroll.Refresh()
 	e.setCursor(pos - d.from)
+	d.loadNextPreview()
 }
 
 func (d *document) expand() {
@@ -213,7 +226,7 @@ func (d *document) expand() {
 		return
 	}
 	pos := d.cursor()
-	d.task, d.cell = nil, nil
+	d.task, d.cell, d.diagram = nil, nil, false
 	d.from, d.to, d.gap = 0, len(text), ""
 	d.mount(text, pos, nil)
 }
@@ -241,7 +254,15 @@ func (d *document) toggle(offset int) {
 	text := d.ui.selected.Text
 	next := markdown.Toggle(text, d.position(offset))
 	d.record(next, true)
-	d.rendered = nil
+	// Keep the cached checkbox state in sync for undo, leaving unrelated
+	// image taps and drop targets live while the current entry has focus.
+	for key, row := range d.rendered {
+		if row.block.Kind == "task" && row.block.Offset == offset {
+			row.block.Checked = !row.block.Checked
+			d.rendered[key] = row
+			break
+		}
+	}
 	d.lastEdit = time.Time{}
 	d.ui.focusBody()
 }
@@ -343,7 +364,7 @@ func (d *document) reveal() {
 
 // Keep a compact undo history across block changes, checkbox taps and
 // source toggles. Switching the native entry's text clears its private undo.
-func (d *document) record(next string, checkbox bool) {
+func (d *document) record(next string, rendered bool) {
 	text := d.ui.selected.Text
 	if next == text {
 		return
@@ -364,7 +385,7 @@ func (d *document) record(next string, checkbox bool) {
 		a++
 		b++
 	}
-	c := change{at: start, old: strings.Clone(text[start:a]), next: strings.Clone(next[start:b]), checkbox: checkbox}
+	c := change{at: start, old: strings.Clone(text[start:a]), next: strings.Clone(next[start:b]), rendered: rendered}
 	merged := false
 	if n := len(d.undoStack); n > 0 && time.Since(d.lastEdit) < 750*time.Millisecond && c.old == "" && utf8.RuneCountInString(c.next) == 1 && c.next != "\n" {
 		last := &d.undoStack[n-1]
@@ -407,7 +428,7 @@ func (d *document) undo(redo bool) {
 	text := d.ui.selected.Text
 	d.store(text[:c.at] + c.old + text[c.at+len(c.next):])
 	d.lastEdit = time.Time{}
-	if c.checkbox && !d.source {
+	if c.rendered && !d.source {
 		d.place(len(d.ui.selected.Text), true)
 		return
 	}

@@ -24,9 +24,10 @@ will share a Git branch, including devices that start offline.
   the current session open. Lock the device when stepping away.
 
 The password protects titles, tags, flags, timestamps and Markdown, including
-archived and trashed notes. The file names reveal IDs, sizes are visible
-and Git records when files change. Keep the repository private. Settings and
-SSH keys stay separate and need their own protection. Clipboard contents,
+archived and trashed notes. Attached images are encrypted too.
+File names reveal IDs and image types. Sizes and Git dates are visible.
+Keep the repository private. Settings and SSH keys stay separate and
+need their own protection. Clipboard contents,
 shared text, other copies, device memory and system snapshots can still
 expose information. Dense Notes cannot import encrypted Standard Notes data.
 
@@ -82,6 +83,24 @@ To stop future syncs, clear **SSH repository** and save. Local notes stay in
 place. Changing repositories or branches can publish your current notes to
 the new destination.
 
+### Images on GitHub
+
+Use the same SSH settings as for notes. Dense Notes automatically tries
+[Git Large File Storage][lfs] for new images on GitHub.com. It uses your
+SSH key for authorization. GitHub's standard LFS transfer uses HTTPS for
+the encrypted image data. You don't need to install a Git LFS client,
+manage tokens or configure tracking. GitHub usage limits and charges can
+apply. Resizing an image changes only the Markdown.
+
+If LFS is unavailable for a new upload, Dense Notes can put the encrypted
+file directly in Git. Other SSH hosts use regular Git blobs. If a download
+fails, the app keeps the current notes and retries sync later. Existing
+LFS pointers still need their corresponding objects. Before moving to
+another provider, sync completely and take an encrypted backup. Connect
+the unlocked notebook to a fresh repository to publish its local copy.
+
+[lfs]: https://git-lfs.com/
+
 ### When updates run
 
 Both jobs run after unlock, when you save settings and on manual request.
@@ -119,6 +138,8 @@ a link to the original. Compare and move those copies to Trash manually.
 **Anyone who can open this ZIP can read all your notes.** Choose a private
 destination outside your notebook and any synced folders. The archive
 includes archived notes, notes in Trash and all unresolved versions.
+It also includes the original images they reference. A photo may contain
+location or camera metadata.
 
 1. Open **Settings → Export plaintext ZIP** and review the warning.
 2. On desktop, select **Choose folder**, pick a destination and choose
@@ -133,6 +154,9 @@ Each `notes/<uuid>.md` file contains a JSON header between two `---` lines
 followed by the original Markdown. The header includes the title, tags,
 timestamps and note state. IDs keep duplicate titles distinct. There are
 no passwords, settings, SSH keys, Git history or vault header in this ZIP.
+Keep the adjacent `notes/images/` folder with the notes. Shared images
+appear only once and the Markdown uses relative links. Mermaid diagrams
+remain editable fenced code blocks.
 To use the files in Dense Notes again, follow the
 [restore steps](#restore-a-zip-safely) for a plaintext archive and choose
 a password. Protect or remove the plaintext ZIP after use.
@@ -197,7 +221,8 @@ Set `DENSE_NOTES_HOME` before starting the desktop app to use a different
 notebook folder. Android uses private app storage. Uninstalling the app
 removes its local data, including any unsynced edits.
 
-Each `notes/<uuid>.md` is a binary encrypted note. The matching
+Each `notes/<uuid>.md` is a binary encrypted note. The optional
+`notes/images/` directory contains encrypted originals. The matching
 `notes/vault` file is essential, even for an empty notebook. Keep these
 files together. Two devices using the same password can have different
 vaults. Avoid editing the files in a text editor, mixing files from two
@@ -207,13 +232,15 @@ An automatic backup contains the encrypted note files and their vault
 header. The ZIP directory itself is readable. Keys, settings and Git
 caches stay on the device. For an older Git version, extract the whole
 `notes/` directory from one revision into a new folder and follow the
-review steps below.
+review steps below. If the revision used LFS, use a checkout with the
+actual objects downloaded. A Git archive with just the small pointer
+files cannot restore those images. Automatic backups include full copies.
 
 ### Restore a ZIP safely
 
 1. Download a copy of the ZIP. Keep your current notebook intact. Check the
-   archive opens and contains only regular note files and the matching
-   `vault` under `notes/`. Manual plaintext exports and older plaintext
+   archive contains only regular note files, optional `images/` files
+   and the matching `vault` under `notes/`. Manual exports and older
    backups have no vault header. If an encrypted backup is incomplete,
    try an earlier backup or Git history.
 2. Extract into a new, empty folder on desktop. For example, create
@@ -222,7 +249,8 @@ review steps below.
    Unlock with the original password. For a plaintext ZIP, set a password
    to encrypt the extracted notes. Leave Git and Drive off while reviewing.
 4. For individual notes, copy the Markdown bodies into new notes in the
-   original notebook using the editor. To keep the recovered notebook
+   original notebook using the editor. Reattach images from a plaintext
+   export of the recovered notes. To keep the recovered notebook
    separate, use a fresh private repository or branch. Connecting to the
    original branch merges the restored notes with its current contents.
 
@@ -264,6 +292,9 @@ Start-Process .\out\dense-notes.exe -Wait
   editor. There is no in-place password change. To start a separate
   notebook with a new password, [export](#export-all-notes-as-plaintext),
   restore in a new directory and use a fresh repository.
+- **Missing image.** Check that the referenced file is available under
+  `notes/images/`. Restore a complete matching backup in a separate folder
+  if the original is missing. A broken link can prevent a complete export.
 - **Cached Git object damaged.** On desktop, close Dense Notes. Move the
   affected `git/<hash>.cache` directory outside the notebook and reopen.
   Keep the corresponding `.base` file for detecting offline changes.

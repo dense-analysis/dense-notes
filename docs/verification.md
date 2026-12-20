@@ -4,6 +4,41 @@ This page records which checks ran for each Dense Notes build and how
 to repeat the checks. See [Build Dense Notes](build.md) for the required
 tools and [How Dense Notes works](implementation.md) for the source history.
 
+## Pictures, Git LFS and Mermaid diagrams
+
+We used synthetic pictures, sample diagrams and disposable repositories.
+See [pictures](writing.md#add-and-view-pictures),
+[diagrams](writing.md#draw-a-mermaid-diagram) and
+[GitHub storage](sync.md#images-on-github).
+
+- Go tests covered six raster formats, dimensions and file size limits,
+  path validation, authenticated storage, offline reopen and corruption.
+  Plaintext exports and encrypted backups restored original images and
+  editable diagrams. Repeated references produced one file per image.
+- Two clients synced via loopback SSH using encrypted Git blobs, simulated
+  LFS objects and fallback on an unavailable LFS upload. Resizing changed
+  only one note. Both images survived a conflict and its resolution.
+  A corrupt download stopped the merge. Retrying interrupted transfers
+  reused completed uploads and downloads in the same session.
+- Separate tests used real local SSH authentication and a simulated HTTPS
+  service for GitHub discovery, batch requests, upload, verification,
+  download, header isolation and redirect refusal. No real repository,
+  credentials or paid storage were used.
+- Native preview checks exercised flowcharts, sequence, class, state and
+  pie diagrams and mind maps. They checked visible output, malformed input,
+  oversized diagrams and keeping source text out of error messages.
+- Linux X11 tests covered a real file drop, the picker, resizing, zoom,
+  panning and editing a diagram. After restart, a ZIP with six notes
+  contained the three original PNGs byte for byte and Mermaid source.
+  Wayland checks covered startup and paste. Windows x64 under Wine
+  passed the SSH round trip. Both macOS slices cross-compiled.
+- Android 9 instrumentation exercised image import, relative width,
+  zoom, pan, reset, export and diagram viewing and editing. APK signature
+  and alignment checks passed. Lint reported nine warnings and no errors.
+
+Live GitHub LFS, a cross-app drop on Android, physical touchscreens and
+native execution on Windows and macOS remain unverified.
+
 ## Formatting, checklists and table cells
 
 See [Writing notes](writing.md#edit-formatted-text) for the controls.

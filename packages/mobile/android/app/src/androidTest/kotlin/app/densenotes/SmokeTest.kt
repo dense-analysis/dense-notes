@@ -6,6 +6,8 @@ import android.app.Instrumentation
 import android.content.ContentResolver
 import android.content.pm.ProviderInfo
 import android.database.Cursor
+import android.graphics.Bitmap
+import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.os.CancellationSignal
@@ -18,12 +20,14 @@ import android.text.method.PasswordTransformationMethod
 import android.util.Base64
 import android.view.ContextThemeWrapper
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.autofill.AutofillValue
 import android.view.inputmethod.EditorInfo
 import android.widget.CheckBox
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.TableLayout
 import android.widget.TextView
 import mobile.Client
@@ -31,6 +35,7 @@ import mobile.Mobile
 import mobile.Uploader
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileNotFoundException
 import java.nio.file.Files
@@ -258,6 +263,98 @@ class SmokeTest : Instrumentation() {
         check(client.settings() == settings)
     }
 
+    private fun zoom(context: ContextThemeWrapper, preview: Bitmap) {
+        val frame = context.zoomViewer("Picture") { error("Detached view must not fetch data") }
+        val image = frame.descendants().filterIsInstance<ImageView>().single()
+        image.setImageBitmap(preview)
+        frame.measure(View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(480, View.MeasureSpec.EXACTLY))
+        frame.layout(0, 0, 800, 480)
+        val time = SystemClock.uptimeMillis()
+        fun touch(action: Int, x: Float) {
+            val event = MotionEvent.obtain(time, time, action, x, 240f, 0)
+            frame.dispatchTouchEvent(event)
+            event.recycle()
+        }
+        touch(MotionEvent.ACTION_DOWN, 400f)
+        touch(MotionEvent.ACTION_UP, 400f)
+        check(image.scaleX == 2f && image.scaleY == 2f)
+        touch(MotionEvent.ACTION_DOWN, 400f)
+        touch(MotionEvent.ACTION_MOVE, 200f)
+        touch(MotionEvent.ACTION_UP, 200f)
+        check(image.translationX < 0f)
+        frame.performClick()
+        check(image.scaleX == 1f && image.translationX == 0f)
+    }
+
+    private fun pictures(client: Client, folder: File) {
+        val data = ByteArrayOutputStream().use { out ->
+            val bitmap = Bitmap.createBitmap(80, 40, Bitmap.Config.ARGB_8888)
+            bitmap.eraseColor(Color.BLUE)
+            check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, out))
+            out.toByteArray()
+        }
+        val path = client.addImage(data)
+        check(path.startsWith("images/") && path.endsWith(".png"))
+        check(!File(folder, "notes/$path").readBytes().contentEquals(data))
+        val preview = decodePicture(client.thumbnail(path), 1_000_000)
+        check(preview.width == 80 && preview.height == 40)
+        val sampled = decodePicture(client.image(path), 800)
+        check(sampled.width == 40 && sampled.height == 20)
+        check(runCatching { client.image("../vault") }.isFailure)
+        val example = JSONObject(Mobile.format("", 0L, 0L, "mermaid")).getString("Text")
+        val diagram = JSONArray(Mobile.parse(example)).getJSONObject(0)
+        check(diagram.getString("Kind") == "mermaid")
+        val code = diagram.getJSONArray("Runs").getJSONObject(0).getString("Text")
+        check(decodePicture(Mobile.diagram(code), 1_000_000).width > 0)
+        check(runCatching { Mobile.diagram("") }.isFailure)
+
+        var failure: Throwable? = null
+        var text = "🌊"
+        runOnMainSync {
+            failure = runCatching {
+                val themed = ContextThemeWrapper(targetContext, R.style.AppTheme)
+                zoom(themed, preview)
+                val page = MarkdownEditor(themed, text, client) { text = it }
+                var picked = false
+                page.pickImage = { picked = true }
+                page.toolbar.descendants().single { it.contentDescription == "Insert image" }.performClick()
+                check(picked)
+                page.insertImages(listOf(path), page.insertionPoint)
+                check(text.startsWith("🌊\n\n![") && path in text)
+                val resized = JSONObject(Mobile.resizeImage(text, text.indexOf("![").toLong(), 50L))
+                text = resized.getString("Text")
+                page.replace(text)
+                val row = page.descendants().single { it.contentDescription == "View image" }
+                val image = row.descendants().filterIsInstance<ImageView>().single()
+                image.setImageBitmap(preview)
+                row.measure(View.MeasureSpec.makeMeasureSpec(1024, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+                check(row.isClickable && image.measuredWidth == 512 && image.measuredHeight == 256)
+                text += "\n\n" + example
+                page.replace(text)
+                fun diagramView() = page.descendants().single { it.contentDescription == "View Mermaid diagram" }
+                check(diagramView().isClickable)
+                page.restore(false, text.indexOf(code), true)
+                val field = page.descendants().filterIsInstance<MarkdownInput>().single()
+                check(code in field.text)
+                field.setText(field.text.toString().replace("Plan", "Design"))
+                page.finishBlock()
+                check("Design" in text && diagramView().isClickable)
+            }.exceptionOrNull()
+        }
+        failure?.let { throw it }
+        val saved = JSONObject(client.save(JSONObject(client.create("pictures")).put("Text", text).toString()))
+        val archive = File(folder, "images.zip")
+        archive.outputStream().use { out -> client.exportTo(out) { _, _ -> } }
+        ZipFile(archive).use { zip ->
+            val image = requireNotNull(zip.getEntry("notes/$path"))
+            check(zip.getInputStream(image).use { it.readBytes() }.contentEquals(data))
+            val md = requireNotNull(zip.getEntry("notes/" + saved.getString("ID") + ".md"))
+            check(zip.getInputStream(md).bufferedReader().use { it.readText() }.endsWith(text))
+        }
+    }
+
     private fun offlineMarkdown() {
         val credits = Mobile.credits()
         check("Standard Notes" in credits && "Dense Analysis" in credits && "Free Software Foundation" in credits)
@@ -364,6 +461,7 @@ class SmokeTest : Instrumentation() {
                 check(JSONObject(reopened.note("All notes", found.getJSONObject(0).getString("ID"))).getString("Text") == edited)
                 conflictResolution(reopened)
                 plaintextZip(reopened, folder)
+                pictures(reopened, folder)
             } finally {
                 reopened.close()
             }

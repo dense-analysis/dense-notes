@@ -20,7 +20,7 @@ func (ui *notesWindow) confirmExport() {
 		return
 	}
 	d := dialog.NewConfirm("Export all notes as plaintext?",
-		"This ZIP includes all notes, even archived notes and notes in Trash.\nAnyone with a copy can read it. Choose a private folder.",
+		"This ZIP includes all notes and images, even archived notes and Trash.\nAnyone with a copy can read it. Choose a private folder.",
 		func(ok bool) {
 			if !ok {
 				return

@@ -57,7 +57,7 @@ func (e *input) TypedShortcut(shortcut fyne.Shortcut) {
 			e.doc.undo(true)
 			return
 		case *fyne.ShortcutSelectAll:
-			if e.doc.cell == nil && e.doc.task == nil {
+			if e.doc.cell == nil && e.doc.task == nil && !e.doc.diagram {
 				e.doc.expand()
 			}
 		}

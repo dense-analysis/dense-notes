@@ -70,13 +70,14 @@ internal class Formatting(private val context: Context, private val apply: (Stri
         view.scrollTo(0, 0)
         tool("Checklist", "Checklist", "checklist")
         tool("Table", "Insert table", "table")
+        row.addView(context.icon(R.drawable.ic_image, "Insert image") { apply("image") })
         tool("B", "Bold", "bold")
         tool("I", "Italic", "italic").typeface = Typeface.defaultFromStyle(Typeface.ITALIC)
         val more = context.icon(R.drawable.ic_more, "More formatting") {}
         more.setOnClickListener {
             val menu = PopupMenu(context, more)
             for ((label, action) in listOf("Heading" to "heading", "Bullet list" to "bullet",
-                "Strikethrough" to "strike", "Inline code" to "code")) {
+                "Strikethrough" to "strike", "Inline code" to "code", "Mermaid diagram" to "mermaid")) {
                 menu.menu.add(label).setOnMenuItemClickListener { apply(action); true }
             }
             menu.show()

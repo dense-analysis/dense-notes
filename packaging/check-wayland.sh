@@ -15,12 +15,16 @@ export DENSE_NOTES_HOME="$work/book" XDG_DATA_HOME="$work/data"
 export WAYLAND_DISPLAY=dense-test XDG_SESSION_TYPE=wayland
 export LIBGL_ALWAYS_SOFTWARE=1
 cleanup() {
-    # Let Fyne flush preferences before removing its configuration directory.
-    for pid in "${app:-}" "${compositor:-}"; do
-        [ -n "$pid" ] || continue
-        kill "$pid" 2>/dev/null || true
-        wait "$pid" 2>/dev/null || true
-    done
+    # The AppImage runtime waits for its AppRun child. Stop the child first
+    # so Fyne can flush preferences before we remove the test directory.
+    if [ -n "${app:-}" ]; then
+        pkill -TERM -P "$app" || kill "$app" 2>/dev/null || true
+        wait "$app" 2>/dev/null || true
+    fi
+    if [ -n "${compositor:-}" ]; then
+        kill "$compositor" 2>/dev/null || true
+        wait "$compositor" 2>/dev/null || true
+    fi
     rm -rf "$work"
 }
 trap cleanup EXIT

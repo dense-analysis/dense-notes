@@ -6,6 +6,7 @@ import android.graphics.Rect
 import android.graphics.Typeface
 import android.os.Build
 import android.text.InputType
+import android.view.DragEvent
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
@@ -13,6 +14,7 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.CheckBox
 import android.widget.LinearLayout
+import mobile.Client
 import mobile.Mobile
 import org.json.JSONArray
 import org.json.JSONObject
@@ -20,7 +22,7 @@ import org.json.JSONObject
 // Keep a single Markdown document. Only the touched block becomes an EditText.
 // No serialization of rendered views, so untouched source survives exactly.
 internal class MarkdownEditor(
-    context: Context, initial: String, private val changed: (String) -> Unit
+    context: Context, initial: String, private val client: Client? = null, private val changed: (String) -> Unit
 ) : LinearLayout(context) {
     private var source = initial
     private var active: MarkdownInput? = null
@@ -34,6 +36,14 @@ internal class MarkdownEditor(
     private var tableStart = 0
     private var tableEnd = 0
     private var removal: AlertDialog? = null
+    private var viewer: AlertDialog? = null
+    private val dropPoints = mutableListOf<() -> Int>()
+    var pickImage: (() -> Unit)? = null
+    val insertionPoint get() = when {
+        tableCell != null -> tableEnd
+        active != null -> caret
+        else -> source.length
+    }
 
     var markdown = false
         private set
@@ -84,7 +94,42 @@ internal class MarkdownEditor(
 
     override fun onDetachedFromWindow() {
         removal?.dismiss()
+        viewer?.dismiss()
         super.onDetachedFromWindow()
+    }
+
+    fun dropPoint(parent: View, event: DragEvent): Int {
+        val origin = IntArray(2)
+        val target = IntArray(2)
+        parent.getLocationInWindow(origin)
+        active?.let { field ->
+            field.getLocationInWindow(target)
+            val y = event.y + origin[1] - target[1]
+            if (y in 0f..field.height.toFloat()) {
+                if (tableCell != null) return tableEnd
+                val offset = field.getOffsetForPosition(event.x + origin[0] - target[0], y)
+                return (activeStart + offset).coerceIn(0, source.length)
+            }
+        }
+        getLocationInWindow(target)
+        val y = event.y + origin[1] - target[1]
+        for (i in dropPoints.indices) {
+            if (y <= getChildAt(i).bottom) return dropPoints[i]()
+        }
+        return source.length
+    }
+
+    fun insertImages(paths: List<String>, offset: Int) {
+        var next = source
+        var position = offset
+        for (path in paths) {
+            val edit = JSONObject(Mobile.insertImage(next, position.toLong(), path))
+            next = edit.getString("Text")
+            position = edit.getInt("End")
+        }
+        update(next)
+        remembered = position
+        display(if (markdown) position else null)
     }
 
     // Android 9 and 10 do not expose keyboard visibility via WindowInsets.
@@ -103,6 +148,7 @@ internal class MarkdownEditor(
         active = null
         tableCell = null
         formatting.normal()
+        dropPoints.clear()
         removeAllViews()
         if (markdown || source.isBlank()) {
             input(0, source.length, cursor, full = true)
@@ -117,6 +163,11 @@ internal class MarkdownEditor(
         // Siblings keep their original parsed offsets while the user types.
         // Adjust only offsets following the live edit before resolving a tap.
         val parsedLength = source.length
+        val pictures = (0 until blocks.length()).count {
+            val kind = blocks.getJSONObject(it).getString("Kind")
+            kind == "image" || kind == "mermaid"
+        }
+        val pixels = (8_000_000 / pictures.coerceAtLeast(1)).coerceIn(1, 1_048_576)
         fun current(offset: Int) = if (active != null && offset >= activeEnd)
             offset + source.length - parsedLength else offset
         val focus = cursor?.let {
@@ -135,7 +186,55 @@ internal class MarkdownEditor(
             val block = blocks.getJSONObject(index)
             val start = block.getInt("Start")
             val end = block.getInt("End")
-            if (cursor != null && index == gap) input(cursor, cursor, cursor)
+            if (cursor != null && index == gap) {
+                dropPoints.add { cursor }
+                input(cursor, cursor, cursor)
+            }
+            dropPoints.add { current(end).coerceIn(0, source.length) }
+            val kind = block.getString("Kind")
+            if (kind == "image" && client != null) {
+                val path = block.getString("Image")
+                val width = block.getInt("Width")
+                addView(context.mediaBlock("View image", width, pixels, { client.thumbnail(path) }) {
+                    val snapshot = source
+                    val from = current(start)
+                    val to = current(end)
+                    fun commit(text: String) {
+                        if (!isAttachedToWindow) return
+                        if (source != snapshot) {
+                            context.message("The note changed. Review the image and try again.")
+                            return
+                        }
+                        update(text)
+                        display()
+                    }
+                    viewer = context.mediaDialog("Image", width, { client.image(path) }, resize = {
+                        val edit = JSONObject(Mobile.resizeImage(snapshot, from.toLong(), it.toLong()))
+                        commit(edit.getString("Text"))
+                    }, remove = {
+                        removal = AlertDialog.Builder(context).setTitle("Remove image from this note?")
+                            .setNegativeButton("Cancel", null)
+                            .setOnDismissListener { removal = null }
+                            .setPositiveButton("Remove") { _, _ -> commit(snapshot.removeRange(from, to)) }.show()
+                    })
+                })
+                continue
+            }
+            if (kind == "mermaid" && index != focus) {
+                val run = block.getJSONArray("Runs").getJSONObject(0)
+                val diagram = run.getString("Text")
+                val render = { Mobile.diagram(diagram) }
+                val offset = run.getInt("Start").coerceIn(start, end)
+                val edit = { display(current(offset)) }
+                addView(context.mediaBlock("View Mermaid diagram", 100, pixels, render, diagram, edit) {
+                    val snapshot = source
+                    val position = current(offset)
+                    viewer = context.mediaDialog("Mermaid diagram", 100, render, edit = {
+                        if (source == snapshot && isAttachedToWindow) display(position)
+                    })
+                })
+                continue
+            }
             if (block.getString("Kind") == "table") {
                 val grid = Grid.read(source.substring(start, end))
                 if (grid != null) {
@@ -243,7 +342,9 @@ internal class MarkdownEditor(
     }
 
     private fun format(action: String) {
-        if (action == "done") {
+        if (action == "image") {
+            pickImage?.invoke()
+        } else if (action == "done") {
             keyboard.hideSoftInputFromWindow(windowToken, 0)
             finishBlock()
         } else if (tableCell != null) {
@@ -266,6 +367,12 @@ internal class MarkdownEditor(
         val start = result.getInt("Start")
         val end = result.getInt("End")
         update(text)
+        if (action == "mermaid" && !markdown) {
+            remembered = start
+            keyboard.hideSoftInputFromWindow(windowToken, 0)
+            display()
+            return true
+        }
         display(start)
         active?.let {
             if (tableCell == null) it.setSelection((start - activeStart).coerceIn(0, it.length()),

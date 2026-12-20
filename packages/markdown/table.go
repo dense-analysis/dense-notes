@@ -206,7 +206,12 @@ func (t *Table) SourceOffset(row, col, pos int) int {
 func (e Edit) insertTable() Edit {
 	t := Table{Cells: [][]string{{"", ""}, {"", ""}}, Align: []string{"---", "---"}, EOL: newline(e.Text)}
 	t.rebuild()
-	// Insert below the active line without discarding any selected text.
+	return e.insertBlock(t.Markdown(), t.CellOffset(0, 0))
+}
+
+// Insert below the active line without discarding any selected text.
+func (e Edit) insertBlock(block string, caret int) Edit {
+	eol := newline(e.Text)
 	at := e.End
 	if n := strings.IndexByte(e.Text[at:], '\n'); n >= 0 {
 		at += n
@@ -219,15 +224,15 @@ func (e Edit) insertTable() Edit {
 	before, after := e.Text[:at], e.Text[at:]
 	if before != "" {
 		if !strings.HasSuffix(before, "\n") {
-			before += t.EOL
+			before += eol
 		}
-		if !strings.HasSuffix(before, t.EOL+t.EOL) {
-			before += t.EOL
+		if !strings.HasSuffix(before, eol+eol) {
+			before += eol
 		}
 	}
-	if after != "" && !strings.HasPrefix(after, t.EOL+t.EOL) {
-		after = t.EOL + after
+	if after != "" && !strings.HasPrefix(after, eol+eol) {
+		after = eol + after
 	}
-	pos := len(before) + t.CellOffset(0, 0)
-	return Edit{before + t.Markdown() + after, pos, pos}
+	pos := len(before) + caret
+	return Edit{before + block + after, pos, pos}
 }

@@ -10,8 +10,10 @@ import (
 	"unicode/utf8"
 
 	densenotes "dense.notes"
+	"dense.notes/packages/diagrams"
 	"dense.notes/packages/markdown"
 	"dense.notes/packages/notebook"
+	"dense.notes/packages/pictures"
 	"github.com/google/uuid"
 	"golang.org/x/crypto/ssh"
 )
@@ -208,11 +210,41 @@ func utf16Length(s string) int {
 
 // Format returns the transformed source and the selection to restore.
 func Format(source string, start, end int64, action string) string {
-	edit := markdown.Format(source, byteOffset(source, min(start, end)), byteOffset(source, max(start, end)), action)
+	return encodeEdit(markdown.Format(source, byteOffset(source, min(start, end)), byteOffset(source, max(start, end)), action))
+}
+
+func encodeEdit(edit markdown.Edit) string {
 	first := utf16Length(edit.Text[:edit.Start])
 	edit.End = first + utf16Length(edit.Text[edit.Start:edit.End])
 	edit.Start = first
 	return encode(edit)
+}
+
+func (c *Client) AddImage(data []byte) (string, error) { return c.book.AddImage(data) }
+
+func (c *Client) Image(path string) ([]byte, error) {
+	data, err := c.book.Image(path)
+	if err != nil {
+		return nil, err
+	}
+	return pictures.ThumbnailPNG(data, 3072)
+}
+
+func (c *Client) Thumbnail(path string) ([]byte, error) {
+	data, err := c.book.Image(path)
+	if err != nil {
+		return nil, err
+	}
+	return pictures.ThumbnailPNG(data, 1024)
+}
+
+func InsertImage(source string, offset int64, path string) string {
+	pos := byteOffset(source, offset)
+	return encodeEdit(markdown.InsertImage(source, pos, pos, path))
+}
+
+func ResizeImage(source string, offset, width int64) string {
+	return encodeEdit(markdown.ResizeImage(source, byteOffset(source, offset), int(width)))
 }
 
 // ReadTable returns null when the source block needs the regular text editor.
@@ -238,3 +270,5 @@ func TableEdit(source, action string, row, col int64, value string) string {
 	}
 	return t.Markdown()
 }
+
+func Diagram(source string) ([]byte, error) { return diagrams.PNG(source) }

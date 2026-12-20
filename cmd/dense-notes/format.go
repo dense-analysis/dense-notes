@@ -8,6 +8,7 @@ import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/driver/desktop"
+	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 )
@@ -16,6 +17,8 @@ func (d *document) toolbar() fyne.CanvasObject {
 	action := func(name string) func() { return func() { d.format(name) } }
 	table := widget.NewButtonWithIcon("Table", theme.GridIcon(), action("table"))
 	table.Importance = widget.LowImportance
+	photo := widget.NewButtonWithIcon("Image", theme.MediaPhotoIcon(), d.pickImage)
+	photo.Importance = widget.LowImportance
 	bold := widget.NewButton("Bold", action("bold"))
 	italic := widget.NewButton("Italic", action("italic"))
 	bold.Importance, italic.Importance = widget.LowImportance, widget.LowImportance
@@ -26,13 +29,48 @@ func (d *document) toolbar() fyne.CanvasObject {
 			fyne.NewMenuItem("Bulleted list", action("bullet")),
 			fyne.NewMenuItem("Strikethrough", action("strike")),
 			fyne.NewMenuItem("Inline code", action("code")),
+			fyne.NewMenuItem("Mermaid diagram", action("mermaid")),
 		), more)
 	}
-	d.formatBar = container.NewHBox(button("Checklist", "list-check", action("checklist")),
-		table, widget.NewSeparator(), bold, italic, more)
+	items := []fyne.CanvasObject{button("Checklist", "list-check", action("checklist")),
+		table, photo, widget.NewSeparator(), bold, italic, more}
+	row := &formatLayout{row: layout.NewHBoxLayout(), bold: bold, italic: italic}
+	row.wide = row.row.MinSize(items).Width
+	bold.SetText("B")
+	italic.SetText("I")
+	row.min = row.row.MinSize(items)
+	d.formatBar = container.New(row, items...)
 	d.cellBar = d.tableToolbar()
 	d.cellBar.Hide()
-	return container.NewStack(d.formatBar, d.cellBar)
+	d.diagramBar = container.NewHBox(widget.NewButton("Preview diagram", func() {
+		d.place(len(d.ui.selected.Text), true)
+		d.ui.focusBody()
+	}))
+	d.diagramBar.Hide()
+	return container.NewStack(d.formatBar, d.cellBar, d.diagramBar)
+}
+
+// Shorten the familiar text styles when the note pane is narrow. Keep
+// insertion tools and the More menu discoverable at every width.
+type formatLayout struct {
+	row          fyne.Layout
+	bold, italic *widget.Button
+	wide         float32
+	min          fyne.Size
+}
+
+func (l *formatLayout) MinSize([]fyne.CanvasObject) fyne.Size { return l.min }
+
+func (l *formatLayout) Layout(objects []fyne.CanvasObject, size fyne.Size) {
+	b, i := "Bold", "Italic"
+	if size.Width < l.wide {
+		b, i = "B", "I"
+	}
+	if l.bold.Text != b {
+		l.bold.SetText(b)
+		l.italic.SetText(i)
+	}
+	l.row.Layout(objects, size)
 }
 
 // Collapse to the left edge regardless of which way the selection was made.
@@ -81,6 +119,10 @@ func (d *document) format(action string) bool {
 		if edit.Text == text {
 			e.selectBytes(start, end)
 			return false
+		}
+		if action == "mermaid" {
+			d.changePicture(edit.Text, edit.Start)
+			return true
 		}
 		d.lastEdit = time.Time{}
 		d.record(edit.Text, false)

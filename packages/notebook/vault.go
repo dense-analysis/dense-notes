@@ -216,6 +216,10 @@ func (b *Book) load(setup bool) error {
 	if !migrating {
 		return nil
 	}
+	images, err := b.checkImages(setup)
+	if err != nil {
+		return err
+	}
 
 	// Validate everything before making changes. A crash leaves an
 	// authenticated marker and individually readable old or new files.
@@ -226,6 +230,15 @@ func (b *Book) load(setup bool) error {
 	}
 	for _, n := range legacy {
 		if err := b.write(n); err != nil {
+			return err
+		}
+	}
+	for _, path := range images {
+		raw, err := b.readImage(path)
+		if err != nil {
+			return err
+		}
+		if err = atomicWrite(filepath.Join(b.Folder(), path), b.vault.sealImage(path, raw)); err != nil {
 			return err
 		}
 	}

@@ -56,6 +56,9 @@ func (b *Book) ExportPlaintext(dst io.Writer, progress func(done, total int)) er
 			text = text[count:]
 		}
 	}
+	if err := b.writeImages(archive, notes, true); err != nil {
+		return err
+	}
 	if err := archive.Close(); err != nil {
 		return err
 	}

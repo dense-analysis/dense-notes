@@ -36,6 +36,10 @@ func showNotebook(w fyne.Window, b *notebook.Book) {
 		b.Close()
 	})
 	w.SetCloseIntercept(func() {
+		if ui.doc.importing {
+			dialog.ShowInformation("Adding images", "Wait for your images to finish saving before closing Dense Notes.", w)
+			return
+		}
 		if ui.exportButton.Disabled() {
 			dialog.ShowInformation("Export in progress", "Wait for the ZIP to finish before closing Dense Notes.", w)
 			return
@@ -98,6 +102,7 @@ func newWindow(w fyne.Window, b *notebook.Book) *notesWindow {
 	panes.Offset = .455
 	w.Resize(fyne.NewSize(1180, 760))
 	w.SetContent(panes)
+	w.SetOnDropped(ui.doc.dropImages)
 	ui.bindShortcuts()
 	ui.refresh(true)
 	ui.focusBody()

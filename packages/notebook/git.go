@@ -9,6 +9,7 @@ import (
 	"maps"
 	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -53,11 +54,12 @@ const (
 )
 
 type revision struct {
-	hash  plumbing.Hash
-	root  []object.TreeEntry
-	notes map[string]Note
-	blobs map[string]plumbing.Hash
-	vault *vault // nil only before the first encrypted commit
+	hash   plumbing.Hash
+	root   []object.TreeEntry
+	notes  map[string]Note
+	blobs  map[string]plumbing.Hash
+	images map[string]gitImage
+	vault  *vault // nil only before the first encrypted commit
 }
 
 func readBlob(repo *git.Repository, hash plumbing.Hash) ([]byte, error) {
@@ -109,6 +111,13 @@ func (b *Book) readRevision(repo *git.Repository, hash plumbing.Hash, prev revis
 	}
 	// Find and authenticate the header before interpreting any note.
 	for _, e := range files.Entries {
+		if e.Name == "images" && e.Mode == filemode.Dir && rev.images == nil {
+			rev.images, err = readImageTree(repo, e.Hash)
+			if err != nil {
+				return rev, err
+			}
+			continue
+		}
 		if e.Mode != filemode.Regular || e.Name != vaultFile && !strings.HasSuffix(e.Name, ".md") {
 			return rev, fmt.Errorf("unexpected entry in notes: %s", e.Name)
 		}
@@ -132,12 +141,15 @@ func (b *Book) readRevision(repo *git.Repository, hash plumbing.Hash, prev revis
 	if prev.vault != nil && rev.vault == nil {
 		return rev, errors.New("Git vault header disappeared, local notes kept")
 	}
+	if rev.images != nil && rev.vault == nil {
+		return rev, errors.New("expected encrypted Git images")
+	}
 	read := decode
 	if rev.vault != nil {
 		read = rev.vault.open
 	}
 	for _, e := range files.Entries {
-		if e.Name == vaultFile {
+		if e.Name == vaultFile || e.Name == "images" {
 			continue
 		}
 		id := strings.TrimSuffix(e.Name, ".md")
@@ -159,7 +171,7 @@ func (b *Book) readRevision(repo *git.Repository, hash plumbing.Hash, prev revis
 		rev.notes[id] = n
 		rev.blobs[id] = e.Hash
 	}
-	return rev, nil
+	return rev, rev.checkImages()
 }
 
 func putObject(repo *git.Repository, value interface {
@@ -187,7 +199,7 @@ func putBlob(repo *git.Repository, data []byte) (plumbing.Hash, error) {
 	return repo.Storer.SetEncodedObject(obj)
 }
 
-func (c *gitCache) commitNotes(parent revision, notes map[string]Note) (plumbing.Hash, error) {
+func (c *gitCache) commitNotes(parent revision, notes map[string]Note, images plumbing.Hash) (plumbing.Hash, error) {
 	// The first writer establishes the branch salt. Subsequent devices
 	// encrypt with that same branch vault, regardless of their local salts.
 	v := parent.vault
@@ -199,6 +211,9 @@ func (c *gitCache) commitNotes(parent revision, notes map[string]Note) (plumbing
 		return plumbing.ZeroHash, err
 	}
 	entries := []object.TreeEntry{{Name: vaultFile, Mode: filemode.Regular, Hash: header}}
+	if !images.IsZero() {
+		entries = append(entries, object.TreeEntry{Name: "images", Mode: filemode.Dir, Hash: images})
+	}
 	for id, n := range notes {
 		// Reuse the exact randomized ciphertext for unchanged notes.
 		hash := parent.blobs[id]
@@ -329,6 +344,10 @@ func (b *Book) syncGit(ctx context.Context, s Settings) error {
 	if err != nil {
 		return err
 	}
+	return b.syncRepository(ctx, s, key, githubLFS(s, key))
+}
+
+func (b *Book) syncRepository(ctx context.Context, s Settings, key identity, lfs imageLFS) error {
 	cache, err := b.cacheFor(s)
 	if err != nil {
 		return err
@@ -392,14 +411,26 @@ func (b *Book) syncGit(ctx context.Context, s Settings) error {
 	if err != nil {
 		return err
 	}
+	if err := b.receiveImages(ctx, cache, base, tip, lfs); err != nil {
+		return err
+	}
 	notes, err := b.integrate(s, cache, base, tip)
 	if err != nil {
 		return err
 	}
+	clear(cache.received)
 	if tip.vault != nil && maps.EqualFunc(notes, tip.notes, same) {
+		clear(cache.uploaded)
 		return nil
 	}
-	commit, err := cache.commitNotes(tip, notes)
+	var images plumbing.Hash
+	if paths := imagePaths(slices.Collect(maps.Values(notes))); len(paths) != 0 {
+		images, err = b.imageTree(ctx, cache, tip, paths, lfs)
+		if err != nil {
+			return err
+		}
+	}
+	commit, err := cache.commitNotes(tip, notes, images)
 	if err != nil {
 		return err
 	}
@@ -426,5 +457,9 @@ func (b *Book) syncGit(ctx context.Context, s Settings) error {
 	if b.closed {
 		return errClosed
 	}
-	return atomicWrite(cache.path, []byte(commit.String()))
+	if err := atomicWrite(cache.path, []byte(commit.String())); err != nil {
+		return err
+	}
+	clear(cache.uploaded)
+	return nil
 }

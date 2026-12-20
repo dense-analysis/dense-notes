@@ -18,6 +18,10 @@ type gitCache struct {
 	repo   *git.Repository
 	local  *vault
 	shared revision
+	// A timeout or competing push can interrupt a batch. Remember only
+	// completed transfers for this branch and encryption header.
+	imageVault         *vault
+	received, uploaded map[string]gitImage
 }
 
 func gitPath(dir string, s Settings) string {
