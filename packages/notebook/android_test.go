@@ -33,7 +33,7 @@ func TestAndroidRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.CommandContext(t.Context(), "adb", "shell", "am", "instrument", "-w", "-e", "port", u.Port(), "-e", "key", base64.StdEncoding.EncodeToString(data), "-e", "fingerprint", s.Fingerprint, "app.densenotes.test/app.densenotes.SmokeTest")
+	cmd := exec.CommandContext(t.Context(), "adb", "shell", "am", "instrument", "-w", "-e", "port", u.Port(), "-e", "key", base64.StdEncoding.EncodeToString(data), "app.densenotes.test/app.densenotes.SmokeTest")
 	out, err := cmd.CombinedOutput()
 	t.Log(string(out))
 	if err != nil || !strings.Contains(string(out), "OK (") {

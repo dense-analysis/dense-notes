@@ -20,6 +20,7 @@ import (
 )
 
 type Run struct {
+	Start  int // Byte offset of this run's content in the Markdown source.
 	Text   string
 	Bold   bool
 	Italic bool
@@ -29,6 +30,8 @@ type Run struct {
 }
 
 type Block struct {
+	Start   int // Inclusive byte index of the first line, including list/quote markers.
+	End     int // Exclusive byte index just before the final newline.
 	Kind    string
 	Level   int
 	Depth   int
@@ -42,12 +45,90 @@ type Block struct {
 
 var parser = goldmark.New(goldmark.WithExtensions(extension.GFM, extension.Footnote)).Parser()
 
+// ChecklistSummary counts GFM tasks, ignoring checkbox examples in prose and code.
+func ChecklistSummary(source string) string {
+	if !strings.Contains(source, "[") {
+		return ""
+	}
+	doc := parser.Parse(text.NewReader([]byte(source)))
+	checked, total := 0, 0
+	_ = ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+		if task, ok := n.(*gfm.TaskCheckBox); ok && entering {
+			total++
+			if task.IsChecked {
+				checked++
+			}
+		}
+		return ast.WalkContinue, nil
+	})
+	if total == 0 {
+		return ""
+	}
+	return strconv.Itoa(checked) + " of " + strconv.Itoa(total) + " checked"
+}
+
 func Parse(source string) []Block {
 	data := []byte(source)
 	doc := parser.Parse(text.NewReader(data))
 	out := []Block{}
 	renderBlocks(&out, data, doc, 0, "", false)
 	return out
+}
+
+func lineEnd(data []byte, pos int) int {
+	if i := bytes.IndexByte(data[pos:], '\n'); i >= 0 {
+		end := pos + i
+		if end > 0 && data[end-1] == '\r' {
+			end--
+		}
+		return end
+	}
+	return len(data)
+}
+
+// Goldmark's segments hold the content, without block markers. Extend them
+// to whole source lines so editing a rendered block also edits its syntax.
+func blockRange(data []byte, node ast.Node) (int, int) {
+	pos := min(len(data), max(0, node.Pos()))
+	start := bytes.LastIndexByte(data[:pos], '\n') + 1
+	last := pos
+	lines := node.Lines()
+	if lines.Len() > 0 {
+		last = max(last, lines.At(lines.Len()-1).Start)
+	}
+	end := lineEnd(data, last)
+	next := func() int {
+		if i := bytes.IndexByte(data[end:], '\n'); i >= 0 {
+			return end + i + 1
+		}
+		return len(data)
+	}
+	switch n := node.(type) {
+	case *ast.Heading:
+		if lines.Len() > 0 && pos == lines.At(0).Start {
+			// A setext heading has an extra line of = or - characters.
+			end = lineEnd(data, next())
+		}
+	case *ast.HTMLBlock:
+		if n.HasClosure() {
+			end = lineEnd(data, n.ClosureLine.Start)
+		}
+	case *ast.FencedCodeBlock:
+		// The closing fence is absent from Lines, including for an empty block.
+		at := next()
+		stop := lineEnd(data, at)
+		fence := bytes.TrimLeft(data[at:stop], " \t>")
+		if len(fence) >= 3 && pos < len(data) && fence[0] == data[pos] {
+			end = stop
+		}
+	case *gfm.Table:
+		if n.ChildCount() == 1 {
+			end = lineEnd(data, next()) // Header and separator without body rows.
+		} else {
+			end = lineEnd(data, n.LastChild().Pos())
+		}
+	}
+	return start, end
 }
 
 func renderBlocks(out *[]Block, data []byte, parent ast.Node, depth int, marker string, quote bool) {
@@ -75,7 +156,7 @@ func renderBlocks(out *[]Block, data []byte, parent ast.Node, depth int, marker 
 			renderBlocks(out, data, n, block.Depth, block.Marker, true)
 			continue
 		case *gfm.FootnoteList:
-			*out = append(*out, Block{Kind: "rule"})
+			*out = append(*out, Block{Kind: "rule", Start: len(data), End: len(data)})
 			renderBlocks(out, data, n, depth, "", false)
 			continue
 		case *gfm.Footnote:
@@ -90,7 +171,11 @@ func renderBlocks(out *[]Block, data []byte, parent ast.Node, depth int, marker 
 			block.Kind = "code"
 			code := strings.ReplaceAll(string(n.Lines().Value(data)), "\r\n", "\n")
 			code = strings.TrimSuffix(code, "\n")
-			block.Runs = []Run{{Text: code, Code: true}}
+			start := n.Pos()
+			if n.Lines().Len() != 0 {
+				start = n.Lines().At(0).Start
+			}
+			block.Runs = []Run{{Start: start, Text: code, Code: true}}
 		case *gfm.Table:
 			block.Kind = "table"
 			for _, a := range n.Alignments {
@@ -117,7 +202,7 @@ func renderBlocks(out *[]Block, data []byte, parent ast.Node, depth int, marker 
 				continue
 			}
 			block.Kind = "paragraph"
-			block.Runs = []Run{{Text: body}}
+			block.Runs = []Run{{Start: n.Pos(), Text: body}}
 		case *ast.Paragraph, *ast.TextBlock:
 			block.Runs = inline(data, n)
 			if task, ok := n.FirstChild().(*gfm.TaskCheckBox); ok {
@@ -132,6 +217,7 @@ func renderBlocks(out *[]Block, data []byte, parent ast.Node, depth int, marker 
 		default:
 			continue
 		}
+		block.Start, block.End = blockRange(data, node)
 		*out = append(*out, block)
 	}
 }
@@ -153,6 +239,9 @@ func inline(data []byte, parent ast.Node) []Run {
 	runs := []Run{}
 	var visit func(ast.Node, Run)
 	visit = func(node ast.Node, style Run) {
+		if pos := node.Pos(); pos >= 0 {
+			style.Start = pos
+		}
 		switch n := node.(type) {
 		case *ast.Text:
 			v := n.Value(data)
@@ -191,6 +280,10 @@ func inline(data []byte, parent ast.Node) []Run {
 			}
 		case *ast.AutoLink:
 			style.Text = string(n.Label(data))
+			// Autolinks may include an opening bracket or leading delimiter.
+			if style.Start < len(data) && bytes.HasPrefix(data[style.Start+1:], n.Label(data)) {
+				style.Start++
+			}
 			target := string(n.URL(data))
 			if n.AutoLinkType == ast.AutoLinkEmail && !strings.HasPrefix(strings.ToLower(target), "mailto:") {
 				target = "mailto:" + target

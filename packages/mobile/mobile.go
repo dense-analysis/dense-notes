@@ -6,6 +6,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"unicode/utf16"
+	"unicode/utf8"
 
 	densenotes "dense.notes"
 	"dense.notes/packages/markdown"
@@ -44,6 +46,14 @@ func (c *Client) Status() string                 { return encode(c.book.Status()
 func (c *Client) List(view, query string) string { return encode(c.book.List(view, query)) }
 func (c *Client) Tags() string                   { return encode(c.book.Tags()) }
 func (c *Client) Create(tags string) string      { return encode(notebook.New(notebook.ParseTags(tags)...)) }
+func (c *Client) Note(view, id string) string {
+	for _, n := range c.book.List(view, "") {
+		if n.ID == id {
+			return encode(n)
+		}
+	}
+	return ""
+}
 func (c *Client) Save(data string) (string, error) {
 	var n notebook.Note
 	if err := json.Unmarshal([]byte(data), &n); err != nil {
@@ -69,9 +79,8 @@ func (c *Client) Configure(data string) error {
 	if err := json.Unmarshal([]byte(data), &s); err != nil {
 		return err
 	}
-	if s.Repository != "" && s.Fingerprint == "" {
-		return errors.New("enter a verified SHA256 SSH host fingerprint")
-	}
+	// The shared core manages host trust, including previously learned keys.
+	s.Fingerprint = ""
 	return c.book.Configure(s)
 }
 
@@ -83,9 +92,50 @@ func (c *Client) ImportKey(data []byte) (string, error) {
 	return path, os.WriteFile(path, data, 0600)
 }
 
-func (c *Client) RunNow()                       { c.book.Run() }
-func (c *Client) Close()                        { c.book.Close() }
-func Parse(source string) string                { return encode(markdown.Parse(source)) }
-func Toggle(source string, offset int64) string { return markdown.Toggle(source, int(offset)) }
-func Paste(plain, html string) string           { return markdown.Paste(plain, html) }
-func Plain(source string) string                { return markdown.Plain(source) }
+func (c *Client) RunNow()                   { c.book.Run() }
+func (c *Client) Close()                    { c.book.Close() }
+func Paste(plain, html string) string       { return markdown.Paste(plain, html) }
+func Plain(source string) string            { return markdown.Plain(source) }
+func ChecklistSummary(source string) string { return markdown.ChecklistSummary(source) }
+
+// Android's text and selection APIs use UTF-16 offsets. Convert once per
+// document so moving the caret between blocks stays linear in document size.
+func Parse(source string) string {
+	blocks := markdown.Parse(source)
+	if utf8.RuneCountInString(source) == len(source) {
+		return encode(blocks)
+	}
+	positions := make([]int, len(source)+1)
+	count := 0
+	for pos, r := range source {
+		positions[pos] = count
+		count += utf16.RuneLen(r)
+	}
+	positions[len(source)] = count
+	convert := func(runs []markdown.Run) {
+		for i := range runs {
+			runs[i].Start = positions[runs[i].Start]
+		}
+	}
+	for i := range blocks {
+		b := &blocks[i]
+		b.Start, b.End, b.Offset = positions[b.Start], positions[b.End], positions[b.Offset]
+		convert(b.Runs)
+		for _, row := range b.Rows {
+			for _, cell := range row {
+				convert(cell)
+			}
+		}
+	}
+	return encode(blocks)
+}
+
+func Toggle(source string, offset int64) string {
+	for pos, r := range source {
+		if offset == 0 {
+			return markdown.Toggle(source, pos)
+		}
+		offset -= int64(utf16.RuneLen(r))
+	}
+	return source
+}

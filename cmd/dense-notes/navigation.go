@@ -4,15 +4,12 @@ import (
 	"fmt"
 	"image/color"
 	"maps"
-	"slices"
 	"strings"
 
 	"dense.notes/packages/icons"
-	"dense.notes/packages/notebook"
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
-	"fyne.io/fyne/v2/dialog"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 )
@@ -113,34 +110,11 @@ func (ui *notesWindow) navigation() {
 }
 
 func (ui *notesWindow) addTag() {
-	input := widget.NewEntry()
-	input.SetPlaceHolder("Tag name")
-	existing := ui.selected.ID != "" && !ui.selected.Trashed && !ui.selected.Archived
-	label := "New note with tag"
-	if existing {
-		label = "Tag current note"
+	if ui.selected.ID == "" || ui.selected.Trashed || ui.selected.Archived {
+		ui.changeView("All notes")
+		ui.create()
 	}
-	d := dialog.NewCustomConfirm(label, "Add", "Cancel", minimum(340, 0, input), func(ok bool) {
-		if !ok || !ui.retrySave() {
-			return
-		}
-		tags := notebook.ParseTags(input.Text)
-		if len(tags) == 0 {
-			return
-		}
-		if !existing {
-			ui.view = "All notes"
-			ui.insert(notebook.New(tags...))
-			return
-		}
-		for _, tag := range tags {
-			if !slices.Contains(ui.selected.Tags, tag) {
-				ui.selected.Tags = append(ui.selected.Tags, tag)
-			}
-		}
-		ui.tags.SetText(strings.Join(ui.selected.Tags, ", "))
-	}, ui.w)
-	input.OnSubmitted = func(string) { d.Confirm() }
-	d.Show()
-	ui.w.Canvas().Focus(input)
+	if ui.selected.ID != "" {
+		ui.w.Canvas().Focus(ui.tags)
+	}
 }

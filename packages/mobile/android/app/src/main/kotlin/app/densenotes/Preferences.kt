@@ -4,8 +4,11 @@ import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
+import android.text.InputType
+import android.view.Gravity
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.TextView
 import mobile.Client
 import mobile.Mobile
 import org.json.JSONObject
@@ -17,18 +20,30 @@ private const val DRIVE = 2
 internal class Preferences(private val host: MainActivity, private val settings: JSONObject) : LinearLayout(host) {
     private val client: Client = host.client
     private val original = JSONObject(client.settings())
-    private val git = host.label("", 14, neutral)
-    private val drive = host.label("", 14, neutral)
-    private val repo = host.field(settings.getString("Repository"), "git@host:owner/notes.git")
-    private val branch = host.field(settings.getString("Branch"), "main")
-    private val fingerprint = host.field(settings.getString("Fingerprint"), "SHA256:…")
-    private val key = host.button("Import private key") {
+    private val git = host.label("", 13, neutral)
+    private val drive = host.label("", 13, neutral)
+    private val repo = host.field(settings.getString("Repository"), "git@host:owner/notes.git").apply {
+        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+    }
+    private val branch = host.field(settings.getString("Branch"), "main").apply {
+        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+    }
+    private val days = host.field(settings.optString("TrashDays", "30"), "30").apply {
+        inputType = InputType.TYPE_CLASS_NUMBER
+        contentDescription = "Days to keep notes in Trash"
+        gravity = Gravity.CENTER
+    }
+    private val key = host.button("Import SSH key") {
         pick(KEY, Intent.ACTION_OPEN_DOCUMENT, "*/*")
     }
-    private val backup = host.button("Choose backup file") {
+    private val removeKey = host.button("Remove") {
+        replace("KeyPath", "")
+        labels()
+    }
+    private val backup = host.button("Choose Google Drive") {
         pick(DRIVE, Intent.ACTION_CREATE_DOCUMENT, "application/zip")
     }
-    private val disable = host.button("Disable backup") {
+    private val disable = host.button("Turn off") {
         replace("Drive", "")
         labels()
     }
@@ -43,24 +58,43 @@ internal class Preferences(private val host: MainActivity, private val settings:
         })
         divider()
         val fields = host.column().apply {
-            pad(18, 20)
-            addView(host.label("Git sync", 20, bold = true))
-            addView(git.apply { pad(0, 8) })
-            addView(host.label("Use a private repository. Notes are plain text. Clear the address to stay offline.", 15))
-            addView(host.label("SSH repository", 14, neutral).apply { pad(0, 8) })
-            addView(repo)
-            addView(host.label("Branch", 14, neutral).apply { pad(0, 8) })
-            addView(branch)
-            addView(host.label("SSH host fingerprint", 14, neutral).apply { pad(0, 8) })
-            addView(fingerprint)
-            addView(host.label("Verify this fingerprint with your Git host. Use a dedicated SSH key without a passphrase.", 14, neutral).apply { pad(0, 8) })
-            addView(key)
+            pad(18, 6)
+            fun heading(name: String, status: TextView) {
+                addView(host.row().apply {
+                    pad(0, 6)
+                    addView(host.label(name, 18, bold = true))
+                    fill(status.apply { gravity = Gravity.END })
+                })
+            }
+            heading("Git sync", git)
+            addView(host.label("Use a private repository for plain text notes. Leave the address blank to work offline.", 14, neutral))
+            addView(host.row().apply {
+                pad(0, 6)
+                fill(host.column().apply {
+                    addView(host.label("SSH repository", 13, neutral).apply { pad(0, 3) })
+                    addView(repo)
+                })
+                addView(host.column().apply {
+                    addView(host.label("Branch", 13, neutral).apply { pad(0, 3) })
+                    addView(branch)
+                }, LayoutParams(host.dp(94), -2).apply { marginStart = host.dp(10) })
+            })
+            addView(host.label("Choose a private key without a passphrase. The first connection remembers this host.", 14, neutral))
+            addView(host.row().apply { addView(key); addView(removeKey) })
             divider()
-            addView(host.label("Google Drive backup", 20, bold = true).apply { pad(0, 12) })
-            addView(drive)
-            addView(host.label("Choose Google Drive in the file picker to back up automatically. Only this device should write to this ZIP file.", 15).apply { pad(0, 8) })
-            addView(backup)
-            addView(disable)
+            heading("Google Drive backup", drive)
+            addView(host.label("Select Drive in the file picker and save a ZIP for this device. Backups update automatically. Notes still work if a backup fails.", 14, neutral))
+            addView(host.row().apply { addView(backup); addView(disable) })
+            divider()
+            addView(host.row().apply {
+                pad(0, 12)
+                fill(host.column().apply {
+                    addView(host.label("Empty trash after", 18, bold = true))
+                    addView(host.label("Minimum 10 days", 14, neutral))
+                })
+                addView(days, LayoutParams(host.dp(72), -2))
+                addView(host.label("days", 15).apply { pad(8, 0) })
+            })
             divider()
             addView(host.button("Credits and license") {
                 AlertDialog.Builder(host).setTitle("Credits and license")
@@ -73,22 +107,35 @@ internal class Preferences(private val host: MainActivity, private val settings:
 
     fun refresh(info: JSONObject) {
         git.text = info.optString("Git")
-        drive.text = info.optString("Drive")
+        drive.text = when {
+            original.optString("Drive") == settings.optString("Drive") -> info.optString("Drive")
+            settings.optString("Drive").isEmpty() -> "Off after saving"
+            else -> "Ready to save"
+        }
     }
 
     fun draft(): JSONObject = settings.put("Repository", repo.text.toString())
-        .put("Branch", branch.text.toString()).put("Fingerprint", fingerprint.text.toString())
+        .put("Branch", branch.text.toString()).put("TrashDays", days.text.toString())
 
     private fun labels() {
-        key.text = if (settings.getString("KeyPath").isEmpty()) "Import private key" else "Replace imported key"
+        val imported = settings.getString("KeyPath").isNotEmpty()
+        key.text = if (imported) "Replace SSH key" else "Import SSH key"
+        removeKey.visibility = if (imported) VISIBLE else GONE
         val enabled = settings.getString("Drive").isNotEmpty()
-        backup.text = if (enabled) "Change backup file" else "Choose backup file"
+        backup.text = if (enabled) "Change backup file" else "Choose Google Drive"
         disable.visibility = if (enabled) VISIBLE else GONE
+        refresh(JSONObject(client.status()))
     }
 
     private fun save() {
+        val retention = days.text.toString().toIntOrNull()
+        if (retention == null || retention < 10) {
+            days.requestFocus()
+            days.error = "Enter at least 10 days"
+            return
+        }
         try {
-            client.configure(draft().toString())
+            client.configure(draft().put("TrashDays", retention).toString())
             release(original, settings)
             host.goBack()
         } catch (e: Exception) {

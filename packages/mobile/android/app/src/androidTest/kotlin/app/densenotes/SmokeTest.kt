@@ -19,6 +19,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.CheckBox
 import android.widget.TableLayout
+import android.widget.TextView
 import mobile.Client
 import mobile.Mobile
 import mobile.Uploader
@@ -90,7 +91,6 @@ class SmokeTest : Instrumentation() {
                 .put("Repository", "ssh://git@127.0.0.1:${port}/notes.git")
                 .put("Branch", "main")
                 .put("KeyPath", key)
-                .put("Fingerprint", params.getString("fingerprint"))
             client.configure(settings.toString())
             awaitSync(client)
             val notes = JSONArray(client.list("All notes", "Cross device"))
@@ -138,17 +138,40 @@ class SmokeTest : Instrumentation() {
             } else Uploader { _, _ -> throw FileNotFoundException("Simulated provider failure") }
             val html = """<h2>Test</h2><table><tr><th>Field</th></tr>
                 <tr><td><font color="red">Plain text</font></td></tr></table>"""
-            val source = Mobile.paste("", html) + "\n\n- [ ] Done"
+            val source = "👋 café\n\n" + Mobile.paste("", html) + "\n\n- [ ] Done"
             check("Plain text" in source && "color=" !in source)
+            check(Mobile.checklistSummary(source) == "0 of 1 checked")
             var edited = source
             var renderFailure: Throwable? = null
             runOnMainSync {
                 renderFailure = runCatching {
-                    val page = ContextThemeWrapper(targetContext, R.style.AppTheme).column()
-                    page.render(source) { offset -> edited = Mobile.toggle(source, offset); true }
-                    val views = page.descendants()
-                    check(views.any { it is TableLayout && it.childCount == 2 })
-                    views.filterIsInstance<CheckBox>().single().performClick()
+                    val themed = ContextThemeWrapper(targetContext, R.style.AppTheme)
+                    val page = MarkdownEditor(themed, source) { edited = it }
+                    check(!page.markdown)
+                    fun field() = page.descendants().filterIsInstance<MarkdownInput>().single()
+                    fun click(text: String) = page.descendants().filterIsInstance<TextView>()
+                        .first { it.text.toString() == text }.performClick()
+                    check(page.descendants().any { it is TableLayout && it.childCount == 2 })
+                    check(click("Test"))
+                    check(field().text.toString() == "## Test" && field().selectionStart == 3)
+                    field().append(" 📝")
+                    check(edited == source.replace("Test", "Test 📝"))
+                    page.descendants().filterIsInstance<CheckBox>().single().performClick()
+                    check(Mobile.checklistSummary(edited) == "1 of 1 checked")
+                    check(click("Plain text"))
+                    check(page.caret == edited.indexOf("Plain text"))
+                    page.switchMode()
+                    check(page.markdown && field().text.toString() == edited)
+                    check(field().selectionStart == edited.indexOf("Plain text"))
+                    field().text.replace(field().selectionStart, field().selectionStart + 5, "Simple")
+                    page.switchMode()
+                    check(!page.markdown && click("Simple text"))
+                    check(edited == source.replace("Test", "Test 📝").replace("[ ]", "[x]").replace("Plain", "Simple"))
+                    val cursor = page.caret
+                    page.finishBlock()
+                    check(page.descendants().none { it is MarkdownInput })
+                    page.restore(false, cursor, true)
+                    check(page.caret == cursor && field().text.contains("Simple text"))
                 }.exceptionOrNull()
             }
             renderFailure?.let { throw it }
@@ -159,6 +182,9 @@ class SmokeTest : Instrumentation() {
                 val saved = client.save(note.toString())
                 check(!output.exists())
                 val settings = JSONObject(client.settings())
+                check(settings.getInt("TrashDays") == 30)
+                check(runCatching { client.configure(settings.put("TrashDays", 9).toString()) }.isFailure)
+                settings.put("TrashDays", 14)
                 if (Build.VERSION.SDK_INT >= 29) {
                     output.writeBytes(ByteArray(65536))
                     val uri = DocumentsContract.buildDocumentUri(AUTHORITY, "backup.zip")
@@ -181,8 +207,10 @@ class SmokeTest : Instrumentation() {
             }
             val reopened = Mobile.open(folder.absolutePath, uploader)
             try {
+                check(JSONObject(reopened.settings()).getInt("TrashDays") == 14)
                 val found = JSONArray(reopened.list("#test", "Offline check"))
                 check(found.length() == 1 && found.getJSONObject(0).getString("Text") == edited)
+                check(JSONObject(reopened.note("All notes", found.getJSONObject(0).getString("ID"))).getString("Text") == edited)
             } finally {
                 reopened.close()
             }

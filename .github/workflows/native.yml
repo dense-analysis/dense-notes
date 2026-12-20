@@ -17,11 +17,13 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
-      - name: Install Linux display and backup tools
+      - name: Install Linux display and packaging tools
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libgl1-mesa-dev xorg-dev libwayland-dev libxkbcommon-dev xvfb xclip rclone
+          sudo apt-get install -y libgl1-mesa-dev xorg-dev libwayland-dev \
+            libxkbcommon-dev xvfb xclip curl squashfs-tools desktop-file-utils \
+            weston xdotool wl-clipboard dbus-daemon
       - name: Check Markdown line lengths
         if: runner.os == 'Linux'
         run: make docs-check
@@ -30,6 +32,24 @@ jobs:
       - name: Launch Linux application and test SSH
         if: runner.os == 'Linux'
         run: xvfb-run -a make desktop-check
+      - name: Verify Linux installation and AppImage
+        if: runner.os == 'Linux'
+        run: |
+          stage=$(mktemp -d)
+          make install PREFIX=/usr DESTDIR="$stage"
+          cmp out/dense-notes "$stage/usr/bin/dense-notes"
+          desktop-file-validate "$stage/usr/share/applications/app.densenotes.desktop"
+          make wayland-check
+          image="$PWD/out/DenseNotes-$(uname -m).AppImage"
+          (cd "$stage" && "$image" --appimage-extract)
+          app="$stage/squashfs-root"
+          desktop-file-validate "$app/app.densenotes.desktop"
+          test -x "$app/AppRun"
+          test -s "$app/.DirIcon"
+          cmp packages/icons/logo.svg "$app/app.densenotes.svg"
+          cmp out/dense-notes "$app/AppRun"
+          DENSE_TEST_DESKTOP="$app/AppRun" xvfb-run -a \
+            go test -count=1 -v -run TestDesktopRoundTrip ./packages/notebook
       - name: Launch macOS application and test SSH
         if: runner.os == 'macOS'
         run: |

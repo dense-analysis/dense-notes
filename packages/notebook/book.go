@@ -20,23 +20,30 @@ import (
 )
 
 type Note struct {
-	ID       string
-	Title    string
-	Text     string
-	Tags     []string
-	Created  int64
-	Updated  int64
-	Pinned   bool
-	Archived bool
-	Trashed  bool
+	ID        string
+	Title     string
+	Text      string
+	Tags      []string
+	Created   int64
+	Updated   int64
+	Pinned    bool
+	Archived  bool
+	Trashed   bool
+	TrashedAt int64 `json:",omitempty"` // Unix milliseconds, cleared on restore.
 }
+
+const (
+	DefaultTrashDays = 30
+	MinTrashDays     = 10
+)
 
 type Settings struct {
 	Repository  string
 	Branch      string
 	KeyPath     string
-	Fingerprint string
+	Fingerprint string `json:",omitempty"` // Trusted host pin from earlier versions.
 	Drive       string
+	TrashDays   int
 }
 
 type Book struct {
@@ -63,6 +70,9 @@ func Open(dir string) (*Book, error) {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
+	if b.settings.TrashDays < MinTrashDays {
+		b.settings.TrashDays = DefaultTrashDays
+	}
 	files, err := os.ReadDir(b.Folder())
 	if err != nil {
 		return nil, err
@@ -84,6 +94,11 @@ func Open(dir string) (*Book, error) {
 		}
 		b.notes[n.ID] = n
 	}
+	// An unavailable file during cleanup must not prevent offline reading.
+	// The periodic job retries and reports persistent failures.
+	if err := b.pruneTrash(time.Now()); err != nil {
+		b.git.set(err.Error())
+	}
 	return b, nil
 }
 
@@ -103,14 +118,30 @@ func (b *Book) Configure(s Settings) error {
 	if s.Branch == "" {
 		s.Branch = "main"
 	}
-	if s.Drive != "" && !driveName.MatchString(s.Drive) && !strings.HasPrefix(s.Drive, "content://") {
-		return errors.New("enter a Google Drive remote name without a colon or path")
+	if s.TrashDays == 0 {
+		s.TrashDays = DefaultTrashDays
+	}
+	if s.TrashDays < MinTrashDays {
+		return fmt.Errorf("keep trash for at least %d days", MinTrashDays)
+	}
+	if s.Drive != "" && !validDrive(s.Drive) {
+		return errors.New("select a Google Drive backup destination")
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if old := b.settings; old.Fingerprint != "" {
+		if old.Repository == s.Repository {
+			if s.Fingerprint != "" && s.Fingerprint != old.Fingerprint {
+				return errors.New("SSH host key mismatch")
+			}
+			s.Fingerprint = old.Fingerprint
+		} else if old.Fingerprint == s.Fingerprint {
+			s.Fingerprint = ""
+		}
 	}
 	if err := validate(s); err != nil {
 		return err
 	}
-	b.mu.Lock()
-	defer b.mu.Unlock()
 	data, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
 		return err
@@ -120,7 +151,20 @@ func (b *Book) Configure(s Settings) error {
 	}
 	b.settings = s
 	b.Run()
-	return nil
+	return b.pruneTrash(time.Now())
+}
+
+func validDrive(target string) bool {
+	kind, value, _ := strings.Cut(target, ":")
+	switch kind {
+	case "content":
+		return strings.HasPrefix(value, "//") && len(value) > 2
+	case "folder":
+		return filepath.IsAbs(value)
+	case "google-drive":
+		return strings.TrimSpace(value) != ""
+	}
+	return false
 }
 
 // Files contain one JSON mapping (valid YAML) as front matter, then the original Markdown.
@@ -194,7 +238,7 @@ func (n Note) Name() string {
 func conflict(n Note) Note {
 	n.ID = uuid.NewString()
 	n.Title = n.Name() + " (conflict copy)"
-	n.Trashed, n.Archived = false, false
+	n.Trashed, n.Archived, n.TrashedAt = false, false, 0
 	n.Updated = time.Now().UnixMilli()
 	return n
 }
@@ -206,10 +250,20 @@ func (b *Book) Save(n Note) (Note, error) {
 		return n, errors.New("invalid note ID")
 	}
 	// A fetch may have completed between the last redraw and this keystroke.
-	if old := b.notes[n.ID]; old.Updated != n.Updated {
+	old := b.notes[n.ID]
+	if old.Updated != n.Updated {
 		n = conflict(n)
 	}
-	n.Updated = max(n.Updated+1, time.Now().UnixMilli())
+	now := time.Now().UnixMilli()
+	n.Updated = max(n.Updated+1, now)
+	switch {
+	case !n.Trashed:
+		n.TrashedAt = 0
+	case old.Trashed && old.TrashedAt > 0:
+		n.TrashedAt = old.TrashedAt
+	default:
+		n.TrashedAt = now
+	}
 	if err := b.write(n); err != nil {
 		return n, err
 	}
@@ -227,6 +281,35 @@ func (b *Book) remove(id string) error {
 	}
 	delete(b.notes, id)
 	b.version++
+	return nil
+}
+
+// pruneTrash runs with the notebook locked. The same durable removal path
+// serves manual deletion and expiry. Git compares the result to its last
+// shared snapshot, so offline deletions survive a restart.
+func (b *Book) pruneTrash(now time.Time) error {
+	for id, n := range b.notes {
+		if !n.Trashed {
+			continue
+		}
+		if n.TrashedAt <= 0 {
+			// Earlier versions did not record when a note entered Trash.
+			// Give those notes a full retention period from first discovery.
+			n.TrashedAt = now.UnixMilli()
+			if err := b.write(n); err != nil {
+				return fmt.Errorf("date trashed note: %w", err)
+			}
+			continue
+		}
+		// Also protect edits made while a note was in Trash. Divide before
+		// comparing to avoid overflowing a duration for a long retention.
+		age := now.UnixMilli() - max(n.TrashedAt, n.Updated)
+		if age/(24*time.Hour).Milliseconds() >= int64(b.settings.TrashDays) {
+			if err := b.remove(id); err != nil {
+				return fmt.Errorf("empty expired trash: %w", err)
+			}
+		}
+	}
 	return nil
 }
 

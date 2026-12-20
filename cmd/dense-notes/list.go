@@ -54,7 +54,7 @@ func (ui *notesWindow) noteList() *fyne.Container {
 	}
 	ui.search.OnSubmitted = func(string) {
 		if len(ui.notes) > 0 {
-			ui.showMode("edit")
+			ui.focusBody()
 		}
 	}
 	ui.group = widget.NewLabelWithStyle("", fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
@@ -96,6 +96,7 @@ func (ui *notesWindow) noteList() *fyne.Container {
 		if ui.notes[i].ID != ui.selected.ID {
 			ui.showNote(ui.notes[i])
 		}
+		ui.focusBody()
 		ui.list.Refresh()
 	}
 	ui.noMatches = caption("No notes here")
@@ -145,6 +146,8 @@ func (ui *notesWindow) popup(menu *fyne.Menu, button fyne.CanvasObject) {
 type noteRow struct {
 	widget.BaseWidget
 	index                int
+	id                   string
+	updated              int64
 	ui                   *notesWindow
 	stripe, background   *canvas.Rectangle
 	title, snippet, meta *widget.Label
@@ -154,6 +157,9 @@ type noteRow struct {
 func (r *noteRow) Tapped(*fyne.PointEvent) {
 	r.ui.w.Canvas().Focus(r.ui.list)
 	r.ui.list.Select(r.index)
+	if r.ui.saveErr == nil {
+		r.ui.focusBody()
+	}
 }
 
 func (r *noteRow) TappedSecondary(event *fyne.PointEvent) {
@@ -195,13 +201,21 @@ func (r *noteRow) update(n notebook.Note, active bool) {
 	}
 	r.stripe.Refresh()
 	r.background.Refresh()
+	if r.id == n.ID && r.updated == n.Updated {
+		return
+	}
+	r.id, r.updated = n.ID, n.Updated
 	name := "notes"
 	if n.Pinned {
 		name = "pin-filled"
 	}
 	r.symbol.SetResource(theme.NewPrimaryThemedResource(icons.Resource(name)))
 	r.title.SetText(n.Name())
-	r.snippet.SetText(markdown.Plain(n.Text))
+	summary := markdown.ChecklistSummary(n.Text)
+	if summary == "" {
+		summary = markdown.Plain(n.Text)
+	}
+	r.snippet.SetText(summary)
 	stamp := time.UnixMilli(n.Updated)
 	date := stamp.Format("Jan 2, 2006")
 	if n.Updated <= 1 {

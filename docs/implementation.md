@@ -42,17 +42,17 @@ respective work.
 
 | Location | Responsibility |
 | --- | --- |
-| [Desktop](../cmd/dense-notes/) | Go and Fyne windows, editor and preview |
+| [Desktop](../cmd/dense-notes/) | Go and Fyne windows and block editor |
 | [Clipboard](../packages/clipboard/) | Native HTML clipboard formats |
 | [Icons](../packages/icons/) | Embedded artwork and desktop resources |
 | [Markdown](../packages/markdown/) | Parsing, task edits and HTML conversion |
 | [Notebook](../packages/notebook/) | Local files, search, Git and ZIP jobs |
 | [Mobile bindings](../packages/mobile/mobile.go) | Go API for Android |
 | [Android](../packages/mobile/android/) | Kotlin views and device services |
-| [Packaging](../packaging/) | macOS bundle metadata and application icon |
+| [Packaging](../packaging/) | Desktop launchers, icons and AppImage |
 
 The desktop client follows the three-pane workflow. It supports resizable
-panes, keyboard shortcuts, context menus and a split live preview. It keeps
+panes, keyboard shortcuts and context menus. The editor keeps
 the current selection and undo history when unrelated notes change. If a
 disk write fails, the editor keeps the draft and retries before closing or
 switching notes. A file lock prevents two desktop windows from writing to
@@ -65,7 +65,27 @@ handles the keyboard, share sheet, key picker and backup document. Edits
 wait 250 milliseconds after typing before saving. The editor also flushes
 pending changes on pause and before leaving the note.
 
-## From paste to preview
+## Editing formatted Markdown
+
+The native editor starts with formatted blocks and uses a text field for
+the active block. There is no read-only mode. A source switch expands the
+editable region to the whole note. Chips let users add, edit or remove
+individual tags. The list uses the Markdown parser to count only actual
+task markers, skipping examples in code blocks.
+
+[Desktop editing](../cmd/dense-notes/document.go) uses UTF-8 byte ranges.
+The app splices the changed span into the source and adjusts offsets of
+later blocks when switching focus. It records reversible edits across
+blocks. The theme keeps a nonzero insertion caret even on borderless
+fields. Resizing reflows existing widgets. The editor reuses unchanged
+formatted blocks instead of rebuilding the whole page on each change.
+
+On Android, the Go bindings convert source offsets to UTF-16 indices for
+Kotlin. Native fields handle the keyboard and cursor. Closing the keyboard
+returns the edited block to its formatted appearance. Both clients retain
+the original file format and use a single editor surface.
+
+## From paste to formatted text
 
 1. Linux requests HTML through `wl-paste` or `xclip`. Windows reads CF_HTML
    and macOS reads the AppKit pasteboard. Android accepts clipboard text
@@ -76,7 +96,7 @@ pending changes on pause and before leaving the note.
    It converts lists, tables, checkboxes and inline structure to Markdown.
 3. [The parser](../packages/markdown/markdown.go) uses Goldmark with GitHub
    Flavored Markdown and footnotes. It emits blocks and styled text runs
-   for native widgets. The preview never interprets HTML as executable
+   for native widgets. The editor never interprets HTML as executable
    content. Image descriptions link out without fetching remote images.
 4. A task carries the byte offset of its marker in the original Markdown.
    A click toggles just that marker and saves the note. This preserves
@@ -100,6 +120,13 @@ in-memory note and schedules the workers. If a fetch changed the note since
 the editor loaded it, saving the stale draft creates a conflict copy.
 Permanent deletion requires the current version of a trashed note.
 
+A trashed note records when it entered Trash. Expiry uses the later of
+that date and the last edit. Older files with no trash date receive a
+full grace period when first seen. The default is 30 days and the minimum
+is 10. The local policy runs when opening or configuring the notebook and
+on the Git worker timer, even with Git disabled. Expired files follow
+the same sync path as other permanent deletions.
+
 The local settings file, imported keys and Git cache live outside `notes/`.
 Android excludes app data from automatic system backup and device transfer.
 The app stores notes in plaintext. It cannot open encrypted Standard Notes
@@ -110,6 +137,12 @@ exports.
 [The Git client](../packages/notebook/git.go) uses go-git over SSH. Each
 repository and branch pair gets its own local bare cache. Authentication
 uses a dedicated private key and verifies the host before transfer.
+
+[Host checks](../packages/notebook/ssh.go) honor previous pins and
+OpenSSH trust databases. For an unknown host, the first connection records
+the host key under `ssh/`, separately for each host and port. A changed
+or revoked key blocks sync. The settings panel needs only the repository,
+branch and key. See [first connection precautions](sync.md#set-up-git-sync).
 
 1. Fetch the selected branch into a private local reference. Read the
    incoming tree directly without checking out files or executing hooks.
@@ -135,11 +168,29 @@ schedules both. A change received from Git also schedules a backup. Failed
 or stalled uploads leave the Git worker free to run.
 
 The backup worker writes a temporary ZIP of note files only. The
-[desktop uploader](../packages/notebook/desktop.go) verifies the rclone
-remote type before updating a dated archive. Android grants write access
-to one selected document and replaces its contents through the system
+[desktop uploader](../packages/notebook/drive.go) separates devices
+with a random local identifier and updates a dated archive.
+[GNOME integration](../packages/notebook/drive_linux.go) lists accounts
+enabled for Google files. It asks the operating system for a short-lived
+token when backing up. The uploader finds this device's folder and ZIP
+by metadata and uses the [Drive upload API][up] over HTTPS. It
+rejects redirects and upload sessions on other hosts. The app stores no
+Google credentials and opens no local sign-in listener.
+
+A Drive folder uses a temporary file and rename. The Drive client handles
+authentication and upload. On Windows and macOS the settings panel looks
+for common Google Drive locations. Android grants write access to one
+selected document and replaces its contents through the system
 provider. Neither client reads a backup into the sync process. See
 [manual recovery](sync.md#restore-a-zip-safely) for the restore procedure.
+
+## Linux packaging
+
+The app sets the Wayland application ID to `app.densenotes`. On first
+launch, a portable copy can register a matching hidden desktop file and
+scalable icon without overwriting a launcher. The Linux installer and
+AppImage use the same icon, application ID and executable. The build
+pins the upstream runtime by version and SHA-256. See [build options][pkg].
 
 ## Fixes made during verification
 
@@ -164,3 +215,5 @@ keep the source lines within 80 characters.
 
 [source]: https://github.com/standardnotes/app/tree/9cd8ddcf6aca
 [mobile]: https://go.dev/wiki/Mobile
+[up]: https://developers.google.com/workspace/drive/api/guides/manage-uploads
+[pkg]: build.md#build-a-linux-appimage

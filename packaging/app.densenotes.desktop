@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Dense Notes
+GenericName=Markdown Notebook
+Comment=Write offline Markdown notes and sync them over Git
+Exec=dense-notes
+Icon=app.densenotes
+Terminal=false
+StartupWMClass=Dense Notes
+Categories=Office;
+Keywords=notes;markdown;checklists;git;

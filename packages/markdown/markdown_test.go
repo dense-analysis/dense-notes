@@ -59,10 +59,10 @@ func TestInlineFormattingAndEscapes(t *testing.T) {
 		t.Fatalf("text = %q, want %q", got, want)
 	}
 	for _, want := range []Run{
-		{Text: "bold ", Bold: true},
-		{Text: "both", Bold: true, Italic: true},
-		{Text: "old", Strike: true},
-		{Text: "&amp;", Code: true},
+		{Start: 2, Text: "bold ", Bold: true},
+		{Start: 8, Text: "both", Bold: true, Italic: true},
+		{Start: 18, Text: "old", Strike: true},
+		{Start: 25, Text: "&amp;", Code: true},
 	} {
 		if !slices.Contains(p.Runs, want) {
 			t.Errorf("missing %#v in %#v", want, p.Runs)
@@ -71,6 +71,60 @@ func TestInlineFormattingAndEscapes(t *testing.T) {
 	got := Parse("\x60left\r\nright\x60 \\&amp; &#38; &amp;lt;")[0]
 	if joined(got.Runs) != "left right &amp; & &lt;" {
 		t.Errorf("inline code or escapes changed: %#v", got.Runs)
+	}
+}
+
+func TestSourceRanges(t *testing.T) {
+	parts := []string{
+		"# Édit **here**", "alpha\nsecond line  ", "   * [X] this", "     * [ ] that",
+		"> 1. [ ] ✈\n>    next", "A | B\n--- | ---\nC | **D**", "X | Y\n--- | ---",
+		"~~~go\nexample\n\n~~~", "~~~\n~~~", "    indented\n    code", "Heading\n===",
+		"## ATX", "---", "<div>\nContent\n</div>", "~~~no-end\nhello",
+	}
+	for _, eol := range []string{"\n", "\r\n"} {
+		source := eol + strings.ReplaceAll(strings.Join(parts, "\n\n"), "\n", eol) + eol
+		blocks := Parse(source)
+		if len(blocks) != len(parts) {
+			t.Fatalf("%d blocks, want %d: %#v", len(blocks), len(parts), blocks)
+		}
+		for i, b := range blocks {
+			if got := source[b.Start:b.End]; got != strings.ReplaceAll(parts[i], "\n", eol) {
+				t.Errorf("%d got %q, want %q", i, got, parts[i])
+			}
+			for _, run := range b.Runs {
+				if run.Start < b.Start || run.Start > b.End {
+					t.Errorf("run outside source range: %#v", b)
+				}
+			}
+		}
+		if !strings.HasPrefix(source[blocks[5].Rows[1][1][0].Start:], "D**") {
+			t.Error("wrong table cell start")
+		}
+		if !strings.HasPrefix(source[blocks[7].Runs[0].Start:], "example") {
+			t.Error("wrong code start")
+		}
+	}
+}
+
+func TestSourceLinks(t *testing.T) {
+	const source = "🐸 [page](https://host) <https://other> www.example.com"
+	for _, r := range Parse(source)[0].Runs {
+		if !strings.HasPrefix(source[r.Start:], r.Text) {
+			t.Errorf("wrong run start: %#v", r)
+		}
+	}
+}
+
+func TestChecklistSummary(t *testing.T) {
+	for source, want := range map[string]string{
+		"": "",
+		"[ ] a\n\n~~~\n- [x] b\n~~~\n\n`- [ ] code`": "",
+		"1. [ ] one": "0 of 1 checked",
+		"- [X] ☑\n  - [ ] waiting\n\n> - [x] done\n\n- [bad] text": "2 of 3 checked",
+	} {
+		if got := ChecklistSummary(source); got != want {
+			t.Errorf("summary of %q = %q, want %q", source, got, want)
+		}
 	}
 }
 
@@ -125,12 +179,12 @@ func TestBlocksAndFootnotes(t *testing.T) {
 	}
 }
 
-func TestPreview(t *testing.T) {
+func TestPlainSummary(t *testing.T) {
 	if got := Plain("# Title\n\n- [x] **Hi** <br/> [label](https://example.org)\n\n<div><font size=10>plain</font></div>"); got != "Title Hi label plain" {
-		t.Errorf("preview = %q", got)
+		t.Errorf("summary = %q", got)
 	}
 	if got := Plain(strings.Repeat("🐦", 3000)); !utf8.ValidString(got) || utf8.RuneCountInString(got) > 160 || !strings.HasSuffix(got, "…") {
-		t.Errorf("preview = %q", got)
+		t.Errorf("summary = %q", got)
 	}
 	if got := Parse(""); got == nil || len(got) != 0 {
 		t.Error("empty note should produce an empty array")
@@ -198,4 +252,41 @@ func TestPasteMixedNestedLists(t *testing.T) {
 	if got := Toggle(source, b[2].Offset); got != strings.Replace(source, "[x] Done", "[ ] Done", 1) {
 		t.Errorf("nested task changed surrounding source: %q", got)
 	}
+}
+
+func FuzzSourceRanges(f *testing.F) {
+	for _, s := range []string{
+		"## Header\n\n- [x] hi\n\n    - [ ] there",
+		"> ~~~\n>  a\n> ~~~",
+		"<div>\nText\n</div>",
+		"Heading\n===\n\n|a|b|\n|---|---|\n| | |",
+		"🐸 [page](https://host) <https://other> www.example.com",
+		"\t \r\n * [ ]\t\n\n~~~\n",
+		"Text[^ref]\n\n[^ref]: hi",
+	} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, source string) {
+		for _, b := range Parse(source) {
+			if b.Start < 0 || b.Start > b.End || b.End > len(source) {
+				t.Fatalf("invalid source range in %#v", b)
+			}
+			if b.Kind == "task" && (b.Offset < b.Start || b.Offset >= b.End) {
+				t.Fatalf("invalid task in %#v", b)
+			}
+			check := func(runs []Run) {
+				for _, r := range runs {
+					if r.Start < b.Start || r.Start > b.End {
+						t.Fatalf("run outside block in %#v", b)
+					}
+				}
+			}
+			check(b.Runs)
+			for _, row := range b.Rows {
+				for _, cell := range row {
+					check(cell)
+				}
+			}
+		}
+	})
 }

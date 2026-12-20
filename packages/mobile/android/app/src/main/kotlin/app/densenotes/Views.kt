@@ -6,6 +6,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
+import android.os.Build
 import android.text.Editable
 import android.text.TextUtils
 import android.text.TextWatcher
@@ -60,10 +61,22 @@ internal fun TextView.lines(maximum: Int = 1): TextView = apply {
     ellipsize = TextUtils.TruncateAt.END
 }
 
+internal fun EditText.showCaret() {
+    isCursorVisible = true
+    if (Build.VERSION.SDK_INT >= 29) {
+        textCursorDrawable = context.rounded(blue, 1).apply { setSize(context.dp(2), context.dp(20)) }
+    }
+}
+
 internal fun Context.field(value: String, placeholder: String) = EditText(this).apply {
-    background = rounded(surface)
+    styleField(value, placeholder)
+}
+
+internal fun EditText.styleField(value: String, placeholder: String) {
+    background = context.rounded(surface)
     setSingleLine(true)
     setText(value)
+    showCaret()
     hint = placeholder
     setTextColor(ink)
     setHintTextColor(neutral)

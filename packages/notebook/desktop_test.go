@@ -14,7 +14,7 @@ import (
 )
 
 // The packaged desktop process must pull the other client's note, publish
-// its own offline change, and persist the result even if rclone is unavailable.
+// its own offline change, and persist the result even if Drive is unavailable.
 func TestDesktopRoundTrip(t *testing.T) {
 	binary := os.Getenv("DENSE_TEST_DESKTOP")
 	if binary == "" {
@@ -28,7 +28,7 @@ func TestDesktopRoundTrip(t *testing.T) {
 	remote = save(t, peer, remote)
 	syncNow(t, peer)
 
-	s.Drive = "fixture_unconfigured"
+	s.Drive = "google-drive:unavailable-fixture"
 	home := t.TempDir()
 	local, err := Open(home)
 	if err != nil {
@@ -53,7 +53,7 @@ func TestDesktopRoundTrip(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, binary)
-	cmd.Env = append(os.Environ(), "DENSE_NOTES_HOME="+nativePath(home), "RCLONE_CONFIG="+nativePath(filepath.Join(home, "empty.conf")))
+	cmd.Env = append(os.Environ(), "DENSE_NOTES_HOME="+nativePath(home))
 	var output bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &output, &output
 	cmd.WaitDelay = time.Second

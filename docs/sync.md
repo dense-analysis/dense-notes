@@ -24,17 +24,19 @@ It needs neither a system Git executable nor a running application server.
    `git@host:owner/notes.git` or `ssh://git@host:2222/owner/notes.git`.
    Choose the same **Branch** on every device. The default is `main`.
 4. On desktop, enter the **Private key** path or choose **Browse**. On
-   Android, tap **Import private key**. Android copies the file into private
+   Android, tap **Import SSH key**. Android copies the file into private
    app storage.
-5. Get the **host fingerprint** from the Git host operator through a trusted
-   channel. Use the host's Ed25519 fingerprint when available. Enter the
-   complete value starting with `SHA256:`. Your device's public key has a
-   different fingerprint. Android requires the host fingerprint. Desktop can
-   also use a verified entry in OpenSSH `known_hosts` for the host and port
-   if you leave the field blank.
-6. Choose **Save settings** on desktop or **Save** on Android. Check that
+5. Check the address and use a trusted network for the first connection.
+   Choose **Save settings** on desktop or **Save** on Android. Check that
    Git shows **Updated**. Repeat on the next device. Its existing local
    notes will join the same notebook.
+
+The app checks existing desktop SSH trust records and remembers the host
+key automatically. On a first visit to an unknown host it trusts the key
+received. An attacker on that first connection could impersonate the host.
+For stronger protection, install the operator's verified key in desktop
+`~/.ssh/known_hosts` before connecting. Later key changes block sync.
+Existing trust settings for the same repository remain in effect.
 
 To stop future syncs, clear **SSH repository** and save. Local notes stay in
 place. Changing repositories or branches can publish your current notes to
@@ -65,28 +67,38 @@ result on your other device before permanently deleting the extra copy.
 
 ## Optional Google Drive backup
 
-Enable backup separately on each device that should write a ZIP. **Give each
-device a separate destination** so it cannot overwrite another device's
-snapshot. Drive failures leave editing and Git sync available. Dense Notes
-never reads notes back from Drive.
+Enable backup separately on each device. Drive failures leave editing and
+Git sync available. Dense Notes never reads notes back from Drive.
 
 ### Desktop
 
-1. Install rclone and run `rclone config`. Create a remote of type `drive`
-   and complete [Google Drive authorization][drive]. If several desktops
-   use the same account, give each remote its own Drive root folder.
-2. Run `rclone listremotes --long` to check the name and type. In
-   **Settings**, enter only the name in **Drive remote**, such as `mydrive`.
-   Omit the colon and any path. Choose **Save settings**.
-3. Check Drive for `Dense Notes/YYYY-MM-DD.zip`. Each [one-way copy][copy]
-   updates the current day's ZIP. Earlier days' files remain in Drive.
+Open **Settings → Connect Google Drive**. Use the option for your system.
 
-Clear **Drive remote** and save to disable backup.
+- **Linux with [GNOME Online Accounts][goa]**. Select **Sign in to Google**
+  if offered. Enable **Files** for your account and return to Dense Notes.
+  Select **Refresh** and choose the Google account. The system handles
+  consent and password entry. Dense Notes requests an access token from
+  the system when uploading and stores only the account ID.
+- **Windows and macOS**. Choose **Get Drive for desktop** if necessary.
+  Sign in to [Google Drive for desktop][drive], return to Dense Notes,
+  select **Refresh** and choose **My Drive**.
+- **Any desktop with a mounted or synced Drive**. Select **Choose Drive
+  folder** and pick a folder inside Google Drive. Use this option if
+  Online Accounts lacks **Files**, as on [some Linux systems][linux].
+  An ordinary local folder only creates local copies. On systems without
+  Google file access, a Drive mount or folder provider is required.
+
+Choose **Save settings**. Look in Drive for a folder named `Dense Notes`
+followed by eight characters unique to this notebook. Each backup updates
+`YYYY-MM-DD.zip` for the current day. Previous days remain in Drive.
+With a synced folder, **Updated** confirms the local write. Check Drive
+for the completed upload. To disable backup, select **Turn off** and save.
+If upgrading from a named backup destination, reconnect once in Settings.
 
 ### Android
 
 1. Install Google Drive and sign in. In Dense Notes, open **Settings** and
-   tap **Choose backup file**.
+   tap **Choose Google Drive**.
 2. In the [Android document picker][os], select Google Drive and create a
    dedicated ZIP file. Return to Dense Notes and tap **Save**.
 3. Verify the ZIP appears in Drive. Android rewrites that one file for each
@@ -94,7 +106,7 @@ Clear **Drive remote** and save to disable backup.
    Drive may finish uploading later. A failed write can leave a partial ZIP.
 
 To switch files or stop backups, tap **Change backup file** or
-**Disable backup**, then **Save**.
+**Turn off**, then **Save**.
 
 ## Local files and recovery
 
@@ -167,18 +179,20 @@ Start-Process .\out\dense-notes.exe -Wait
 - **SSH key error.** Select the private key file, keep it readable only by
   your account and confirm that its public key has repository access.
 - **Host key mismatch.** Confirm the address, port and fingerprint with the
-  host operator before changing the saved fingerprint or `known_hosts`.
+  host operator. The app keeps local trust records under `ssh/` in the
+  notebook folder. Preserve them until the operator confirms a key change.
 - **Branch disappeared or history changed.** Sync stops to preserve local
   data. Restore the original branch and history or choose a fresh branch
   to publish the local notebook.
 - **Invalid note file.** Check that the repository's `notes/` directory
   contains only regular Dense Notes files. Restore malformed files from a
   known good copy and check the IDs against their filenames.
-- **Drive failed.** On desktop, confirm rclone can find the authorized
-  `drive` remote under the account running Dense Notes. On Android, choose
-  a new backup file if access has expired. An empty notebook produces no ZIP.
+- **Drive failed.** Check the account, file access and remaining space.
+  Reconnect the account or choose a new backup destination. An empty
+  notebook produces no ZIP.
 
 [git]: https://pkg.go.dev/github.com/go-git/go-git/v5/plumbing/transport/ssh
-[drive]: https://rclone.org/drive/
-[copy]: https://rclone.org/commands/rclone_copyto/
+[goa]: https://www.gnome.org/online-accounts-privacy-policy/
+[drive]: https://support.google.com/drive/answer/10838124?hl=en
+[linux]: https://discourse.gnome.org/t/google-drive-in-gnome-50/34417
 [os]: https://developer.android.com/training/data-storage/shared/documents-files

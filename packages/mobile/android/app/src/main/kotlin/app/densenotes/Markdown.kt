@@ -1,5 +1,6 @@
 package app.densenotes
 
+import android.annotation.SuppressLint
 import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Color
@@ -8,7 +9,6 @@ import android.text.InputFilter
 import android.text.SpannableString
 import android.text.SpannableStringBuilder
 import android.text.Spanned
-import android.text.method.LinkMovementMethod
 import android.text.style.CharacterStyle
 import android.text.style.ParagraphStyle
 import android.text.style.StrikethroughSpan
@@ -17,6 +17,7 @@ import android.text.style.TypefaceSpan
 import android.text.style.URLSpan
 import android.view.Gravity
 import android.view.View
+import android.view.MotionEvent
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.HorizontalScrollView
@@ -31,6 +32,7 @@ import org.json.JSONObject
 // Convert semantic HTML via the same parser as desktop. Drop style spans from IMEs and drag/drop.
 internal class MarkdownInput(context: Context) : EditText(context) {
     init {
+        showCaret()
         filters = arrayOf(InputFilter { text, start, end, _, _, _ ->
             if (text !is Spanned) return@InputFilter null
             // Dropping the IME's composing spans can duplicate words while typing.
@@ -63,28 +65,52 @@ internal class MarkdownInput(context: Context) : EditText(context) {
     }
 }
 
-private fun Context.richText(runs: JSONArray?, size: Int = 17, bold: Boolean = false): TextView {
-    val text = SpannableStringBuilder()
-    var links = false
+// Observe the release position but let the platform perform the click normally.
+// Keyboard and TalkBack activation edit the block at the start of its text.
+@SuppressLint("ClickableViewAccessibility")
+private fun Context.richText(
+    runs: JSONArray?, edit: (Int) -> Unit, size: Int = 17, bold: Boolean = false
+): TextView {
+    val value = SpannableStringBuilder()
+    val starts = mutableListOf<Pair<Int, Int>>()
     for (i in 0 until (runs?.length() ?: 0)) {
         val run = runs!!.getJSONObject(i)
-        val start = text.length
-        text.append(run.getString("Text"))
-        fun span(style: CharacterStyle) = text.setSpan(style, start, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        val start = value.length
+        starts.add(start to run.getInt("Start"))
+        value.append(run.getString("Text"))
+        fun span(style: CharacterStyle) = value.setSpan(style, start, value.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         if (run.optBoolean("Bold")) span(StyleSpan(Typeface.BOLD))
         if (run.optBoolean("Italic")) span(StyleSpan(Typeface.ITALIC))
         if (run.optBoolean("Strike")) span(StrikethroughSpan())
         if (run.optBoolean("Code")) span(TypefaceSpan("monospace"))
-        run.optString("URL").takeIf { it.isNotEmpty() }?.let { span(URLSpan(it)); links = true }
+        run.optString("URL").takeIf { it.isNotEmpty() }?.let { span(URLSpan(it)) }
     }
-    return label(text, size, bold = bold).apply {
-        setTextIsSelectable(true)
+    return label(value, size, bold = bold).apply {
         setLineSpacing(0f, 1.15f)
-        if (links) movementMethod = LinkMovementMethod.getInstance()
+        var release = -1
+        setOnTouchListener { _, event ->
+            if (event.actionMasked == MotionEvent.ACTION_UP) release = getOffsetForPosition(event.x, event.y)
+            false
+        }
+        setOnClickListener {
+            val offset = release.coerceIn(0, value.length)
+            val link = if (release >= 0) value.getSpans(offset, offset, URLSpan::class.java).firstOrNull() else null
+            release = -1
+            if (link != null) {
+                link.onClick(this)
+            } else {
+                val run = starts.lastOrNull { it.first <= offset }
+                edit(if (run == null) 0 else run.second + offset - run.first)
+            }
+        }
+        // A paragraph consisting entirely of a link must still be editable.
+        if (value.getSpans(0, value.length, URLSpan::class.java).isNotEmpty()) {
+            setOnLongClickListener { edit(starts.first().second); true }
+        }
     }
 }
 
-private fun Context.table(block: JSONObject): View {
+private fun Context.table(block: JSONObject, edit: (Int) -> Unit): View {
     val rows = block.getJSONArray("Rows")
     val align = block.optJSONArray("Align")
     val grid = TableLayout(this).apply { setBackgroundColor(edge) }
@@ -92,7 +118,7 @@ private fun Context.table(block: JSONObject): View {
         val row = rows.getJSONArray(i)
         val line = TableRow(this)
         for (j in 0 until row.length()) {
-            val cell = richText(row.optJSONArray(j), 15, i == 0).apply {
+            val cell = richText(row.optJSONArray(j), edit, 15, i == 0).apply {
                 setBackgroundColor(if (i == 0) surface else Color.WHITE)
                 pad(10, 8)
                 maxWidth = dp(280)
@@ -111,43 +137,43 @@ private fun Context.table(block: JSONObject): View {
     return HorizontalScrollView(this).apply { addView(grid) }
 }
 
-// Go supplies safe links, inline styles, and exact task offsets into the Markdown source.
-internal fun LinearLayout.render(source: String, toggle: (Long) -> Boolean) {
-    val blocks = JSONArray(Mobile.parse(source))
-    for (i in 0 until blocks.length()) {
-        val block = blocks.getJSONObject(i)
-        val kind = block.getString("Kind")
-        val line = context.row()
-        val depth = block.optInt("Depth").coerceIn(0, 8)
-        line.setPadding(context.dp(depth * 16), 0, 0, 0)
-        val runs = block.optJSONArray("Runs")
-        when (kind) {
-            "rule" -> line.addView(View(context).apply { setBackgroundColor(edge) }, -1, 1)
-            "table" -> line.fill(context.table(block))
-            "heading" -> line.fill(context.richText(runs, (29 - 3 * block.getInt("Level")).coerceAtLeast(17), true))
-            "task" -> {
-                val text = context.richText(runs)
-                val check = CheckBox(context).apply {
-                    contentDescription = text.text
-                    isChecked = block.optBoolean("Checked")
-                    setOnClickListener { if (!toggle(block.getLong("Offset"))) isChecked = !isChecked }
-                }
-                line.addView(check)
-                line.fill(text)
-            }
-            "item" -> {
-                line.addView(context.label(block.optString("Marker") + "  ", 17))
-                line.fill(context.richText(runs))
-            }
-            "quote" -> {
-                line.addView(View(context).apply { setBackgroundColor(edge) }, context.dp(3), -1)
-                line.fill(context.richText(runs).apply { setTextColor(neutral); pad(12, 4) })
-            }
-            "code" -> line.fill(context.richText(runs, 15).apply { background = context.rounded(surface); pad(12, 12) })
-            else -> line.fill(context.richText(runs))
+internal fun Context.formattedBlock(block: JSONObject, edit: (Int) -> Unit, toggle: (Int) -> Unit): View {
+    val kind = block.getString("Kind")
+    val line = row()
+    val depth = block.optInt("Depth").coerceIn(0, 8)
+    line.setPadding(dp(depth * 16), 0, 0, 0)
+    val runs = block.optJSONArray("Runs")
+    line.setOnClickListener { edit(block.getInt("Start")) }
+    when (kind) {
+        "rule" -> {
+            line.minimumHeight = dp(32)
+            line.addView(View(this).apply { setBackgroundColor(edge) }, -1, 1)
         }
-        addView(line, LinearLayout.LayoutParams(-1, -2).apply {
-            bottomMargin = context.dp(if (kind == "task" || kind == "item") 4 else 14)
-        })
+        "table" -> line.fill(table(block, edit))
+        "heading" -> line.fill(richText(runs, edit, (29 - 3 * block.getInt("Level")).coerceAtLeast(17), true))
+        "task" -> {
+            val text = richText(runs, edit)
+            val check = CheckBox(this).apply {
+                contentDescription = text.text
+                isChecked = block.optBoolean("Checked")
+                setOnClickListener { toggle(block.getInt("Offset")) }
+            }
+            line.addView(check)
+            line.fill(text)
+        }
+        "item" -> {
+            line.addView(label(block.optString("Marker") + "  ", 17))
+            line.fill(richText(runs, edit))
+        }
+        "quote" -> {
+            line.addView(View(this).apply { setBackgroundColor(edge) }, dp(3), -1)
+            line.fill(richText(runs, edit).apply { setTextColor(neutral); pad(12, 4) })
+        }
+        "code" -> line.fill(richText(runs, edit, 15).apply { background = rounded(surface); pad(12, 12) })
+        else -> line.fill(richText(runs, edit))
     }
+    line.layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+        bottomMargin = dp(if (kind == "task" || kind == "item") 4 else 14)
+    }
+    return line
 }

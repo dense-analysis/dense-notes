@@ -7,8 +7,8 @@ for Android. Both clients compile the same notebook, Markdown parser
 and Git over SSH implementation.
 
 You can build and run the app without a Git server, SSH key or Google
-account. The client includes Git support. Desktop Google Drive backup
-uses an optional `rclone` executable. Android uses the system file picker.
+account. The client includes Git support. For optional Google Drive
+backup, see [Connect Google Drive](sync.md#optional-google-drive-backup).
 
 ## Linux
 
@@ -25,6 +25,46 @@ make desktop
 `make run` builds and launches the same executable. Use a graphical
 session with OpenGL support. For HTML paste, install `xclip` on X11 or
 `wl-clipboard` on Wayland. Plain text paste works without these helpers.
+
+### Linux icon and installation
+
+Wayland matches the window to `app.densenotes.desktop`. The portable
+binary registers the matching SVG and a hidden desktop entry in the XDG
+user data directory on Wayland when no launcher exists. This leaves the
+application menu unchanged. For a visible launcher, run the following.
+
+```sh
+sudo apt-get install -y desktop-file-utils
+make install
+```
+
+The default prefix is `~/.local`. Set `PREFIX` and `DESTDIR` for packaging.
+The installer adds the executable, SVG and PNG icons, launcher and notices.
+Use the desktop menu to launch it. Some desktops refresh their icon cache
+on the next login.
+
+### Build a Linux AppImage
+
+On a native x86-64 or ARM64 Linux build host, use the following.
+
+```sh
+sudo apt-get install -y squashfs-tools desktop-file-utils curl fuse3
+make appimage
+image="./out/DenseNotes-$(uname -m).AppImage"
+chmod +x "$image"
+"$image"
+```
+
+The build checks the pinned Type 2 runtime against its SHA-256 digest.
+The [AppDir][appdir] includes the same executable and artwork as the
+installed app. Its runtime notices are under `usr/share/doc/dense-notes`.
+It uses the system graphics drivers, libGL, libwayland-client and glibc.
+Build on the oldest Linux distribution you want to support.
+
+If FUSE is unavailable, run `"$image" --appimage-extract-and-run`.
+To inspect the files in `squashfs-root`, use `"$image" --appimage-extract`.
+
+[appdir]: https://docs.appimage.org/reference/appdir.html
 
 ## Windows x64
 

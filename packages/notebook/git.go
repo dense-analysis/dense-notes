@@ -7,8 +7,6 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"net"
-	"os"
 	"path/filepath"
 	"reflect"
 	"regexp"
@@ -22,12 +20,9 @@ import (
 	"github.com/go-git/go-git/v5/plumbing/filemode"
 	"github.com/go-git/go-git/v5/plumbing/object"
 	"github.com/go-git/go-git/v5/plumbing/transport"
-	gitssh "github.com/go-git/go-git/v5/plumbing/transport/ssh"
-	"golang.org/x/crypto/ssh"
 )
 
 var address = regexp.MustCompile(`^(ssh://([\w.-]+@)?[\w.-]+(:[0-9]+)?/|[\w.-]+@[\w.-]+:)/?[\w.~/+-]+$`)
-var driveName = regexp.MustCompile(`^[\w][\w .-]*$`)
 
 func validate(s Settings) error {
 	if s.Repository == "" {
@@ -47,61 +42,9 @@ func validate(s Settings) error {
 		return errors.New("invalid branch name")
 	}
 	if s.Fingerprint != "" && !strings.HasPrefix(s.Fingerprint, "SHA256:") {
-		return errors.New("enter the SSH host fingerprint starting with SHA256:")
+		return errors.New("invalid saved SSH host key")
 	}
 	return nil
-}
-
-// The underlying SSH transport uses this timeout for establishing the connection.
-type identity struct{ *gitssh.PublicKeys }
-
-func (a identity) ClientConfig() (*ssh.ClientConfig, error) {
-	cfg := &ssh.ClientConfig{
-		User: a.User, Auth: []ssh.AuthMethod{ssh.PublicKeys(a.Signer)},
-		Timeout: 12 * time.Second, HostKeyCallback: a.HostKeyCallback,
-	}
-	// With no explicit pin, leave both fields for go-git to populate from
-	// known_hosts for the actual host and port (including SSH aliases).
-	if a.HostKeyCallback != nil {
-		// Prefer the Ed25519 pin on hosts that publish several fingerprints.
-		cfg.HostKeyAlgorithms = []string{
-			ssh.KeyAlgoED25519, ssh.KeyAlgoECDSA256, ssh.KeyAlgoECDSA384,
-			ssh.KeyAlgoECDSA521, ssh.KeyAlgoRSASHA512, ssh.KeyAlgoRSASHA256,
-		}
-	}
-	return cfg, nil
-}
-
-func auth(s Settings) (identity, error) {
-	endpoint, err := transport.NewEndpoint(s.Repository)
-	if err != nil {
-		return identity{}, err
-	}
-	user := endpoint.User
-	if user == "" {
-		user = "git"
-	}
-	path := s.KeyPath
-	if strings.HasPrefix(path, "~/") {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return identity{}, err
-		}
-		path = filepath.Join(home, path[2:])
-	}
-	key, err := gitssh.NewPublicKeysFromFile(user, path, "")
-	if err != nil {
-		return identity{}, fmt.Errorf("read SSH key: %w", err)
-	}
-	if s.Fingerprint != "" {
-		key.HostKeyCallback = func(host string, _ net.Addr, k ssh.PublicKey) error {
-			if ssh.FingerprintSHA256(k) != s.Fingerprint {
-				return fmt.Errorf("SSH host key mismatch for %s", host)
-			}
-			return nil
-		}
-	} // Without an explicit pin, go-git verifies the host against OpenSSH known_hosts.
-	return identity{key}, nil
 }
 
 const (
@@ -227,23 +170,34 @@ func commitNotes(repo *git.Repository, parent revision, notes map[string]Note) (
 
 func same(a, b Note) bool { return reflect.DeepEqual(a, b) }
 
+// Stamping legacy Trash independently on two devices isn't a user edit.
+// Prefer a shared timestamp over a local migration of the same note.
+func unchanged(a, b Note) bool {
+	a.TrashedAt = b.TrashedAt
+	return same(a, b)
+}
+
 // Merge by immutable ID, never by clock. An edit wins over deletion. If both sides
 // changed the same note, preserve the local edit and save the other one separately.
 func (b *Book) merge(base, remote map[string]Note) error {
 	for id, r := range remote {
 		l, old := b.notes[id], base[id]
-		if same(l, r) || same(r, old) {
+		if same(l, r) || same(r, old) || (unchanged(r, old) && !unchanged(l, old)) {
 			continue
 		}
-		if l.ID != "" && !same(l, old) {
+		if l.ID != "" && !unchanged(l, old) && !unchanged(l, r) {
 			r = conflict(r)
+		} else if old.Trashed && r.Trashed && !unchanged(r, old) && r.Updated <= old.Updated {
+			// A direct edit in Git may leave the original metadata intact.
+			// An expiry on this device must not discard that incoming edit.
+			r.TrashedAt = time.Now().UnixMilli()
 		}
 		if err := b.write(r); err != nil {
 			return err
 		}
 	}
 	for id, old := range base {
-		if _, ok := remote[id]; !ok && same(b.notes[id], old) {
+		if _, ok := remote[id]; !ok && unchanged(b.notes[id], old) {
 			if err := b.remove(id); err != nil {
 				return err
 			}
@@ -267,6 +221,9 @@ func (b *Book) integrate(s Settings, repo *git.Repository, base, remote revision
 	if err := b.merge(base.notes, remote.notes); err != nil {
 		return nil, err
 	}
+	if err := b.pruneTrash(time.Now()); err != nil {
+		return nil, err
+	}
 	if version != b.version {
 		b.drive.notify(false)
 	}
@@ -283,7 +240,7 @@ func (b *Book) syncGit(ctx context.Context, s Settings) error {
 	if err := validate(s); err != nil {
 		return err
 	}
-	key, err := auth(s)
+	key, err := auth(b.dir, s)
 	if err != nil {
 		return err
 	}

@@ -31,6 +31,7 @@ internal class NoteList(private val host: MainActivity) : FrameLayout(host) {
     private inner class NoteRow : LinearLayout(host) {
         val icon = ImageView(host).apply { setColorFilter(blue) }
         val name = host.label("", 17, bold = true).lines()
+        val progress = host.label("", 13, blue, bold = true).lines()
         val summary = host.label("", 15).lines(2)
         val caption = host.label("", 13, neutral).lines()
         init {
@@ -39,6 +40,7 @@ internal class NoteList(private val host: MainActivity) : FrameLayout(host) {
             addView(host.row().apply {
                 addView(icon, LayoutParams(host.dp(21), host.dp(21)).apply { marginEnd = host.dp(6) })
                 fill(name)
+                addView(progress.apply { pad(4, 0) })
             })
             addView(summary.apply { pad(0, 4) })
             addView(caption)
@@ -48,7 +50,10 @@ internal class NoteList(private val host: MainActivity) : FrameLayout(host) {
             val pinned = note.getBoolean("Pinned")
             icon.setImageResource(if (pinned) R.drawable.ic_pin_filled else R.drawable.ic_notes)
             icon.contentDescription = if (pinned) "Pinned" else null
-            summary.text = Mobile.plain(note.getString("Text"))
+            val source = note.getString("Text")
+            summary.text = Mobile.plain(source)
+            progress.text = Mobile.checklistSummary(source)
+            progress.visibility = if (progress.text.isEmpty()) GONE else VISIBLE
             summary.visibility = if (summary.text.isBlank()) GONE else VISIBLE
             val modified = note.getLong("Updated")
             val date = if (modified <= 1L) "" else DateUtils.getRelativeTimeSpanString(

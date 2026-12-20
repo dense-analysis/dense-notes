@@ -1,13 +1,23 @@
-.PHONY: desktop run test docs-check desktop-check android android-check
+.PHONY: desktop run install appimage wayland-check test docs-check desktop-check android android-check
 
 ANDROID_DIR := packages/mobile/android
 APK_DIR := $(ANDROID_DIR)/app/build/outputs/apk
+PREFIX ?= $(HOME)/.local
 
 desktop:
 	go build -ldflags="-s -w" -o out/dense-notes ./cmd/dense-notes
 
 run: desktop
 	./out/dense-notes
+
+install: desktop
+	sh packaging/install-linux.sh "$(DESTDIR)" "$(PREFIX)"
+
+appimage: desktop
+	sh packaging/appimage/build.sh
+
+wayland-check: appimage
+	sh packaging/check-wayland.sh
 
 test:
 	go test ./...

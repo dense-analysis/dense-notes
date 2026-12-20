@@ -2,6 +2,10 @@
 
 These instructions apply throughout this repository.
 
+## Commits
+
+- Use Conventional Commit style.
+
 ## Documentation
 
 - Keep every Markdown source line at or below 80 characters, including
@@ -29,6 +33,15 @@ These instructions apply throughout this repository.
   checkboxes, strikethrough and autolinks. Convert HTML on paste. Strip
   arbitrary fonts, colors, styles, scripts and other presentation markup.
   Preserve plain Markdown. Keep all editor features available without payment.
+- Open notes in an editable formatted view. Use one surface with an optional
+  Markdown source mode. Keep text cursors visible, tags easy to change and
+  checklist progress visible in the note list. Avoid rebuilding the editor
+  on resize. Keep settings compact on all platforms.
+- Keep notes in Trash for 30 days by default. Allow users to set retention
+  to any whole number of days from 10 up. Preserve the grace period for
+  older notes without a trash date.
+- Keep the Linux app ID, desktop entry and icon in sync. Support AppImage
+  builds and exercise native Wayland behavior when changing the Linux UI.
 
 ## Storage and networking
 
@@ -43,6 +56,8 @@ These instructions apply throughout this repository.
 - Google Drive is an optional, automatic, one-way backup. Never fetch notes
   from it or use it for conflict resolution. Isolate retries and failures so
   they cannot interrupt local editing or Git sync.
+- Keep SSH trust checks automatic. Stop on a changed key. Use system Google
+  sign-in or a Drive file or folder picker without command-line setup.
 
 ## Attribution and verification
 

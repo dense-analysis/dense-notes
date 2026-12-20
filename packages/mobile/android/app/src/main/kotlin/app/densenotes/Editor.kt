@@ -3,117 +3,140 @@ package app.densenotes
 import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Typeface
+import android.os.Bundle
 import android.text.InputType
-import android.view.Gravity
+import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.LinearLayout
 import android.widget.PopupMenu
 import android.widget.ScrollView
-import android.widget.TextView
 import mobile.Mobile
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal class Editor(private val host: MainActivity, private var note: JSONObject) : LinearLayout(host) {
+internal class Editor(
+    private val host: MainActivity, private var note: JSONObject, state: Bundle? = null
+) : LinearLayout(host) {
     private val client = host.client
-    private lateinit var status: TextView
-    private var editing = note.getLong("Updated") == 0L && note.getString("Text").isBlank()
+    private val status = host.label("", 13, neutral).lines()
+    private val progress = host.label("", 13, blue, true).lines()
     private var version = -1L
-    private var dirty = note.getLong("Updated") == 0L && !editing
+    private var applying = false
+    private var dirty = note.getLong("Updated") == 0L && note.getString("Text").isNotEmpty()
     private val saveLater = Runnable { flush() }
+
+    private val body = MarkdownEditor(host, note.getString("Text")) { change("Text", it) }
+    private val tags = TagEditor(host, { JSONArray(client.tags()).values() }) { change("Tags", it) }
+    private val title = host.field(note.getString("Title"), "Title").apply {
+        background = null
+        pad(0, 4)
+        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        typeface = Typeface.DEFAULT_BOLD
+        textSize = 24f
+        imeOptions = EditorInfo.IME_ACTION_NEXT
+        setOnFocusChangeListener { _, focused -> if (focused) body.finishBlock() }
+        setOnEditorActionListener { _, action, _ ->
+            if (action == EditorInfo.IME_ACTION_NEXT) {
+                body.restore(body.markdown, body.caret, true)
+                true
+            } else false
+        }
+        watch { if (!applying) change("Title", text.toString()) }
+    }
 
     init {
         orientation = VERTICAL
-        drawPage()
-        if (dirty) flush()
-    }
-
-    private fun drawPage() {
-        removeAllViews()
-        status = host.label("", 13, neutral).lines()
         val menu = host.icon(R.drawable.ic_more, "Note actions") {}
         menu.setOnClickListener { if (flush()) actions(PopupMenu(host, menu)) }
+        if (state != null) {
+            body.restore(state.getBoolean("markdown"), state.getInt("caret"), state.getBoolean("bodyFocus"))
+            tags.restore(state)
+        }
+        fun modeLabel() = if (body.markdown) "Formatted" else "Markdown"
+        val mode = host.button(modeLabel()) {}
+        mode.setOnClickListener {
+            body.switchMode()
+            mode.text = modeLabel()
+        }
         addView(host.row().apply {
             pad(4, 4)
             addView(host.icon(R.drawable.ic_arrow_left, "Back to notes", host::goBack))
-            fill(status)
-            addView(host.button(if (editing) "Preview" else "Edit") {
-                if (flush()) {
-                    editing = !editing
-                    host.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(windowToken, 0)
-                    drawPage()
-                }
-            })
+            fill(host.column().apply { addView(status); addView(progress) })
+            addView(mode)
             addView(menu)
         })
         divider()
-        val content = host.column().apply { pad(18, 16) }
-        fill(ScrollView(host).apply { isFillViewport = true; addView(content) })
-        status.setText(if (note.getLong("Updated") == 0L) R.string.new_note else R.string.saved_locally)
-        if (editing) edit(content) else preview(content)
-    }
-
-    private fun edit(content: LinearLayout) {
-        val title = host.field(note.getString("Title"), "Title").apply {
-            background = null
-            pad(0, 4)
-            typeface = Typeface.DEFAULT_BOLD
-            textSize = 24f
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-            watch { change("Title", text.toString()) }
+        tags.showTags(note.optJSONArray("Tags").values())
+        val content = host.column().apply {
+            pad(18, 8)
+            addView(title)
+            addView(tags)
+            divider()
+            addView(body, LayoutParams(-1, -2, 1f))
         }
-        val tags = host.field(note.tags(), "Tags, separated by commas").apply {
-            background = null
-            setTextColor(blue)
-            textSize = 14f
-            pad(0, 10)
-            watch {
-                val values = text.split(',').map { it.trim().removePrefix("#").trim() }.filter(String::isNotBlank)
-                change("Tags", JSONArray(values.distinct()))
-            }
-        }
-        val body = MarkdownInput(host).apply {
-            background = null
-            pad(0, 14)
-            setTextColor(ink)
-            setHintTextColor(neutral)
-            gravity = Gravity.TOP or Gravity.START
-            hint = "Write in Markdown…"
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
-            setLineSpacing(0f, 1.2f)
-            textSize = 17f
-            minLines = 8
-            setText(note.getString("Text"))
-            watch { change("Text", text.toString()) }
-        }
-        content.addView(title)
-        content.addView(tags)
-        content.divider()
-        content.addView(body, LayoutParams(-1, -2, 1f))
-        val focus = if (note.getLong("Updated") == 0L) title else body
-        focus.post {
-            if (focus.isAttachedToWindow) {
-                focus.requestFocus()
-                host.getSystemService(InputMethodManager::class.java).showSoftInput(focus, InputMethodManager.SHOW_IMPLICIT)
+        val scroll = ScrollView(host).apply { isFillViewport = true; addView(content) }
+        fill(scroll)
+        if (state != null) scroll.post { scroll.scrollTo(0, state.getInt("scroll")) }
+        status.setText(if (isNew()) R.string.new_note else R.string.saved_locally)
+        updateProgress()
+        if (dirty) flush()
+        val titleCursor = state?.getInt("titleCursor", -1) ?: if (isNew()) 0 else -1
+        if (titleCursor >= 0) title.post {
+            if (title.isAttachedToWindow && !tags.editing) {
+                title.requestFocus()
+                title.setSelection(titleCursor.coerceAtMost(title.length()))
+                host.getSystemService(InputMethodManager::class.java).showSoftInput(title, InputMethodManager.SHOW_IMPLICIT)
             }
         }
     }
 
-    private fun preview(content: LinearLayout) {
-        content.addView(host.label(note.name(), 24, bold = true))
-        val tags = note.tags()
-        if (tags.isNotEmpty()) content.addView(host.label(tags, 14, blue).apply { pad(0, 6) })
-        val blocks = host.column().apply { pad(0, 16) }
-        content.addView(blocks)
-        blocks.render(note.getString("Text")) { offset ->
-            val source = note.getString("Text")
-            note.put("Text", Mobile.toggle(source, offset))
-            dirty = true
-            if (flush()) true else {
-                note.put("Text", source)
-                dirty = false
-                false
+    private fun isNew() = note.getLong("Updated") == 0L
+
+    private fun updateProgress() {
+        progress.text = Mobile.checklistSummary(note.getString("Text"))
+        progress.visibility = if (progress.text.isEmpty()) GONE else VISIBLE
+    }
+
+    private fun view() = when {
+        note.getBoolean("Trashed") -> "Trash"
+        note.getBoolean("Archived") -> "Archived"
+        else -> "All notes"
+    }
+
+    fun keyboardHidden() = body.finishBlock()
+
+    // Persist text locally, then let the system retain just the navigation
+    // position. Bundling an entire note could exceed Android's IPC size limit.
+    fun saveState(out: Bundle) {
+        if (!flush()) return
+        if (isNew()) {
+            out.putString("newTags", note.tags())
+            out.putBoolean("pinned", note.getBoolean("Pinned"))
+        } else {
+            out.putString("noteID", note.getString("ID"))
+            out.putString("view", view())
+        }
+        out.putBoolean("markdown", body.markdown)
+        out.putInt("caret", body.caret)
+        out.putBoolean("bodyFocus", body.hasFocus())
+        if (title.hasFocus()) out.putInt("titleCursor", title.selectionEnd)
+        out.putInt("scroll", getChildAt(childCount - 1).scrollY)
+        tags.saveState(out)
+    }
+
+    companion object {
+        fun restore(host: MainActivity, state: Bundle): Editor? {
+            val note = when {
+                state.containsKey("newTags") ->
+                    JSONObject(host.client.create(state.getString("newTags"))).put("Pinned", state.getBoolean("pinned"))
+                state.containsKey("noteID") -> {
+                    val data = host.client.note(state.getString("view"), state.getString("noteID"))
+                    if (data.isEmpty()) return null
+                    JSONObject(data)
+                }
+                else -> return null
             }
+            return Editor(host, note, state)
         }
     }
 
@@ -125,12 +148,23 @@ internal class Editor(private val host: MainActivity, private var note: JSONObje
         postDelayed(saveLater, 250)
     }
 
+    private fun updateTitle() {
+        if (note.getString("Title") != title.text.toString()) {
+            applying = true
+            title.setText(note.getString("Title"))
+            title.setSelection(title.length())
+            applying = false
+        }
+    }
+
     fun flush(): Boolean {
         removeCallbacks(saveLater)
         if (!dirty) return true
+        updateProgress()
         return try {
             val original = note.getString("ID")
             note = JSONObject(client.save(note.toString()))
+            updateTitle()
             status.setText(if (original == note.getString("ID")) R.string.saved_locally else R.string.saved_conflict_copy)
             dirty = false
             true
@@ -143,24 +177,21 @@ internal class Editor(private val host: MainActivity, private var note: JSONObje
 
     fun refresh(info: JSONObject) {
         val current = info.getLong("Version")
-        if (editing || dirty || note.getLong("Updated") == 0L || version == current) return
+        if (dirty || isNew() || version == current || body.hasFocus() || title.hasFocus() || tags.editing) return
         version = current
-        val view = when {
-            note.getBoolean("Trashed") -> "Trash"
-            note.getBoolean("Archived") -> "Archived"
-            else -> "All notes"
-        }
-        val rows = JSONArray(client.list(view, ""))
-        for (i in 0 until rows.length()) {
-            val latest = rows.getJSONObject(i)
-            if (latest.getString("ID") != note.getString("ID")) continue
-            if (latest.getLong("Updated") != note.getLong("Updated")) {
-                note = latest
-                drawPage()
-            }
+        val data = client.note(view(), note.getString("ID"))
+        if (data.isEmpty()) {
+            host.goBack()
             return
         }
-        host.goBack()
+        val latest = JSONObject(data)
+        if (latest.getLong("Updated") != note.getLong("Updated")) {
+            note = latest
+            updateTitle()
+            tags.showTags(note.optJSONArray("Tags").values())
+            body.replace(note.getString("Text"))
+            updateProgress()
+        }
     }
 
     private fun actions(popup: PopupMenu) {

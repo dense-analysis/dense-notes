@@ -3,14 +3,14 @@
 Dense Notes is an offline Markdown notebook for Linux, Windows, macOS and
 Android. You can keep your notes on one device or sync them directly to
 your own Git repository over SSH. Google Drive backups are optional.
-There is no sign-in, service to run or subscription.
+Writing needs no account, service or subscription.
 
 ![Dense Notes with tags, search, tasks and a table](docs/desktop.png)
 
 ## Write your first note
 
 Choose **+**, enter a title and write in the body. Changes save locally.
-Try typing `- [ ] Pack lunch`, then choose **Preview** to check it off.
+Type `- [ ] Pack lunch` and leave the paragraph to check it off.
 Paste a formatted table to keep its structure without the fonts and colors.
 
 On desktop, browse tags on the left, search notes in the middle and edit

@@ -71,7 +71,7 @@ func TestFailedWritePreservesState(t *testing.T) {
 
 func TestAutomaticSyncDuringStalledBackup(t *testing.T) {
 	s, dir := sshRepository(t)
-	s.Drive = "fixture"
+	s.Drive = "google-drive:fixture"
 	b := testBook(t, s)
 	n := New()
 	n.Title = "Pending"

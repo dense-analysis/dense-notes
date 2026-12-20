@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"dense.notes/packages/clipboard"
 	"dense.notes/packages/markdown"
@@ -17,7 +18,10 @@ import (
 type input struct {
 	commands *fyne.ShortcutHandler
 	widget.Entry
-	onRichPaste func()
+	doc     *document
+	onBlur  func()
+	onFocus func()
+	inner   fyne.CanvasObject
 }
 
 // Use Entry's insertion path so selection, undo, keyboard and context-menu
@@ -32,6 +36,18 @@ func (p pasteText) Content() string { return p.text }
 func (e *input) TypedShortcut(shortcut fyne.Shortcut) {
 	// Fyne routes shortcuts to either the focused entry or the canvas.
 	e.commands.TypedShortcut(shortcut)
+	if e.doc != nil {
+		switch shortcut.(type) {
+		case *fyne.ShortcutUndo:
+			e.doc.undo(false)
+			return
+		case *fyne.ShortcutRedo:
+			e.doc.undo(true)
+			return
+		case *fyne.ShortcutSelectAll:
+			e.doc.expand()
+		}
+	}
 	paste, ok := shortcut.(*fyne.ShortcutPaste)
 	if !ok || !e.MultiLine {
 		e.Entry.TypedShortcut(shortcut)
@@ -50,10 +66,33 @@ func (e *input) paste(content fyne.Clipboard, rich string) {
 	if text == "" {
 		return
 	}
-	e.Entry.TypedShortcut(&fyne.ShortcutPaste{Clipboard: pasteText{content, text}})
-	if rich != "" || text != plain {
-		e.onRichPaste()
+	if e.doc != nil {
+		e.doc.lastEdit = time.Time{}
 	}
+	e.Entry.TypedShortcut(&fyne.ShortcutPaste{Clipboard: pasteText{content, text}})
+	if e.doc != nil {
+		e.doc.lastEdit = time.Time{}
+		defer e.doc.reveal()
+	}
+	if e.doc != nil && !e.doc.source && (rich != "" || text != plain || strings.Contains(text, "\n") || e.Text == text && formattedLine(text)) {
+		e.doc.afterPaste()
+	}
+}
+
+// A single pasted Markdown task should be clickable immediately. Pasting
+// ordinary text leaves the insertion point in the same paragraph.
+func formattedLine(line string) bool {
+	for _, block := range markdown.Parse(line) {
+		if block.Kind != "paragraph" {
+			return true
+		}
+		for _, run := range block.Runs {
+			if run.Bold || run.Italic || run.Code || run.Strike || run.URL != "" {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (ui *notesWindow) input() *input {
@@ -73,37 +112,11 @@ func (ui *notesWindow) noteEditor() fyne.CanvasObject {
 			ui.save()
 		}
 	}
-	ui.title.OnSubmitted = func(string) { ui.showMode("edit") }
-	ui.tags = ui.input()
-	ui.tags.Icon = icon("hashtag")
-	ui.tags.SetPlaceHolder("Add tags, separated by commas")
-	ui.tags.OnChanged = func(s string) {
-		if !ui.loading {
-			ui.selected.Tags = notebook.ParseTags(s)
-			ui.save()
-		}
-	}
-	ui.tags.OnSubmitted = func(string) { ui.showMode("edit") }
-
-	ui.body = ui.input()
-	ui.body.MultiLine = true
-	ui.body.Wrapping = fyne.TextWrapWord
-
-	ui.body.SetPlaceHolder("Write in Markdown…")
-	ui.body.OnChanged = func(s string) {
-		if ui.loading {
-			return
-		}
-		ui.selected.Text = s
-		ui.save()
-		ui.updateBody()
-	}
-	ui.body.onRichPaste = func() {
-		if ui.mode == "edit" {
-			ui.showMode("split")
-		}
-	}
-
+	ui.title.OnSubmitted = func(string) { ui.focusBody() }
+	tags := ui.tagEditor()
+	ui.doc = newDocument(ui)
+	ui.title.onFocus = ui.doc.finishBlock
+	ui.tags.onFocus = ui.doc.finishBlock
 	ui.pin = button("", "pin", func() {
 		ui.selected.Pinned = !ui.selected.Pinned
 		ui.save()
@@ -112,7 +125,7 @@ func (ui *notesWindow) noteEditor() fyne.CanvasObject {
 			ui.refresh(false)
 		}
 	})
-	ui.modeButton = button("Edit", "pencil", ui.togglePreview)
+	ui.modeButton = button("Markdown", "code", ui.toggleSource)
 	ui.more = button("", "more", func() {
 		if ui.retrySave() {
 			ui.popup(ui.actions(), ui.more)
@@ -120,7 +133,7 @@ func (ui *notesWindow) noteEditor() fyne.CanvasObject {
 	})
 	actions := container.NewHBox(inset(0, 0, 0, 7, ui.modeButton), ui.pin, ui.more)
 	title := container.NewBorder(nil, nil, nil, actions, cleanEntry(ui.title, 21))
-	top := inset(10, 5, 13, 12, container.NewVBox(title, cleanEntry(ui.tags, 13)))
+	top := inset(10, 5, 13, 12, container.NewVBox(title, tags))
 	header := container.NewVBox(top, widget.NewSeparator())
 	ui.saved = caption("Saved locally")
 	ui.stats = caption("")
@@ -128,9 +141,7 @@ func (ui *notesWindow) noteEditor() fyne.CanvasObject {
 	status := container.NewGridWithColumns(2, ui.saved, ui.stats)
 	footer := container.NewVBox(widget.NewSeparator(), inset(3, 3, 11, 11, status))
 
-	ui.preview = container.NewVScroll(container.NewVBox())
-	ui.content = container.NewHSplit(inset(8, 8, 14, 12, cleanEntry(ui.body, 16)), ui.preview)
-	ui.editor = container.NewBorder(header, footer, nil, nil, ui.content)
+	ui.editor = container.NewBorder(header, footer, nil, nil, ui.doc.scroll)
 	create := button("New note", "add", ui.create)
 	create.Importance = widget.HighImportance
 	ui.empty = container.NewCenter(container.NewVBox(heading("No note selected", 18, neutral), inset(10, 0, 12, 12, create)))
@@ -138,9 +149,17 @@ func (ui *notesWindow) noteEditor() fyne.CanvasObject {
 }
 
 func (ui *notesWindow) showNote(n notebook.Note) {
+	if ui.selected.ID != n.ID && ui.doc.source {
+		ui.setSourceMode(false)
+	}
 	ui.selected = n
 	ui.saveErr = nil
 	if n.ID == "" {
+		switch ui.w.Canvas().Focused() {
+		case ui.body, ui.title, ui.tags:
+			ui.w.Canvas().Unfocus()
+		}
+		ui.doc.reset()
 		ui.editor.Hide()
 		ui.empty.Show()
 		return
@@ -149,15 +168,14 @@ func (ui *notesWindow) showNote(n notebook.Note) {
 	ui.editor.Show()
 	ui.loading = true
 	ui.title.SetText(n.Title)
-	ui.tags.SetText(strings.Join(n.Tags, ", "))
-	ui.body.CursorRow, ui.body.CursorColumn = 0, 0
-	ui.body.SetText(n.Text)
+	ui.tags.SetText("")
+	ui.updateTags()
 	ui.saved.Importance = widget.LowImportance
 	ui.saved.SetText("Saved locally")
 	ui.loading = false
 	ui.updatePin()
-	ui.showMode("preview")
-	ui.preview.ScrollToTop()
+	ui.doc.reset()
+	ui.updateStats()
 }
 
 func (ui *notesWindow) updatePin() {
@@ -168,69 +186,60 @@ func (ui *notesWindow) updatePin() {
 	}
 }
 
-func (ui *notesWindow) togglePreview() {
-	if ui.mode == "preview" {
-		ui.showMode("edit")
-	} else {
-		ui.showMode("preview")
-	}
-}
-
-func (ui *notesWindow) showMode(mode string) {
-	if ui.selected.ID == "" {
-		return
-	}
-	ui.mode = mode
-	if mode == "preview" {
-		if ui.w.Canvas().Focused() == ui.body {
-			ui.w.Canvas().Unfocus()
-		}
-		ui.content.Leading.Hide()
-		ui.modeButton.SetText("Edit")
-		ui.modeButton.SetIcon(icon("pencil"))
-	} else {
-		ui.content.Leading.Show()
-		ui.modeButton.SetText("Preview")
-		ui.modeButton.SetIcon(icon("eye"))
-	}
-	if mode == "edit" {
-		ui.preview.Hide()
-	} else {
-		ui.preview.Show()
-	}
-	ui.content.Refresh()
-	ui.updateBody()
-	if mode != "preview" {
+func (ui *notesWindow) focusBody() {
+	if ui.selected.ID != "" {
 		ui.w.Canvas().Focus(ui.body)
 	}
 }
 
-func (ui *notesWindow) updateBody() {
-	text := ui.selected.Text
-	count := len(strings.Fields(text))
+func (ui *notesWindow) setSourceMode(source bool) {
+	ui.doc.source = source
+	if source {
+		ui.modeButton.SetText("Formatted")
+		ui.modeButton.SetIcon(icon("markdown"))
+	} else {
+		ui.modeButton.SetText("Markdown")
+		ui.modeButton.SetIcon(icon("code"))
+	}
+}
+
+func (ui *notesWindow) toggleSource() {
+	if ui.selected.ID == "" {
+		return
+	}
+	pos := ui.doc.cursor()
+	ui.setSourceMode(!ui.doc.source)
+	if ui.doc.source {
+		if ui.doc.from == len(ui.selected.Text) {
+			pos = 0
+		}
+		ui.doc.place(pos, false)
+		ui.doc.reveal()
+	} else {
+		// Render the whole note, including the block that contained the caret.
+		ui.doc.place(len(ui.selected.Text), true)
+	}
+	ui.focusBody()
+}
+
+func (ui *notesWindow) updateStats() {
+	count := 0
+	for range strings.FieldsSeq(ui.selected.Text) {
+		count++
+	}
 	words := fmt.Sprintf("%d words", count)
 	if count == 1 {
 		words = "1 word"
 	}
-	ui.stats.SetText(words + "   ·   Markdown")
-	if ui.mode == "edit" {
-		return
+	value := words + "   ·   Markdown"
+	if ui.stats.Text != value {
+		ui.stats.SetText(value)
 	}
-	ui.preview.Content = render(text, func(offset int) {
-		if ui.selected.Text == text {
-			ui.body.SetText(markdown.Toggle(text, offset))
-		}
-	})
-	ui.preview.Refresh()
 }
 
 func (ui *notesWindow) actions() *fyne.Menu {
 	n := ui.selected
 	menu := fyne.NewMenu("Note actions",
-		menuItem("Edit Markdown", "pencil", func() { ui.showMode("edit") }),
-		menuItem("Live preview", "window", func() { ui.showMode("split") }),
-		menuItem("Preview", "eye", func() { ui.showMode("preview") }),
-		fyne.NewMenuItemSeparator(),
 		menuItem("Copy Markdown", "copy", func() { fyne.CurrentApp().Clipboard().SetContent(n.Text) }),
 		menuItem("Duplicate", "notes", func() {
 			copied := notebook.New(n.Tags...)
@@ -277,4 +286,29 @@ func (ui *notesWindow) refreshAfterMove() {
 	if ui.saveErr == nil {
 		ui.refresh(true)
 	}
+}
+
+// Use the document undo stack and selection for the context menu too.
+func (e *input) TappedSecondary(event *fyne.PointEvent) {
+	if e.doc == nil {
+		e.Entry.TappedSecondary(event)
+		return
+	}
+	d := e.doc
+	clipboard := fyne.CurrentApp().Clipboard()
+	menu := fyne.NewMenu("Edit")
+	add := func(label string, shortcut fyne.Shortcut, available bool) {
+		item := fyne.NewMenuItem(label, func() { e.TypedShortcut(shortcut) })
+		item.Disabled = !available
+		menu.Items = append(menu.Items, item)
+	}
+	add("Undo", &fyne.ShortcutUndo{}, len(d.undoStack) > 0)
+	add("Redo", &fyne.ShortcutRedo{}, len(d.redoStack) > 0)
+	menu.Items = append(menu.Items, fyne.NewMenuItemSeparator())
+	selected := e.SelectedText() != ""
+	add("Cut", &fyne.ShortcutCut{Clipboard: clipboard}, selected)
+	add("Copy", &fyne.ShortcutCopy{Clipboard: clipboard}, selected)
+	add("Paste", &fyne.ShortcutPaste{Clipboard: clipboard}, true)
+	add("Select all", &fyne.ShortcutSelectAll{}, d.ui.selected.Text != "")
+	widget.ShowPopUpMenuAtPosition(menu, d.ui.w.Canvas(), event.AbsolutePosition)
 }

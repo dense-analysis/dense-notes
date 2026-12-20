@@ -53,7 +53,11 @@ class MainActivity : Activity() {
                 @Suppress("DEPRECATION")
                 window.setDecorFitsSystemWindows(false)
             }
+            var keyboardVisible = false
             root.setOnApplyWindowInsetsListener { view, insets ->
+                val visible = insets.isVisible(WindowInsets.Type.ime())
+                if (keyboardVisible && !visible) (page as? Editor)?.keyboardHidden()
+                keyboardVisible = visible
                 val bounds = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime() or
                     WindowInsets.Type.displayCutout())
                 view.setPadding(bounds.left, bounds.top, bounds.right, bounds.bottom)
@@ -76,7 +80,8 @@ class MainActivity : Activity() {
         show(list)
         val draft = state?.getString("settings")
         if (draft != null) show(Preferences(this, JSONObject(draft)))
-        else if (state == null) receive(intent)
+        else if (state != null) Editor.restore(this, state)?.let(::show)
+        else receive(intent)
     }
 
     internal fun show(view: View) {
@@ -136,6 +141,7 @@ class MainActivity : Activity() {
 
     override fun onSaveInstanceState(out: Bundle) {
         (page as? Preferences)?.let { out.putString("settings", it.draft().toString()) }
+        (page as? Editor)?.saveState(out)
         super.onSaveInstanceState(out)
     }
 

@@ -88,7 +88,22 @@ type Upload func(target, path string) error
 
 func (b *Book) Start(upload Upload) {
 	go b.git.loop(3*time.Second, time.Minute, func() (bool, error) {
-		s := b.Settings()
+		// The timer keeps running even without a repository or network.
+		b.mu.Lock()
+		if b.closed {
+			b.mu.Unlock()
+			return false, nil
+		}
+		version := b.version
+		err := b.pruneTrash(time.Now())
+		if b.version != version {
+			b.drive.notify(false)
+		}
+		s := b.settings
+		b.mu.Unlock()
+		if err != nil {
+			return false, err
+		}
 		if s.Repository == "" {
 			return false, nil
 		}
@@ -126,6 +141,9 @@ func (b *Book) Close() {
 
 // Snapshot only note contents. Keys, Git metadata and settings stay out of the archive.
 func (b *Book) backup(s Settings, upload Upload) error {
+	if !validDrive(s.Drive) {
+		return errors.New("choose a new Google Drive destination in Settings")
+	}
 	notes := b.snapshot()
 	if len(notes) == 0 {
 		return errors.New("no notes to back up")

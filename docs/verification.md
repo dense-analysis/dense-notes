@@ -1,14 +1,67 @@
 # Verification
 
-This page records what ran for the initial Dense Notes 0.1.0 fork and how
+This page records which checks ran for each Dense Notes build and how
 to repeat the checks. See [Build Dense Notes](build.md) for the required
 tools and [How Dense Notes works](implementation.md) for the source history.
+
+## Formatted editing and desktop integration update
+
+We rebuilt the four targets on Linux. The earlier results below describe
+the initial fork. The following checks cover the revised clients.
+
+| Target | Checks performed |
+| --- | --- |
+| Linux x86-64 | X11, nested Wayland, raw binary, installation and AppImage |
+| Windows x64 | GUI, rich clipboard paste, settings and Git under Wine |
+| macOS | Intel and Apple silicon executable and ad hoc bundle validation |
+| Android 9 | APK on an x86-64 emulator, native views and Git round trip |
+| Drive | Isolated GNOME account bus, local HTTPS fixture and folder copy |
+
+- Go tests, race detection and vet passed. The editing tests cover cursor
+  offsets in wrapped text and tables, source switching, tasks, undo, tag
+  editing and reuse of formatted blocks across resize and typing. We
+  checked a 30-day default, the 10-day minimum, a legacy trash migration,
+  deletion after expiry and an edit concurrent with deletion.
+- The SSH tests exercised first-use trust, established keys, explicit
+  trust files, changed and revoked keys and failed writes to the local
+  trust record. An unavailable backup destination left Git usable.
+- The GNOME fixture advertised several accounts and issued a temporary
+  test token only for the matching file-enabled Google account. The Drive
+  fixture verified ZIP upload, update and recovery from a denied write.
+  Separate checks covered untrusted upload locations, missing mounts and
+  an automatic folder backup with no Git repository configured.
+- On Linux we opened the AppImage with FUSE and with extraction. Weston
+  received the expected app ID. The portable launcher and bundled desktop
+  entry passed validation. The editor kept the task state, table cells
+  and emphasis of a styled HTML paste and removed presentation markup.
+  The settings panel fit without scrolling at a height of 575 pixels.
+  We exercised repeated resizes under Xvfb. No frame times were measured.
+- The packaged Linux and Windows clients pulled a remote note and pushed
+  an offline draft to a temporary SSH repository. The Windows test used
+  Wine. Both Mac slices passed the code-page, property list and resource
+  seal checks. The native Windows and macOS CI jobs remain unexecuted.
+- The Android test edited a formatted heading containing multibyte text,
+  checked a task after the text changed length, edited a table, switched
+  modes and restored a caret. A desktop task made the return trip through
+  Android and Git. Manual checks included the tag dialog, settings and
+  task state after a forced restart. We fixed tag submission from a physical
+  keyboard and confirmed that Enter wrote the renamed tag to disk.
+  APK signing and alignment passed.
+  Lint found seven warnings and no errors.
+- We used no live Google account. The current APK includes ARM64 code,
+  but this run exercised only x86-64. The current Mac bundle is ad hoc
+  signed, the Windows build is unsigned and the APK uses a debug key.
+  The ARM64 Linux runtime checksum was verified without running that build.
+
+We verified every file in the updated source archive against the checkout.
+We extracted it to a new directory and ran the Go tests, vet and Linux
+build there. The native workflow passed actionlint. No builds were
+published to a remote repository.
 
 ## Initial results on 20 December 2026
 
 We built the four clients on Linux x86-64. The following results cover
-the application at `53522ac`. The current documentation changes are
-described [below](#markdown).
+the application at `53522ac`. See the [documentation checks](#markdown).
 
 | Target | Verified here | Still unverified |
 | --- | --- | --- |
@@ -21,7 +74,7 @@ described [below](#markdown).
 ### Desktop
 
 - Linux passed the packaged application Git test with Drive unavailable.
-  We also checked HTML paste, live preview, undo, tags, search, keyboard
+  We also checked HTML paste, undo, tags, search, keyboard
   shortcuts, checkbox persistence, settings and offline credits.
 - The Windows executable built with MinGW-w64 passed the same Git test
   under Wine. We checked paste from the Win32 clipboard with keyboard and
@@ -68,7 +121,7 @@ ran on Android 9.
   fetched the result and compared the Markdown. The native tests also
   rendered a pasted HTML table, clicked a checkbox, simulated a backup
   failure and checked that saved edits survived reopening.
-- A real rclone process created and updated a ZIP against a local Drive API
+- The original uploader created and updated a ZIP against a local Drive API
   fixture. A denied write left the previous backup intact. Subsequent
   editing, reopening and Git upload succeeded. A separate test held the
   backup worker open while Git synchronized a later edit. On Android 15
@@ -121,9 +174,10 @@ previous version. They matched. Existing notebooks keep their saved notes.
 
 ### Go, Git and Drive
 
-Install Git for the disposable remote and rclone for the Drive fixture.
-The fixture runs on Linux or macOS and skips if rclone is missing. It
-uses test credentials and does not forward requests to Google.
+Install Git for the disposable remote. The production Go uploader connects
+to a local HTTPS fixture with test credentials. No requests go to Google.
+On Linux, install `dbus-run-session` for the isolated account and token
+lookup test. That test cannot access your desktop session.
 
 ```sh
 make test
@@ -142,6 +196,21 @@ Xvfb and run the following.
 ```sh
 xvfb-run -a make desktop-check
 ```
+
+For an isolated Wayland check, install the [AppImage tools][appimage]
+and the following extra packages on Debian or Ubuntu.
+
+```sh
+sudo apt-get install -y weston xvfb xdotool wl-clipboard dbus-daemon
+make wayland-check
+```
+
+The [smoke test](../packaging/check-wayland.sh) uses Weston inside Xvfb
+with a temporary notebook, clipboard and desktop session. It runs the
+AppImage on the Wayland socket, verifies its identity, types a note and
+checks the Markdown produced by a rich HTML paste.
+
+[appimage]: build.md#build-a-linux-appimage
 
 For macOS, build the bundle and point the test at its executable.
 

@@ -1,7 +1,13 @@
 package main
 
 import (
+	"context"
+	"fmt"
+	"path/filepath"
+	"runtime"
+	"strconv"
 	"strings"
+	"time"
 
 	densenotes "dense.notes"
 	"dense.notes/packages/notebook"
@@ -52,13 +58,27 @@ func (ui *notesWindow) showLicense() {
 	dialog.ShowCustom("Credits and license", "Close", scroll, ui.w)
 }
 
+func hint(value string) *widget.Label {
+	label := caption(value)
+	label.Truncation = fyne.TextTruncateOff
+	label.Wrapping = fyne.TextWrapWord
+	return label
+}
+
+func localPath(u fyne.URI) string {
+	p := u.Path()
+	if runtime.GOOS == "windows" && len(p) > 2 && p[0] == '/' && p[2] == ':' {
+		p = p[1:]
+	}
+	return filepath.FromSlash(p)
+}
+
 func (ui *notesWindow) settings() {
-	current := ui.book.Settings()
-	repo := field(current.Repository, "git@host:owner/notes.git")
-	branch := field(current.Branch, "main")
-	key := field(current.KeyPath, "~/.ssh/id_ed25519")
-	fp := field(current.Fingerprint, "SHA256:… or leave blank for known_hosts")
-	drive := field(current.Drive, "Name from rclone config")
+	next := ui.book.Settings()
+	repo := field(next.Repository, "git@host:owner/notes.git")
+	branch := field(next.Branch, "main")
+	key := field(next.KeyPath, "~/.ssh/id_ed25519")
+	days := field(strconv.Itoa(next.TrashDays), strconv.Itoa(notebook.DefaultTrashDays))
 	browse := button("Browse", "folder", func() {
 		dialog.ShowFileOpen(func(file fyne.URIReadCloser, err error) {
 			if err != nil {
@@ -69,45 +89,61 @@ func (ui *notesWindow) settings() {
 				return
 			}
 			defer file.Close()
-			key.SetText(file.URI().Path())
+			key.SetText(localPath(file.URI()))
 		}, ui.w)
 	})
+	label := func(text string) fyne.CanvasObject { return inset(6, 2, 1, 0, heading(text, 13, ink)) }
 	keyRow := container.NewBorder(nil, nil, nil, browse, key)
-	form := widget.NewForm(
-		widget.NewFormItem("SSH repository", repo),
-		widget.NewFormItem("Branch", branch),
-		widget.NewFormItem("Private key", keyRow),
-		widget.NewFormItem("Host fingerprint", fp),
+	git := container.NewVBox(
+		heading("Git sync", 17, ink),
+		hint("Use a private repository for plain text notes. Leave the address blank to work offline."),
+		label("SSH repository"), repo,
+		label("Branch"), branch,
+		label("Private key"), keyRow,
+		hint("Choose a dedicated SSH key without a passphrase. The first connection remembers the host."),
 	)
-	help := func(text string) *widget.Label {
-		label := caption(text)
-		label.Truncation = fyne.TextTruncateOff
-		label.Wrapping = fyne.TextWrapWord
-		return label
-	}
-	path := help(ui.book.Folder())
+	backup := ui.driveSettings(&next)
+	trash := container.NewBorder(nil, nil, heading("Keep trash for", 15, ink), container.NewHBox(minimum(82, 0, days), widget.NewLabel("days")))
+	other := container.NewVBox(
+		backup,
+		inset(10, 8, 0, 0, widget.NewSeparator()),
+		trash,
+		hint(fmt.Sprintf("Minimum %d days. Older notes in Trash are permanently deleted when you save.", notebook.MinTrashDays)),
+		inset(10, 8, 0, 0, widget.NewSeparator()),
+		heading("Local notes", 15, ink),
+	)
+	path := hint(ui.book.Folder())
 	path.Selectable = true
-	content := container.NewVBox(
-		heading("Local notes", 15, ink), path,
-		widget.NewSeparator(),
-		heading("Git sync", 15, ink),
-		help("Leave the repository blank to work locally. Use a private repository and a dedicated key without a passphrase. Notes and backups are plain text."),
-		form,
-		widget.NewSeparator(),
-		heading("Google Drive backup", 15, ink),
-		help("Optional. Configure a Google Drive remote in rclone, then enter its name without a colon. The app uploads a daily ZIP to Dense Notes."),
-		widget.NewForm(widget.NewFormItem("Drive remote", drive)),
-		widget.NewSeparator(),
-		heading("Keyboard shortcuts", 15, ink),
-		help("Use Ctrl or ⌘ with N for a new note, F for search, E to toggle the preview, Shift+E for live preview and S to sync."),
-		widget.NewSeparator(),
-		widget.NewButton("Credits and license", ui.showLicense),
-	)
-	scroll := container.NewVScroll(inset(4, 8, 10, 12, content))
-	scroll.SetMinSize(fyne.NewSize(510, min(456, ui.w.Canvas().Size().Height-130)))
+	other.Add(path)
+	size := ui.w.Canvas().Size()
+	var panels fyne.CanvasObject
+	if size.Width >= 765 {
+		panels = container.NewGridWithColumns(2, inset(0, 0, 0, 16, git), inset(0, 0, 16, 0, other))
+	} else {
+		panels = container.NewVBox(git, inset(10, 10, 0, 0, widget.NewSeparator()), other)
+	}
+	mod := "Ctrl"
+	if runtime.GOOS == "darwin" {
+		mod = "⌘"
+	}
+	keys := hint(fmt.Sprintf("%[1]s+N  New note        %[1]s+F  Search        %[1]s+E  Toggle Markdown        %[1]s+S  Sync now", mod))
+	content := inset(6, 4, 8, 10, container.NewVBox(panels, inset(8, 2, 0, 0, widget.NewSeparator()), keys))
+	width := min(float32(880), size.Width-68)
+	content.Resize(fyne.NewSize(width, 400))
+	scroll := container.NewVScroll(content)
+	scroll.SetMinSize(fyne.NewSize(width, min(size.Height-135, content.MinSize().Height+6)))
 	d := dialog.NewCustomWithoutButtons("Settings", scroll, ui.w)
 	save := widget.NewButton("Save settings", func() {
-		next := notebook.Settings{Repository: repo.Text, Branch: branch.Text, KeyPath: strings.TrimSpace(key.Text), Fingerprint: fp.Text, Drive: drive.Text}
+		n, err := strconv.Atoi(strings.TrimSpace(days.Text))
+		if err != nil || n < notebook.MinTrashDays {
+			ui.w.Canvas().Focus(days)
+			dialog.ShowError(fmt.Errorf("keep notes in Trash for at least %d days", notebook.MinTrashDays), ui.w)
+			return
+		}
+		next.TrashDays = n
+		next.Repository = repo.Text
+		next.Branch = branch.Text
+		next.KeyPath = strings.TrimSpace(key.Text)
 		if err := ui.book.Configure(next); err != nil {
 			dialog.ShowError(err, ui.w)
 			return
@@ -116,6 +152,117 @@ func (ui *notesWindow) settings() {
 		ui.poll()
 	})
 	save.Importance = widget.HighImportance
-	d.SetButtons([]fyne.CanvasObject{container.NewHBox(layout.NewSpacer(), widget.NewButton("Cancel", d.Hide), save)})
+	credits := widget.NewButton("Credits and license", ui.showLicense)
+	credits.Importance = widget.LowImportance
+	d.SetButtons([]fyne.CanvasObject{minimum(width-12, 0, container.NewHBox(credits, layout.NewSpacer(), widget.NewButton("Cancel", d.Hide), save))})
 	d.Show()
+}
+
+func (ui *notesWindow) driveSettings(next *notebook.Settings) fyne.CanvasObject {
+	status := caption("")
+	status.Selectable = true
+	connect := widget.NewButton("Connect Google Drive", nil)
+	off := widget.NewButton("Turn off", nil)
+	set := func(account notebook.DriveAccount) {
+		next.Drive = account.Target
+		status.SetText(account.Label)
+		if account.Target == "" {
+			connect.SetText("Connect Google Drive")
+			off.Hide()
+		} else {
+			connect.SetText("Change destination")
+			off.Show()
+		}
+	}
+	connect.OnTapped = func() { ui.chooseDrive(set) }
+	off.OnTapped = func() { set(notebook.DriveAccount{Label: "Off"}) }
+	switch {
+	case strings.HasPrefix(next.Drive, "folder:"):
+		set(notebook.DriveAccount{Label: strings.TrimPrefix(next.Drive, "folder:"), Target: next.Drive})
+	case strings.HasPrefix(next.Drive, "google-drive:"):
+		set(notebook.DriveAccount{Label: "Google account selected", Target: next.Drive})
+		target := next.Drive
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			accounts, _ := notebook.DriveAccounts(ctx)
+			for _, a := range accounts {
+				if a.Target == target {
+					fyne.Do(func() {
+						if next.Drive == target {
+							status.SetText(a.Label)
+						}
+					})
+				}
+			}
+		}()
+	case next.Drive == "":
+		set(notebook.DriveAccount{Label: "Off"})
+	default:
+		set(notebook.DriveAccount{Label: "Reconnect Google Drive to resume backups"})
+	}
+	return container.NewVBox(
+		heading("Google Drive backup", 17, ink),
+		hint("Optional. Save a daily ZIP of your notes. Backups update automatically, even with Git turned off."),
+		status, container.NewHBox(connect, off),
+	)
+}
+
+func (ui *notesWindow) chooseDrive(set func(notebook.DriveAccount)) {
+	ctx, stop := context.WithCancel(context.Background())
+	options := container.NewVBox()
+	view := container.NewVScroll(options)
+	view.SetMinSize(fyne.NewSize(min(500, ui.w.Canvas().Size().Width-80), 76))
+	var d *dialog.CustomDialog
+	selectAccount := func(account notebook.DriveAccount) {
+		set(account)
+		d.Hide()
+	}
+	refresh := widget.NewButton("Refresh", nil)
+	refresh.OnTapped = func() {
+		refresh.Disable()
+		options.Objects = []fyne.CanvasObject{hint("Looking for Google Drive…")}
+		options.Refresh()
+		go func() {
+			timeout, cancel := context.WithTimeout(ctx, 5*time.Second)
+			defer cancel()
+			accounts, err := notebook.DriveAccounts(timeout)
+			fyne.Do(func() {
+				if ctx.Err() != nil {
+					return
+				}
+				refresh.Enable()
+				options.RemoveAll()
+				switch {
+				case err != nil:
+					options.Add(hint(err.Error()))
+				case len(accounts) == 0:
+					options.Add(hint("No connected Google Drive found."))
+				default:
+					for _, a := range accounts {
+						b := widget.NewButton(a.Label, func() { selectAccount(a) })
+						b.Alignment = widget.ButtonAlignLeading
+						options.Add(b)
+					}
+				}
+			})
+		}()
+	}
+	description, signIn := ui.driveHelp()
+	folder := widget.NewButton("Choose Drive folder", func() {
+		dialog.ShowFolderOpen(func(dir fyne.ListableURI, err error) {
+			if err != nil {
+				dialog.ShowError(err, ui.w)
+				return
+			}
+			if dir != nil {
+				path := localPath(dir)
+				selectAccount(notebook.DriveAccount{Label: path, Target: "folder:" + path})
+			}
+		}, ui.w)
+	})
+	d = dialog.NewCustom("Connect Google Drive", "Cancel", container.NewVBox(hint(description), container.NewHBox(signIn, refresh), view, widget.NewSeparator(), hint("You can also select a folder that Google Drive already syncs on this computer."), container.NewHBox(folder)), ui.w)
+	d.SetOnClosed(stop)
+	d.Show()
+	refresh.OnTapped()
 }

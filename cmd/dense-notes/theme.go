@@ -53,8 +53,11 @@ func (t notesTheme) Color(name fyne.ThemeColorName, _ fyne.ThemeVariant) color.C
 
 func (t notesTheme) Size(name fyne.ThemeSizeName) float32 {
 	switch name {
-	case theme.SizeNameSplitThickness:
+	case theme.SizeNameInputBorder:
+		// Fyne also uses this width for the text insertion caret.
 		return 2
+	case theme.SizeNameSplitThickness:
+		return 4
 	case theme.SizeNameInlineIcon:
 		return 20
 	case theme.SizeNameInnerPadding:
@@ -86,13 +89,6 @@ func (t editorTheme) Color(name fyne.ThemeColorName, variant fyne.ThemeVariant) 
 		return color.Transparent
 	}
 	return t.notesTheme.Color(name, variant)
-}
-
-func (t editorTheme) Size(name fyne.ThemeSizeName) float32 {
-	if name == theme.SizeNameInputBorder {
-		return 0
-	}
-	return t.notesTheme.Size(name)
 }
 
 func cleanEntry(entry fyne.CanvasObject, size float32) fyne.CanvasObject {

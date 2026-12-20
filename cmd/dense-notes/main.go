@@ -18,6 +18,7 @@ import (
 )
 
 func main() {
+	registerDesktopIcon()
 	a := app.NewWithID("app.densenotes")
 	a.Settings().SetTheme(notesTheme{Theme: theme.LightTheme()})
 	a.SetIcon(icons.Resource("logo"))
@@ -74,9 +75,9 @@ type notesWindow struct {
 	noMatches, details                     *widget.Label
 
 	pin, modeButton, more *widget.Button
-	content               *container.Split
-	preview               *container.Scroll
-	mode                  string
+	doc                   *document
+	chips, tagBar         *fyne.Container
+	tagScroll             *container.Scroll
 }
 
 func newWindow(w fyne.Window, b *notebook.Book) *notesWindow {
@@ -93,13 +94,14 @@ func newWindow(w fyne.Window, b *notebook.Book) *notesWindow {
 	w.Resize(fyne.NewSize(1180, 760))
 	ui.bindShortcuts()
 	ui.refresh(true)
+	ui.focusBody()
 	ui.poll()
 	return ui
 }
 
 func (ui *notesWindow) bindShortcuts() {
-	bind := func(key fyne.KeyName, mod fyne.KeyModifier, action func()) {
-		s := &desktop.CustomShortcut{KeyName: key, Modifier: fyne.KeyModifierShortcutDefault | mod}
+	bind := func(key fyne.KeyName, action func()) {
+		s := &desktop.CustomShortcut{KeyName: key, Modifier: fyne.KeyModifierShortcutDefault}
 		ui.commands.AddShortcut(s, func(fyne.Shortcut) {
 			if ui.w.Canvas().Overlays().Top() == nil {
 				action()
@@ -107,20 +109,19 @@ func (ui *notesWindow) bindShortcuts() {
 		})
 		ui.w.Canvas().AddShortcut(s, ui.commands.TypedShortcut)
 	}
-	bind(fyne.KeyN, 0, ui.create)
-	bind(fyne.KeyComma, 0, ui.settings)
-	bind(fyne.KeyS, 0, func() {
+	bind(fyne.KeyN, ui.create)
+	bind(fyne.KeyComma, ui.settings)
+	bind(fyne.KeyS, func() {
 		if ui.retrySave() {
 			ui.book.Run()
 			ui.poll()
 		}
 	})
-	bind(fyne.KeyF, 0, func() {
+	bind(fyne.KeyF, func() {
 		ui.w.Canvas().Focus(ui.search)
 		ui.search.TypedShortcut(&fyne.ShortcutSelectAll{})
 	})
-	bind(fyne.KeyE, 0, ui.togglePreview)
-	bind(fyne.KeyE, fyne.KeyModifierShift, func() { ui.showMode("split") })
+	bind(fyne.KeyE, ui.toggleSource)
 }
 
 func (ui *notesWindow) poll() {
@@ -198,12 +199,12 @@ func (ui *notesWindow) insert(n notebook.Note) {
 	ui.loading = false
 	ui.showNote(saved)
 	ui.refresh(false)
-	ui.showMode("edit")
 	ui.w.Canvas().Focus(ui.title)
 }
 
 // Never throw away a draft if the disk filled up or a permission changed.
 func (ui *notesWindow) retrySave() bool {
+	ui.commitTags()
 	if ui.saveErr == nil {
 		return true
 	}
@@ -232,6 +233,8 @@ func (ui *notesWindow) save() {
 		ui.loading = false
 	}
 	ui.selected = next
-	ui.saved.Importance = widget.LowImportance
-	ui.saved.SetText("Saved locally")
+	if ui.saved.Importance != widget.LowImportance || ui.saved.Text != "Saved locally" {
+		ui.saved.Importance = widget.LowImportance
+		ui.saved.SetText("Saved locally")
+	}
 }
