@@ -17,6 +17,7 @@ import android.text.InputType
 import android.text.method.PasswordTransformationMethod
 import android.util.Base64
 import android.view.ContextThemeWrapper
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.autofill.AutofillValue
@@ -150,6 +151,52 @@ class SmokeTest : Instrumentation() {
         }
     }
 
+    private fun formatting(context: ContextThemeWrapper) {
+        var text = ""
+        val page = MarkdownEditor(context, "") { text = it }
+        fun field() = page.descendants().filterIsInstance<MarkdownInput>().single()
+        fun tool(label: String) = check(page.toolbar.descendants().first { it.contentDescription == label }.performClick())
+        fun enter() = check(field().onKeyDown(KeyEvent.KEYCODE_ENTER,
+            KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER)))
+        tool("Checklist")
+        field().append("Pack")
+        field().setSelection(4)
+        page.descendants().filterIsInstance<CheckBox>().single().performClick()
+        enter()
+        check(text == "- [x] Pack\n- [ ] ")
+        check(page.descendants().filterIsInstance<CheckBox>().map { it.isChecked }.toList() == listOf(true, false))
+        check(field().text.isEmpty())
+        check(field().onCreateInputConnection(EditorInfo())!!.commitText("\n", 1))
+        check(text == "- [x] Pack\n\n")
+        field().append("Trip")
+        field().selectAll()
+        tool("Bold")
+        check(text == "- [x] Pack\n\n**Trip**")
+        check(JSONArray(Mobile.parse(text)).getJSONObject(1).getString("Kind") == "paragraph")
+        tool("Insert table")
+        fun grid() = page.descendants().filterIsInstance<TableLayout>().single()
+        check(grid().childCount == 2 && field().text.isEmpty())
+        field().append("Day")
+        field().onEditorAction(EditorInfo.IME_ACTION_NEXT)
+        field().append("Plan")
+        tool("Insert column to the right")
+        check((grid().getChildAt(0) as ViewGroup).childCount == 3)
+        check(page.editTable("removeColumn"))
+        tool("Insert row below")
+        check(grid().childCount == 3)
+        check(page.editTable("removeRow") && grid().childCount == 2)
+        field().append("Tea | coffee")
+        field().onEditorAction(EditorInfo.IME_ACTION_NEXT)
+        check(grid().childCount == 3)
+        tool("Finish editing table")
+        check(page.descendants().none { it is MarkdownInput })
+        page.descendants().first { it.contentDescription == "Add a paragraph" }.performClick()
+        field().append("After")
+        check(text.contains("Day | Plan") && text.contains("Tea \\| coffee") && text.endsWith("\n\nAfter"))
+        page.finishBlock()
+        check(grid().childCount == 3)
+    }
+
     private fun conflictResolution(client: Client) {
         val initial = JSONObject(client.create("plans")).put("Title", "Plans")
         val original = client.save(initial.toString())
@@ -240,6 +287,7 @@ class SmokeTest : Instrumentation() {
                 renderFailure = runCatching {
                     val themed = ContextThemeWrapper(targetContext, R.style.AppTheme)
                     passwordFields(themed)
+                    formatting(themed)
                     val page = MarkdownEditor(themed, source) { edited = it }
                     check(!page.markdown)
                     fun field() = page.descendants().filterIsInstance<MarkdownInput>().single()
@@ -253,6 +301,7 @@ class SmokeTest : Instrumentation() {
                     page.descendants().filterIsInstance<CheckBox>().single().performClick()
                     check(Mobile.checklistSummary(edited) == "1 of 1 checked")
                     check(click("Plain text"))
+                    check(page.descendants().any { it is TableLayout && it.childCount == 2 })
                     check(page.caret == edited.indexOf("Plain text"))
                     page.switchMode()
                     check(page.markdown && field().text.toString() == edited)

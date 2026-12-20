@@ -1,16 +1,21 @@
 package app.densenotes
 
+import android.app.AlertDialog
 import android.content.Context
+import android.graphics.Rect
 import android.graphics.Typeface
 import android.os.Build
 import android.text.InputType
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
+import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
+import android.widget.CheckBox
 import android.widget.LinearLayout
 import mobile.Mobile
 import org.json.JSONArray
+import org.json.JSONObject
 
 // Keep a single Markdown document. Only the touched block becomes an EditText.
 // No serialization of rendered views, so untouched source survives exactly.
@@ -23,12 +28,29 @@ internal class MarkdownEditor(
     private var activeStart = 0
     private var activeEnd = 0
     private val keyboard = context.getSystemService(InputMethodManager::class.java)
+    private val formatting = Formatting(context, ::format)
+    val toolbar get() = formatting.view
+    private var tableCell: Cell? = null
+    private var tableStart = 0
+    private var tableEnd = 0
+    private var removal: AlertDialog? = null
 
     var markdown = false
         private set
     val caret: Int
-        get() = (active?.let { activeStart + it.selectionEnd.coerceAtLeast(0) } ?: remembered)
-            .coerceIn(0, source.length)
+        get() {
+            val field = active ?: return remembered.coerceIn(0, source.length)
+            val pos = field.selectionEnd.coerceAtLeast(0)
+            val cell = tableCell
+            if (cell != null) {
+                val grid = Grid.read(source.substring(tableStart, tableEnd))
+                if (grid != null) {
+                    val extra = field.text.take(pos).count { it == '|' }
+                    return (tableStart + grid.start(cell.row, cell.col) + pos + extra).coerceAtMost(tableEnd)
+                }
+            }
+            return (activeStart + pos).coerceIn(0, source.length)
+        }
 
     init {
         orientation = VERTICAL
@@ -55,9 +77,14 @@ internal class MarkdownEditor(
     }
 
     fun finishBlock() {
-        if (markdown || active == null || source.isBlank()) return
+        if (markdown || active == null || source.isBlank() || removal != null) return
         remembered = caret
         display()
+    }
+
+    override fun onDetachedFromWindow() {
+        removal?.dismiss()
+        super.onDetachedFromWindow()
     }
 
     // Android 9 and 10 do not expose keyboard visibility via WindowInsets.
@@ -72,8 +99,10 @@ internal class MarkdownEditor(
         changed(value)
     }
 
-    private fun display(cursor: Int? = null, append: Boolean = false) {
+    private fun display(cursor: Int? = null, append: Boolean = false, target: Cell? = null) {
         active = null
+        tableCell = null
+        formatting.normal()
         removeAllViews()
         if (markdown || source.isBlank()) {
             input(0, source.length, cursor, full = true)
@@ -95,14 +124,42 @@ internal class MarkdownEditor(
             indices.firstOrNull { i ->
                 val block = blocks.getJSONObject(i)
                 cursor in block.getInt("Start")..block.getInt("End")
-            } ?: indices.firstOrNull { i -> cursor < blocks.getJSONObject(i).getInt("Start") } ?: indices.last
+            }
         }
+        // Enter on an empty list item leaves the caret on a blank line,
+        // outside the parsed blocks. Keep the new field between its neighbors.
+        val gap = if (cursor != null && focus == null) {
+            (0 until blocks.length()).firstOrNull { cursor < blocks.getJSONObject(it).getInt("Start") } ?: blocks.length()
+        } else null
         for (index in 0 until blocks.length()) {
             val block = blocks.getJSONObject(index)
             val start = block.getInt("Start")
             val end = block.getInt("End")
+            if (cursor != null && index == gap) input(cursor, cursor, cursor)
+            if (block.getString("Kind") == "table") {
+                val grid = Grid.read(source.substring(start, end))
+                if (grid != null) {
+                    val selected = if (cursor != null && index == focus) target ?: grid.at(cursor - start) else null
+                    val field = selected?.let { cellInput(start, end, grid, it) }
+                    addView(context.table(block, selected, field) { row, col, offset ->
+                        val position = (offset - start - grid.start(row, col)).coerceAtLeast(0)
+                        display(current(start), target = Cell(row, col, position))
+                    })
+                    continue
+                }
+                if (index != focus) {
+                    addView(context.table(block, null, null) { _, _, offset ->
+                        display(current(offset.coerceIn(start, end)))
+                    })
+                    continue
+                }
+            }
             if (cursor != null && index == focus) {
-                input(start, end, cursor.coerceIn(start, end))
+                val task = block.getInt("Offset")
+                if (block.getString("Kind") == "task" && task + 3 <= end &&
+                    source[task + 2] in " \t" && block.getString("Marker") == "•") {
+                    input(task + 3, end, cursor, task = block)
+                } else input(start, end, cursor)
                 continue
             }
             addView(context.formattedBlock(block, edit = { offset ->
@@ -114,6 +171,7 @@ internal class MarkdownEditor(
                 display()
             }))
         }
+        if (cursor != null && gap == blocks.length()) input(cursor, cursor, cursor)
         if (append) {
             // Delay the separator until text is actually entered.
             val separator = when {
@@ -131,8 +189,8 @@ internal class MarkdownEditor(
         }
     }
 
-    private fun input(start: Int, end: Int, cursor: Int?, full: Boolean = false, separator: String = "") {
-        val before = source.substring(0, start)
+    private fun input(start: Int, end: Int, cursor: Int?, full: Boolean = false, separator: String = "",
+                      task: JSONObject? = null) {
         val after = source.substring(end)
         activeStart = start + separator.length
         activeEnd = end
@@ -151,20 +209,150 @@ internal class MarkdownEditor(
             minLines = if (full) 5 else 1
             setText(source.substring(start, end))
             setSelection(((cursor ?: remembered) - start).coerceIn(0, length()))
+            enter = { active === this && applyFormat("enter") }
             watch {
-                if (active === this) update(before + (if (text.isEmpty()) "" else separator) + text + after)
+                if (active === this) update(source.take(start) + (if (text.isEmpty()) "" else separator) + text + after)
             }
         }
         active = field
-        addView(field, LayoutParams(-1, -2, if (full) 1f else 0f).apply {
-            bottomMargin = context.dp(14)
+        val item = if (task == null) field else context.row().apply {
+            setPadding(context.dp(task.getInt("Depth").coerceIn(0, 8) * 16), 0, 0, 0)
+            addView(CheckBox(context).apply {
+                contentDescription = "Check item"
+                isChecked = task.getBoolean("Checked")
+                setOnClickListener { update(Mobile.toggle(source, task.getLong("Offset"))) }
+            })
+            fill(field)
+        }
+        if (task != null) field.hint = "List item"
+        addView(item, LayoutParams(-1, -2, if (full) 1f else 0f).apply {
+            bottomMargin = context.dp(if (task != null) 4 else 14)
         })
-        if (cursor != null) field.post {
+        if (cursor != null) focus(field)
+    }
+
+    private fun focus(field: MarkdownInput) {
+        field.post {
             if (active === field && field.isAttachedToWindow) {
                 field.requestFocus()
+                field.requestRectangleOnScreen(Rect(0, 0, field.width, field.height))
                 field.bringPointIntoView(field.selectionEnd)
                 keyboard.showSoftInput(field, InputMethodManager.SHOW_IMPLICIT)
             }
         }
+    }
+
+    private fun format(action: String) {
+        if (action == "done") {
+            keyboard.hideSoftInputFromWindow(windowToken, 0)
+            finishBlock()
+        } else if (tableCell != null) {
+            editTable(action)
+        } else {
+            if (active == null) display(append = true)
+            applyFormat(action)
+        }
+    }
+
+    private fun applyFormat(action: String): Boolean {
+        val field = active ?: return false
+        // A new paragraph's separator is deferred until the first edit.
+        val value = source.padEnd(activeStart, '\n')
+        val left = activeStart + field.selectionStart.coerceAtLeast(0)
+        val right = activeStart + field.selectionEnd.coerceAtLeast(0)
+        val result = JSONObject(Mobile.format(value, left.toLong(), right.toLong(), action))
+        val text = result.getString("Text")
+        if (text == value) return false
+        val start = result.getInt("Start")
+        val end = result.getInt("End")
+        update(text)
+        display(start)
+        active?.let {
+            if (tableCell == null) it.setSelection((start - activeStart).coerceIn(0, it.length()),
+                (end - activeStart).coerceIn(0, it.length()))
+        }
+        return true
+    }
+
+    private fun cellInput(start: Int, end: Int, grid: Grid, cell: Cell): MarkdownInput {
+        tableCell = cell
+        tableStart = start
+        tableEnd = end
+        activeEnd = end
+        activeStart = start + grid.start(cell.row, cell.col)
+        formatting.table(cell, grid.columns)
+        val before = source.substring(0, start)
+        val after = source.substring(end)
+        val field = MarkdownInput(context).apply {
+            setSingleLine(true)
+            imeOptions = EditorInfo.IME_ACTION_NEXT
+            textSize = 15f
+            setTextColor(ink)
+            if (cell.row == 0) typeface = Typeface.DEFAULT_BOLD
+            setText(grid.value(cell))
+            setSelection(cell.caret.coerceIn(0, length()))
+            enter = { active === this && editTable("next") }
+            setOnEditorActionListener { _, action, _ ->
+                action == EditorInfo.IME_ACTION_NEXT && active === this && editTable("next")
+            }
+            setOnKeyListener { _, code, event ->
+                code == KeyEvent.KEYCODE_TAB && event.action == KeyEvent.ACTION_DOWN &&
+                    !event.isShiftPressed && active === this && editTable("next")
+            }
+            watch {
+                if (active === this) {
+                    val table = grid.edited(cell, "set", text.toString())
+                    tableEnd = start + table.length
+                    update(before + table + after)
+                }
+            }
+        }
+        active = field
+        focus(field)
+        return field
+    }
+
+    internal fun editTable(action: String): Boolean {
+        val cell = tableCell ?: return false
+        val snapshot = source
+        val field = active
+        val start = tableStart
+        val end = tableEnd
+        val grid = Grid.read(snapshot.substring(start, end)) ?: return false
+        if (action == "next" && cell.col + 1 < grid.columns) {
+            display(tableStart, target = Cell(cell.row, cell.col + 1))
+            return true
+        }
+        if (action == "next" && cell.row + 1 < grid.rows) {
+            display(tableStart, target = Cell(cell.row + 1, 0))
+            return true
+        }
+        val target = when (action) {
+            "addRow" -> Cell(cell.row + 1, cell.col)
+            "addColumn" -> Cell(cell.row, cell.col + 1)
+            "removeRow" -> Cell(minOf(cell.row, grid.rows - 2), cell.col)
+            "removeColumn" -> Cell(cell.row, minOf(cell.col, grid.columns - 2))
+            "next" -> Cell(cell.row + 1, 0)
+            else -> return false
+        }
+        fun apply() {
+            if (source != snapshot || active !== field) {
+                context.message("The table changed. Review the cells and try again.")
+                return
+            }
+            val table = grid.edited(cell, if (action == "next") "addRow" else action)
+            if (table == grid.source) return
+            update(snapshot.replaceRange(start, end, table))
+            display(start, target = target)
+        }
+        val row = action == "removeRow"
+        if ((row || action == "removeColumn") && grid.populated(cell, row)) {
+            removal = AlertDialog.Builder(context).setTitle(if (row) "Remove this row?" else "Remove this column?")
+                .setMessage("This will remove the text in these cells.")
+                .setNegativeButton("Cancel", null)
+                .setOnDismissListener { removal = null }
+                .setPositiveButton("Remove") { _, _ -> apply() }.show()
+        } else apply()
+        return true
     }
 }

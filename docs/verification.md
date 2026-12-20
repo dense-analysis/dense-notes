@@ -4,6 +4,30 @@ This page records which checks ran for each Dense Notes build and how
 to repeat the checks. See [Build Dense Notes](build.md) for the required
 tools and [How Dense Notes works](implementation.md) for the source history.
 
+## Formatting, checklists and table cells
+
+See [Writing notes](writing.md#edit-formatted-text) for the controls.
+
+- We tested selection and caret positions, Enter on a checked item,
+  splitting a task, leaving a list, nested lists and fenced code. Table
+  tests covered empty cells, pasted HTML, escaped pipes, links, alignment,
+  short rows and preservation of Markdown outside the edited table.
+- In an additional run, 11,826 combinations of Android toolbar actions
+  and selection endpoints produced valid ranges, including emoji. We
+  tried 1,000 cell, row and column changes and parsed the resulting
+  grids again as GitHub Flavored Markdown.
+- A mobile binding test edited a pasted table and checklist, then saved
+  and reopened the encrypted notebook. The exported Markdown still
+  matched the edits. The formatting and table fuzz tests also passed.
+- On Linux, X11 checks covered a live checkbox, a new unchecked item
+  after a completed task and editing a cell without leaving the table.
+  We checked the controls at 1180 × 760 and 808 × 510, including
+  scrolling to a new column and moving back with Shift+Tab.
+- Android 9 instrumentation exercised Enter on a checked task, the soft
+  keyboard on an empty item, bold text and direct cell edits. We added
+  and removed rows and columns, used Next in the last cell and typed a
+  paragraph after leaving the table.
+
 ## Streaming plaintext export
 
 We tested the [one-time export](sync.md#export-all-notes-as-plaintext)
@@ -22,6 +46,9 @@ with temporary notebooks and synthetic data.
 - On Linux we exercised the folder picker and progress display with 101
   notes. The desktop tests also checked file permissions and protection
   against overwriting or exporting into the encrypted notes folder.
+  Closing mid-export warned us and let the write finish.
+- On Android 9, instrumentation verified progress, ZIP contents and
+  propagation of a closed output stream error. It used a local stream.
 
 ## Password encryption and conflict resolution
 
@@ -49,6 +76,10 @@ We used temporary notebooks, loopback SSH repositories and test keys. See
   passed the SSH round trip. Both macOS architectures cross-compiled.
 - The Android debug and instrumentation APKs built. Signature and 16 KiB
   alignment checks passed. Lint reported nine warnings and no errors.
+  An Android 9 x86-64 emulator passed the desktop-to-Android SSH round
+  trip, simulated Autofill, encrypted restart, wrong-password handling,
+  conflict selection, Markdown paste and rendering, and backup failure.
+  The Android 15 emulator stopped during its first boot.
 
 Native Windows and macOS, physical Android devices, actual third-party
 password managers and a live Google account were not tested. These are

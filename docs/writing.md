@@ -18,17 +18,52 @@ Notes saves changes on this device as you type, even offline. Look for
 
 ## Edit formatted text
 
-Start typing in a new note or select the paragraph, heading, list item or
-table you want to change. That part of the note shows its Markdown syntax
-and a cursor. The rest stays formatted. Click or tap a different block to
-finish editing the previous one. On desktop press Escape to finish and move
-to the end of the note. On Android dismiss the keyboard.
+Start typing in a new note or select the text you want to change. The
+toolbar puts **Checklist**, **Table**, bold and italic within reach. Select
+some text and choose bold or italic to format it. Choose the same style
+again to remove it. The toolbar's **More** menu offers a heading,
+bulleted list, strikethrough and inline code.
+
+The active paragraph shows its Markdown syntax and a cursor. The rest
+stays formatted. Click or tap a different block to finish editing the
+previous one. On desktop press Escape to finish and move to the end of the
+note. On Android dismiss the keyboard.
 
 Choose **Markdown** to edit the whole file as source. Use it to select
 text across blocks. Choose **Formatted** to return. Both modes save the
 same Markdown. Opening a different note starts in formatted mode.
 
-## Try a checklist and a table
+## Make a checklist
+
+Choose **Checklist** on a blank line and type a task. You can tick its
+checkbox while editing. Press Enter to start the next task unchecked.
+The previous task keeps its checkmark. Press Enter on an empty item to
+leave the list. Bulleted and numbered lists also continue on Enter.
+
+To make tasks from existing text, select the lines and choose **Checklist**.
+Click or tap a checkbox to mark the task complete. The count in the note
+list updates as you go.
+
+## Edit a table
+
+Choose **Table** to insert a small grid. Type column names in the first
+row and values below. Click or tap a cell to edit it in place. The
+rest of the table stays visible. The same controls work on tables pasted
+from a browser or written in Markdown.
+
+- **+ Row** inserts a row below the current cell. **+ Column** adds a
+  column to its right. Choose **Remove** for the current row or column.
+  Keep the header and at least one column.
+- On desktop use Tab to advance and Shift+Tab to go back. Tab in the
+  last cell adds another row. Press Enter to move down.
+- On Android use **Next** on the keyboard to advance. Swipe across a
+  wide table to see more columns.
+- Choose **Done** to return to the normal toolbar.
+
+If a row has more cells than the header, the editor falls back to editing
+the table as Markdown so you can fix the extra cells without losing data.
+
+## Try a Markdown example
 
 Paste this example into the body and finish editing the paragraph.
 
@@ -55,10 +90,9 @@ Meet at the **north gate** near the ~~red~~ blue sign.[^gate]
 ```
 
 Check **Pack lunch**. The note summary changes from **1 of 2 checked**
-to **2 of 2 checked**. The source now reads `- [x] Pack lunch`. To add
-another task, start a line with `- [ ]` and a space. For a table, keep
-the row of dashes below the column names. Select a cell to edit the table
-in place. On Android swipe sideways across a wide table to see more columns.
+to **2 of 2 checked**. The source now reads `- [x] Pack lunch`. Select
+the time next to **Museum** and change it. Dense Notes maintains the
+column dividers and the row of dashes under the headings.
 
 Both clients use [Goldmark](https://github.com/yuin/goldmark) to read
 GitHub Flavored Markdown and footnotes. They also recognize bare web
@@ -120,6 +154,8 @@ runs locally and the deletion travels to other devices through Git.
 | --- | --- | --- |
 | New note | Ctrl+N | ⌘N |
 | Search | Ctrl+F | ⌘F |
+| Bold | Ctrl+B | ⌘B |
+| Italic | Ctrl+I | ⌘I |
 | Toggle Markdown source | Ctrl+E | ⌘E |
 | Run sync and backup now | Ctrl+S | ⌘S |
 | Settings | Ctrl+, | ⌘, |

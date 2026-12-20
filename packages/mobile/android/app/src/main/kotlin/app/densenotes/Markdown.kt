@@ -16,8 +16,12 @@ import android.text.style.StyleSpan
 import android.text.style.TypefaceSpan
 import android.text.style.URLSpan
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.view.MotionEvent
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
+import android.view.inputmethod.InputConnectionWrapper
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.HorizontalScrollView
@@ -31,6 +35,26 @@ import org.json.JSONObject
 
 // Convert semantic HTML via the same parser as desktop. Drop style spans from IMEs and drag/drop.
 internal class MarkdownInput(context: Context) : EditText(context) {
+    var enter: (() -> Boolean)? = null
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if ((keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER) &&
+            event.hasNoModifiers() && enter?.invoke() == true) return true
+        return super.onKeyDown(keyCode, event)
+    }
+
+    // Some software keyboards commit a newline instead of sending Enter.
+    // Keep paste, composing text and multi-line commits on the native path.
+    override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
+        val connection = super.onCreateInputConnection(outAttrs) ?: return null
+        return object : InputConnectionWrapper(connection, false) {
+            override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean {
+                if (text?.toString() == "\n" && enter?.invoke() == true) return true
+                return super.commitText(text, newCursorPosition)
+            }
+        }
+    }
+
     init {
         showCaret()
         filters = arrayOf(InputFilter { text, start, end, _, _, _ ->
@@ -110,7 +134,9 @@ private fun Context.richText(
     }
 }
 
-private fun Context.table(block: JSONObject, edit: (Int) -> Unit): View {
+internal fun Context.table(
+    block: JSONObject, selected: Cell?, field: MarkdownInput?, edit: (Int, Int, Int) -> Unit
+): View {
     val rows = block.getJSONArray("Rows")
     val align = block.optJSONArray("Align")
     val grid = TableLayout(this).apply { setBackgroundColor(edge) }
@@ -118,9 +144,15 @@ private fun Context.table(block: JSONObject, edit: (Int) -> Unit): View {
         val row = rows.getJSONArray(i)
         val line = TableRow(this)
         for (j in 0 until row.length()) {
-            val cell = richText(row.optJSONArray(j), edit, 15, i == 0).apply {
-                setBackgroundColor(if (i == 0) surface else Color.WHITE)
+            val current = selected?.row == i && selected.col == j
+            val cell = if (current) requireNotNull(field) else
+                richText(row.optJSONArray(j), { offset -> edit(i, j, offset) }, 15, i == 0)
+            cell.apply {
+                if (current) background = rounded(Color.WHITE, 0).apply { setStroke(dp(2), blue) }
+                else setBackgroundColor(if (i == 0) surface else Color.WHITE)
                 pad(10, 8)
+                minHeight = dp(48)
+                minWidth = dp(104)
                 maxWidth = dp(280)
                 gravity = Gravity.CENTER_VERTICAL or when (align?.optString(j)?.lowercase()) {
                     "center" -> Gravity.CENTER_HORIZONTAL
@@ -134,7 +166,10 @@ private fun Context.table(block: JSONObject, edit: (Int) -> Unit): View {
         }
         grid.addView(line)
     }
-    return HorizontalScrollView(this).apply { addView(grid) }
+    return HorizontalScrollView(this).apply {
+        addView(grid)
+        layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(14) }
+    }
 }
 
 internal fun Context.formattedBlock(block: JSONObject, edit: (Int) -> Unit, toggle: (Int) -> Unit): View {
@@ -149,7 +184,6 @@ internal fun Context.formattedBlock(block: JSONObject, edit: (Int) -> Unit, togg
             line.minimumHeight = dp(32)
             line.addView(View(this).apply { setBackgroundColor(edge) }, -1, 1)
         }
-        "table" -> line.fill(table(block, edit))
         "heading" -> line.fill(richText(runs, edit, (29 - 3 * block.getInt("Level")).coerceAtLeast(17), true))
         "task" -> {
             val text = richText(runs, edit)

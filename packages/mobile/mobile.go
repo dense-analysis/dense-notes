@@ -144,12 +144,11 @@ func Paste(plain, html string) string       { return markdown.Paste(plain, html)
 func Plain(source string) string            { return markdown.Plain(source) }
 func ChecklistSummary(source string) string { return markdown.ChecklistSummary(source) }
 
-// Android's text and selection APIs use UTF-16 offsets. Convert once per
-// document so moving the caret between blocks stays linear in document size.
-func Parse(source string) string {
-	blocks := markdown.Parse(source)
+// Android's text and selection APIs use UTF-16 offsets. Share one lookup
+// across all runs or cells, skipping the allocation for ASCII documents.
+func utf16Offsets(source string) []int {
 	if utf8.RuneCountInString(source) == len(source) {
-		return encode(blocks)
+		return nil
 	}
 	positions := make([]int, len(source)+1)
 	count := 0
@@ -158,6 +157,15 @@ func Parse(source string) string {
 		count += utf16.RuneLen(r)
 	}
 	positions[len(source)] = count
+	return positions
+}
+
+func Parse(source string) string {
+	blocks := markdown.Parse(source)
+	positions := utf16Offsets(source)
+	if positions == nil {
+		return encode(blocks)
+	}
 	convert := func(runs []markdown.Run) {
 		for i := range runs {
 			runs[i].Start = positions[runs[i].Start]
@@ -176,12 +184,57 @@ func Parse(source string) string {
 	return encode(blocks)
 }
 
-func Toggle(source string, offset int64) string {
+func byteOffset(source string, offset int64) int {
 	for pos, r := range source {
-		if offset == 0 {
-			return markdown.Toggle(source, pos)
+		if offset <= 0 {
+			return pos
 		}
 		offset -= int64(utf16.RuneLen(r))
 	}
-	return source
+	return len(source)
+}
+
+func Toggle(source string, offset int64) string {
+	return markdown.Toggle(source, byteOffset(source, offset))
+}
+
+func utf16Length(s string) int {
+	n := 0
+	for _, r := range s {
+		n += utf16.RuneLen(r)
+	}
+	return n
+}
+
+// Format returns the transformed source and the selection to restore.
+func Format(source string, start, end int64, action string) string {
+	edit := markdown.Format(source, byteOffset(source, min(start, end)), byteOffset(source, max(start, end)), action)
+	first := utf16Length(edit.Text[:edit.Start])
+	edit.End = first + utf16Length(edit.Text[edit.Start:edit.End])
+	edit.Start = first
+	return encode(edit)
+}
+
+// ReadTable returns null when the source block needs the regular text editor.
+func ReadTable(source string) string {
+	t := markdown.ReadTable(source)
+	if t == nil {
+		return "null"
+	}
+	if positions := utf16Offsets(source); positions != nil {
+		for _, row := range t.Starts {
+			for i, pos := range row {
+				row[i] = positions[pos]
+			}
+		}
+	}
+	return encode(t)
+}
+
+func TableEdit(source, action string, row, col int64, value string) string {
+	t := markdown.ReadTable(source)
+	if t == nil || !t.Apply(action, int(row), int(col), value) {
+		return source
+	}
+	return t.Markdown()
 }

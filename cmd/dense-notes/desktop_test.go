@@ -322,7 +322,7 @@ func TestFormattedPasteAndCheckboxUndo(t *testing.T) {
 	}
 	before := ui.selected.Text
 	ui.body.TypedRune('界')
-	if ui.selected.Text != before+"\n界" {
+	if ui.selected.Text != before+"\n\n界" {
 		t.Fatalf("insertion at end of note: %q", ui.selected.Text)
 	}
 }

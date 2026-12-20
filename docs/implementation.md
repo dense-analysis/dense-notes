@@ -89,6 +89,27 @@ Kotlin. Native fields handle the keyboard and cursor. Closing the keyboard
 returns the edited block to its formatted appearance. Both clients use a
 single editor surface and keep Markdown inside each encrypted note.
 
+### Formatting, checklists and tables
+
+The [shared editor](../packages/markdown/editing.go) returns Markdown
+and the updated selection for each formatting action. Desktop uses UTF-8
+byte positions directly. The Android bindings convert both endpoints
+between UTF-16 and UTF-8. The Enter action checks for a list item with
+the Markdown parser so examples in code blocks stay literal. For a task
+it keeps the existing marker and starts the next item unchecked.
+
+The toolbar follows the [Notes checklist][tasks] pattern. Table creation
+and keyboard navigation follow [Notes tables][tables]. As in
+[Google Docs][docs-tables], row and column actions use the selected cell.
+The controls appear while working in the grid. The first row is the
+Markdown header. The table editor maintains the alignment markers and
+escapes literal pipes in cell text. Both clients save Markdown through
+the normal encrypted save path. See [editing tables](writing.md#edit-a-table).
+
+[tasks]: https://support.apple.com/en-us/102296
+[tables]: https://support.apple.com/guide/notes/apd0a136b9cc/mac
+[docs-tables]: https://support.google.com/docs/answer/1696711?hl=en
+
 ## From paste to formatted text
 
 1. Linux requests HTML through `wl-paste` or `xclip`. Windows reads CF_HTML

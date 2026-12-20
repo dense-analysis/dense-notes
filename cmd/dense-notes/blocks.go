@@ -51,6 +51,7 @@ type richBlock struct {
 	runs          []markdown.Run
 	renderer      fyne.WidgetRenderer
 	doc           *document
+	editCell      func(int)
 	fallback, end int
 }
 
@@ -59,8 +60,15 @@ func (b *richBlock) CreateRenderer() fyne.WidgetRenderer {
 	return b.renderer
 }
 
-func (b *richBlock) Cursor() desktop.Cursor    { return desktop.TextCursor }
-func (b *richBlock) Tapped(e *fyne.PointEvent) { b.doc.edit(b.at(e.Position)) }
+func (b *richBlock) Cursor() desktop.Cursor { return desktop.TextCursor }
+func (b *richBlock) Tapped(e *fyne.PointEvent) {
+	offset := b.at(e.Position)
+	if b.editCell != nil {
+		b.editCell(offset)
+	} else {
+		b.doc.edit(offset)
+	}
+}
 
 func (b *richBlock) TappedSecondary(e *fyne.PointEvent) {
 	b.Tapped(e)
@@ -147,9 +155,22 @@ func (d *document) table(b markdown.Block) fyne.CanvasObject {
 	if len(b.Rows) == 0 || len(b.Rows[0]) == 0 {
 		return d.rich(b, nil)
 	}
-	grid := container.NewGridWithColumns(len(b.Rows[0]))
+	grid := container.NewVBox()
+	var active *tableCell
+	if d.cell != nil && b.Start == d.from {
+		active = d.cell
+	}
+	model := markdown.ReadTable(d.ui.selected.Text[b.Start:b.End])
 	for i, row := range b.Rows {
+		line := container.NewGridWithColumns(len(b.Rows[0]))
+		grid.Add(line)
 		for j, runs := range row {
+			if active != nil && i == active.row && j == active.col {
+				bg := canvas.NewRectangle(color.White)
+				bg.StrokeColor, bg.StrokeWidth = blue, 2
+				line.Add(container.NewStack(bg, minimum(110, 32, inset(2, 2, 2, 2, d.active))))
+				continue
+			}
 			align := fyne.TextAlignLeading
 			if j < len(b.Align) {
 				switch b.Align[j] {
@@ -160,6 +181,12 @@ func (d *document) table(b markdown.Block) fyne.CanvasObject {
 				}
 			}
 			cell := d.rich(b, runs)
+			if model != nil && i < len(model.Cells) && j < len(model.Cells[i]) {
+				cell.fallback = b.Start + model.CellOffset(i, j)
+				cell.editCell = func(offset int) {
+					d.enterCell(d.position(b.Start), i, j, max(0, offset-cell.fallback))
+				}
+			}
 			for _, seg := range cell.Segments {
 				switch s := seg.(type) {
 				case *widget.TextSegment:
@@ -173,10 +200,22 @@ func (d *document) table(b markdown.Block) fyne.CanvasObject {
 			if i == 0 {
 				bg.FillColor = subtle
 			}
-			grid.Objects = append(grid.Objects, container.NewStack(bg, minimum(110, 30, inset(1, 1, 3, 3, cell))))
+			line.Add(container.NewStack(bg, minimum(110, 32, inset(1, 1, 3, 3, cell))))
 		}
 	}
-	return container.NewHScroll(container.NewStack(canvas.NewRectangle(divider), inset(1, 1, 1, 1, grid)))
+	scroll := container.NewHScroll(container.NewStack(canvas.NewRectangle(divider), inset(1, 1, 1, 1, grid)))
+	if active != nil {
+		active.scroll = scroll
+	}
+	return scroll
+}
+
+func (d *document) taskRow(block markdown.Block, label fyne.CanvasObject) fyne.CanvasObject {
+	check := widget.NewCheck("", nil)
+	check.SetChecked(block.Checked)
+	check.OnChanged = func(bool) { d.toggle(block.Offset) }
+	row := container.NewBorder(nil, nil, container.NewVBox(check), nil, label)
+	return inset(0, 0, 18*float32(block.Depth), 0, row)
 }
 
 func (d *document) renderBlock(block markdown.Block) fyne.CanvasObject {
@@ -194,11 +233,8 @@ func (d *document) renderBlock(block markdown.Block) fyne.CanvasObject {
 	case "code":
 		content = container.NewStack(canvas.NewRectangle(subtle), container.NewPadded(d.rich(block, block.Runs)))
 	case "task":
-		check := widget.NewCheck("", nil)
-		check.SetChecked(block.Checked)
-		check.OnChanged = func(bool) { d.toggle(block.Offset) }
-		content = container.NewBorder(nil, nil, container.NewVBox(check), nil, d.rich(block, block.Runs))
-		top, bottom = 0, 0
+		content = d.taskRow(block, d.rich(block, block.Runs))
+		top, bottom, block.Depth = 0, 0, 0
 	case "item":
 		content = container.NewBorder(nil, nil, container.NewVBox(widget.NewLabel(block.Marker)), nil, d.rich(block, block.Runs))
 	case "quote":

@@ -1,0 +1,129 @@
+package markdown
+
+import (
+	"strings"
+	"testing"
+	"unicode/utf8"
+)
+
+func TestListEnter(t *testing.T) {
+	for _, test := range []struct{ before, after string }{
+		{"- [x] Pack🧳¦", "- [x] Pack🧳\n- [ ] ¦"},
+		{"* [X] todo¦ later\n* [ ] another", "* [X] todo\n* [ ] ¦ later\n* [ ] another"},
+		{"+ [ ] apples¦", "+ [ ] apples\n+ [ ] ¦"},
+		{"- [x]ylophone¦", "- [x]ylophone\n- [ ] ¦"},
+		{"- [ ] prepare\n  - [x] nested¦", "- [ ] prepare\n  - [x] nested\n  - [ ] ¦"},
+		{"- outer\n    - [x] nested¦", "- outer\n    - [x] nested\n    - [ ] ¦"},
+		{"> 9. [x] tea¦", "> 9. [x] tea\n> 10. [ ] ¦"},
+		{"1) first¦", "1) first\n2) ¦"},
+		{"* a\r\n* b¦", "* a\r\n* b\r\n* ¦"},
+		{"- first\n- ¦", "- first\n\n¦"},
+		{"- first\n\n- ¦", "- first\n\n¦"},
+		{"- [x] done\n- [ ] ¦\nnext", "- [x] done\n\n¦\nnext"},
+		{"> - [x] done\n> - [ ] ¦", "> - [x] done\n>\n> ¦"},
+		{"- [ ]¦", "¦"},
+		{"> - [ ] ¦", "> ¦"},
+		{"ordinary text¦", "ordinary text¦"},
+		{"- [¦ ] write", "- [¦ ] write"},
+		{"~~~md\n- [x] code¦\n~~~", "~~~md\n- [x] code¦\n~~~"},
+		{"    - [ ] literal¦", "    - [ ] literal¦"},
+		{"* * *¦", "* * *¦"},
+	} {
+		before, rest, _ := strings.Cut(test.before, "¦")
+		edit := Format(before+rest, len(before), len(before), "enter")
+		actual := edit.Text[:edit.Start] + "¦" + edit.Text[edit.End:]
+		if actual != test.after || edit.Start != edit.End {
+			t.Errorf("Enter in %q got %q, want %q", test.before, actual, test.after)
+		}
+	}
+	s := "- [x] A omitted B"
+	if edit := Format(s, len("- [x] A"), len(s)-1, "enter"); edit.Text != "- [x] A\n- [ ] B" {
+		t.Errorf("replace selection = %#v", edit)
+	}
+	for _, s := range []string{"- [x] done\n- [ ] ", "1. a\n2. ", "* start\r\n- [ ] ", "> - [x] done\n> - [ ] "} {
+		edit := Format(s, len(s), len(s), "enter")
+		blocks := Parse(edit.Text + "after")
+		if len(blocks) != 2 || blocks[1].Kind != "paragraph" && blocks[1].Kind != "quote" || joined(blocks[1].Runs) != "after" {
+			t.Errorf("new paragraph after list %q: %#v", edit.Text, blocks)
+		}
+	}
+}
+
+func TestToolbarInline(t *testing.T) {
+	for action, marker := range map[string]string{"bold": "**", "italic": "*", "strike": "~~", "code": "`"} {
+		source := "🌿 café together"
+		left, right := len("🌿 "), len("🌿 café")
+		edit := Format(source, left, right, action)
+		if edit.Text != "🌿 "+marker+"café"+marker+" together" || edit.Text[edit.Start:edit.End] != "café" {
+			t.Fatalf("%s = %#v", action, edit)
+		}
+		if again := Format(edit.Text, edit.Start, edit.End, action); again != (Edit{source, left, right}) {
+			t.Errorf("%s toggle = %#v", action, again)
+		}
+		caret := Format("", 0, 0, action)
+		if caret.Text != marker+marker || caret.Start != len(marker) || caret.End != caret.Start {
+			t.Errorf("%s caret = %#v", action, caret)
+		}
+		if again := Format(caret.Text, caret.Start, caret.End, action); again != (Edit{}) {
+			t.Errorf("%s empty toggle = %#v", action, again)
+		}
+	}
+	if edit := Format("**bold**", 2, 6, "italic"); edit.Text != "***bold***" {
+		t.Errorf("adding italics corrupted bold: %#v", edit)
+	}
+	if edit := Format("**bold**", 0, 8, "bold"); edit.Text != "bold" {
+		t.Errorf("removing bold: %#v", edit)
+	}
+	if edit := Format(" `hi`  ", 0, 7, "code"); edit.Text != " `` `hi` ``  " {
+		t.Errorf("backticks: %#v", edit)
+	}
+}
+
+func TestToolbarLines(t *testing.T) {
+	for _, test := range []struct{ action, before, after string }{
+		{"checklist", "", "- [ ] "},
+		{"checklist", "Hi", "- [ ] Hi"},
+		{"checklist", "Hi\nThere", "- [ ] Hi\n- [ ] There"},
+		{"checklist", "- [x] done\n- [ ] pending", "done\npending"},
+		{"checklist", "- [x] done\n- pending\nnew", "- [x] done\n- [ ] pending\n- [ ] new"},
+		{"checklist", "> * nested\r\n\r\n## tea", "> - [ ] nested\r\n\r\n- [ ] tea"},
+		{"bullet", "- [x] task", "- task"},
+		{"bullet", "3. three", "three"},
+		{"heading", "## header", "header"},
+		{"heading", "tea", "## tea"},
+	} {
+		edit := Format(test.before, 0, len(test.before), test.action)
+		if edit.Text != test.after || edit.End != len(edit.Text) {
+			t.Errorf("%s(%q) = %#v, want %q", test.action, test.before, edit, test.after)
+		}
+	}
+	edit := Format("🗒 first\nsecond", 0, len("🗒 first\n"), "checklist")
+	if edit.Text != "- [ ] 🗒 first\nsecond" || edit.End != len("- [ ] 🗒 first\n") {
+		t.Errorf("trailing newline: %#v", edit)
+	}
+	source := "- [ ] a\n- [x] b\n- [ ] c"
+	middle := strings.Index(source, "b")
+	edit = Format(source, middle, middle+1, "checklist")
+	b := Parse(edit.Text)
+	if len(b) != 3 || b[1].Kind != "paragraph" || edit.Text[edit.Start:edit.End] != "b" {
+		t.Errorf("removing a marker in the middle of a list: %#v", edit)
+	}
+}
+
+func FuzzFormatOffsets(f *testing.F) {
+	f.Add("- [x] done\n- [ ] two", 2, 12)
+	f.Add("🙂\r\n~~café~~", 4, 11)
+	f.Add("   ", -5, -1)
+	f.Add("", 0, 0)
+	f.Fuzz(func(t *testing.T, s string, start, end int) {
+		if !utf8.ValidString(s) {
+			return
+		}
+		for _, action := range []string{"checklist", "bullet", "heading", "bold", "italic", "strike", "code", "table", "enter"} {
+			edit := Format(s, start, end, action)
+			if !utf8.ValidString(edit.Text) || !utf8.ValidString(edit.Text[:edit.Start]) || !utf8.ValidString(edit.Text[edit.Start:edit.End]) {
+				t.Fatalf("%s returned invalid edit %#v", action, edit)
+			}
+		}
+	})
+}

@@ -31,6 +31,7 @@ internal class Editor(
     private val saveLater = Runnable { flush() }
 
     private val body = MarkdownEditor(host, note.getString("Text")) { change("Text", it) }
+    private val scroll = ScrollView(host).apply { isFillViewport = true }
     private val tags = TagEditor(host, { JSONArray(client.tags()).values() }) { change("Tags", it) }
     private val title = host.field(note.getString("Title"), "Title").apply {
         background = null
@@ -79,8 +80,10 @@ internal class Editor(
             divider()
             addView(body, LayoutParams(-1, -2, 1f))
         }
-        val scroll = ScrollView(host).apply { isFillViewport = true; addView(content) }
+        scroll.addView(content)
         fill(scroll)
+        divider()
+        addView(body.toolbar)
         if (state != null) scroll.post { scroll.scrollTo(0, state.getInt("scroll")) }
         status.setText(if (isNew()) R.string.new_note else R.string.saved_locally)
         updateProgress()
@@ -125,7 +128,7 @@ internal class Editor(
         out.putInt("caret", body.caret)
         out.putBoolean("bodyFocus", body.hasFocus())
         if (title.hasFocus()) out.putInt("titleCursor", title.selectionEnd)
-        out.putInt("scroll", getChildAt(childCount - 1).scrollY)
+        out.putInt("scroll", scroll.scrollY)
     }
 
     companion object {

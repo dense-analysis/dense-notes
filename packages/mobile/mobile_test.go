@@ -8,7 +8,9 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"slices"
+	"strings"
 	"testing"
 
 	"dense.notes/packages/notebook"
@@ -135,5 +137,110 @@ func TestExportStream(t *testing.T) {
 	fail := errors.New("provider refused write")
 	if err := c.ExportPlaintext(&zipSink{fail: fail}); !errors.Is(err, fail) {
 		t.Fatalf("lost provider error: %v", err)
+	}
+}
+
+func TestFormatUTF16(t *testing.T) {
+	for _, tc := range []struct {
+		source, action string
+		start, end     int64
+		want           string
+		from, to       int
+	}{
+		{"🍃 café", "bold", 7, 3, "🍃 **café**", 5, 9},
+		{"- [x] 🍃", "enter", 8, 8, "- [x] 🍃\n- [ ] ", 15, 15},
+		{"🍃\n- [ ] ", "enter", 9, 9, "🍃\n", 3, 3},
+	} {
+		var edit struct {
+			Text       string
+			Start, End int
+		}
+		data := Format(tc.source, tc.start, tc.end, tc.action)
+		if err := json.Unmarshal([]byte(data), &edit); err != nil || edit.Text != tc.want || edit.Start != tc.from || edit.End != tc.to {
+			t.Errorf("%s returned %s, error %v", tc.action, data, err)
+		}
+	}
+	if got := Toggle("🍃\n- [ ] Book", 6); got != "🍃\n- [x] Book" {
+		t.Errorf("toggle at UTF-16 position returned %q", got)
+	}
+}
+
+func TestTableUTF16(t *testing.T) {
+	source := "| 🍃 | café |\n| --- | --- |\n| 月 | 2 |"
+	read := func(data string) ([][]string, [][]int) {
+		t.Helper()
+		var table struct {
+			Cells  [][]string
+			Starts [][]int
+		}
+		if err := json.Unmarshal([]byte(ReadTable(data)), &table); err != nil || len(table.Cells) < 2 || len(table.Starts) != len(table.Cells) {
+			t.Fatal("invalid table", data, err)
+		}
+		return table.Cells, table.Starts
+	}
+	cells, starts := read(source)
+	if cells[0][1] != "café" || starts[0][1] != 7 || starts[1][0] != 30 {
+		t.Fatal(cells, starts)
+	}
+	updated := TableEdit(source, "addRow", 0, 1, "")
+	updated = TableEdit(updated, "set", 1, 1, "a|b")
+	cells, _ = read(updated)
+	if len(cells) != 3 || cells[1][1] != "a|b" || cells[2][0] != "月" {
+		t.Fatal(cells)
+	}
+	if ReadTable("plain") != "null" || TableEdit(source, "removeColumn", 0, 4, "") != source {
+		t.Fatal("invalid edit changed source")
+	}
+}
+
+// A formatted edit must survive an encrypted restart and still give other
+// Markdown readers a usable table and checklist in a plaintext export.
+func TestEditedMarkdownRoundTrip(t *testing.T) {
+	const password = "offline trip checklist"
+	dir := t.TempDir()
+	c, err := Open(dir, password, true, offline{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	table := Paste("", "<table><tr><th>Stop</th><th>Time</th></tr><tr><td><em>Port</em></td><td>12:30</td></tr></table>")
+	table = TableEdit(table, "set", 1, 1, "12:45")
+	table = TableEdit(table, "addRow", 1, 0, "")
+	table = TableEdit(table, "set", 2, 0, "Shop | Café")
+	if !strings.Contains(table, `Shop \| Café`) || !strings.Contains(table, "12:45") || !strings.Contains(table, "Port") {
+		t.Fatalf("lost a table cell in %q", table)
+	}
+	var task struct{ Text string }
+	const first = "- [x] Book"
+	if err := json.Unmarshal([]byte(Format(first, int64(len(first)), int64(len(first)), "enter")), &task); err != nil {
+		t.Fatal(err)
+	}
+	n := notebook.New("travel")
+	n.Text = task.Text + "Pack\n\n" + table
+	if _, err := c.Save(encode(n)); err != nil {
+		t.Fatal(err)
+	}
+	c.Close()
+
+	book, err := notebook.Open(dir, password, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer book.Close()
+	notes := book.List("All notes", "Shop")
+	if len(notes) != 1 || notes[0].Text != n.Text || ChecklistSummary(notes[0].Text) != "1 of 2 checked" {
+		t.Fatal("edited Markdown did not survive restart")
+	}
+	var data bytes.Buffer
+	if err := book.ExportPlaintext(&data, nil); err != nil {
+		t.Fatal(err)
+	}
+	archive, err := zip.NewReader(bytes.NewReader(data.Bytes()), int64(data.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := fs.ReadFile(archive, "notes/"+n.ID+".md")
+	if err != nil || !bytes.HasSuffix(body, []byte(n.Text)) {
+		t.Fatal("export lost edited Markdown", err)
 	}
 }

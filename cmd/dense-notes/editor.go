@@ -11,6 +11,7 @@ import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/dialog"
+	"fyne.io/fyne/v2/driver/desktop"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 )
@@ -22,6 +23,7 @@ type input struct {
 	onBlur  func()
 	onFocus func()
 	inner   fyne.CanvasObject
+	shift   bool
 }
 
 // Use Entry's insertion path so selection, undo, keyboard and context-menu
@@ -37,6 +39,16 @@ func (e *input) TypedShortcut(shortcut fyne.Shortcut) {
 	// Fyne routes shortcuts to either the focused entry or the canvas.
 	e.commands.TypedShortcut(shortcut)
 	if e.doc != nil {
+		if s, ok := shortcut.(*desktop.CustomShortcut); ok && s.Modifier == fyne.KeyModifierShortcutDefault {
+			switch s.KeyName {
+			case fyne.KeyB:
+				e.doc.format("bold")
+				return
+			case fyne.KeyI:
+				e.doc.format("italic")
+				return
+			}
+		}
 		switch shortcut.(type) {
 		case *fyne.ShortcutUndo:
 			e.doc.undo(false)
@@ -45,7 +57,9 @@ func (e *input) TypedShortcut(shortcut fyne.Shortcut) {
 			e.doc.undo(true)
 			return
 		case *fyne.ShortcutSelectAll:
-			e.doc.expand()
+			if e.doc.cell == nil && e.doc.task == nil {
+				e.doc.expand()
+			}
 		}
 	}
 	paste, ok := shortcut.(*fyne.ShortcutPaste)
@@ -69,12 +83,15 @@ func (e *input) paste(content fyne.Clipboard, rich string) {
 	if e.doc != nil {
 		e.doc.lastEdit = time.Time{}
 	}
+	if e.doc != nil && e.doc.cell != nil {
+		text = strings.NewReplacer("\r\n", "<br>", "\n", "<br>", "\r", "<br>").Replace(text)
+	}
 	e.Entry.TypedShortcut(&fyne.ShortcutPaste{Clipboard: pasteText{content, text}})
 	if e.doc != nil {
 		e.doc.lastEdit = time.Time{}
 		defer e.doc.reveal()
 	}
-	if e.doc != nil && !e.doc.source && (rich != "" || text != plain || strings.Contains(text, "\n") || e.Text == text && formattedLine(text)) {
+	if e.doc != nil && e.doc.cell == nil && !e.doc.source && (rich != "" || text != plain || strings.Contains(text, "\n") || e.Text == text && formattedLine(text)) {
 		e.doc.afterPaste()
 	}
 }
@@ -136,7 +153,7 @@ func (ui *notesWindow) noteEditor() fyne.CanvasObject {
 	ui.resolve = button("Resolve conflict", "warning", ui.resolveConflict)
 	ui.resolve.Importance = widget.HighImportance
 	ui.resolve.Hide()
-	top := inset(10, 5, 13, 12, container.NewVBox(title, tags, ui.resolve))
+	top := inset(10, 5, 13, 12, container.NewVBox(title, tags, ui.doc.toolbar(), ui.resolve))
 	header := container.NewVBox(top, widget.NewSeparator())
 	ui.saved = caption("Saved locally")
 	ui.stats = caption("")

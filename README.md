@@ -13,8 +13,8 @@ Choose a notebook password and save it in your password manager. Use the
 same password on every device. **There is no password reset.**
 
 Choose **+**, enter a title and write in the body. Changes save locally.
-Type `- [ ] Pack lunch` and leave the paragraph to check it off.
-Paste a formatted table to keep its structure without the fonts and colors.
+Choose **Checklist**, type a task and press Enter for the next one.
+Choose **Table** or paste a table, then edit its cells directly.
 
 On desktop, browse tags on the left, search notes in the middle and edit
 on the right. On Android, tap a note to open it and use Back for the list.

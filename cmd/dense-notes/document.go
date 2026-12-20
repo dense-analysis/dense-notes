@@ -21,11 +21,15 @@ import (
 // reference definitions. All document positions are UTF-8 byte offsets.
 type document struct {
 	active                *fyne.Container
+	task                  *markdown.Block
+	cell                  *tableCell
+	formatBar, cellBar    *fyne.Container
 	rendered              map[int]renderedBlock
 	ui                    *notesWindow
 	scroll                *container.Scroll
 	column                *fyne.Container
-	source, loading, tail bool
+	source, loading       bool
+	gap                   string // Deferred line breaks before the tail insertion point.
 	from, to, originalEnd int
 	undoStack, redoStack  []change
 	lastEdit              time.Time
@@ -84,9 +88,14 @@ func (d *document) reset() {
 // The last empty row is an insertion point, not a change to the file.
 // Defer writing its newline until the first character actually arrives.
 func (d *document) place(pos int, tail bool) {
+	d.placeAt(pos, tail, nil)
+}
+
+func (d *document) placeAt(pos int, tail bool, target *tableCell) {
 	text := d.ui.selected.Text
 	pos = min(max(0, pos), len(text))
-	d.tail = tail && !d.source && len(text) > 0 && !strings.HasSuffix(text, "\n")
+	d.task, d.cell = nil, nil
+	d.gap = ""
 	var blocks []markdown.Block
 	d.from, d.to = 0, len(text)
 	if !d.source {
@@ -98,10 +107,34 @@ func (d *document) place(pos int, tail bool) {
 		}
 		if tail {
 			d.from, d.to = len(text), len(text)
+			if text != "" && !strings.HasSuffix(text, "\n") {
+				d.gap = "\n"
+			}
+			// Separate the next paragraph from the final table or list.
+			if len(blocks) > 0 && !strings.HasSuffix(text, "\n\n") {
+				switch blocks[len(blocks)-1].Kind {
+				case "table", "item", "task":
+					d.gap += "\n"
+				}
+			}
 		} else {
 			for _, b := range blocks {
 				if b.Start <= pos && pos <= b.End && b.Start < b.End {
 					d.from, d.to = b.Start, b.End
+					switch b.Kind {
+					case "task":
+						// Keep the checkbox live and edit only its label.
+						d.task = &b
+						d.from = b.Offset + 2
+						if d.from < d.to && (text[d.from] == ' ' || text[d.from] == '\t') {
+							d.from++
+						}
+					case "table":
+						d.cell = activeCell(text, b, pos, target)
+						if d.cell != nil {
+							pos = d.from + d.cell.caret
+						}
+					}
 					break
 				}
 			}
@@ -123,16 +156,38 @@ func (d *document) mount(text string, pos int, blocks []markdown.Block) {
 	if text == "" {
 		placeholder = "Write in Markdown…"
 	}
+	value := text[d.from:d.to]
+	if c := d.cell; c != nil {
+		value = c.table.Cells[c.row][c.col]
+		if c.row == 0 {
+			placeholder = "Heading"
+		}
+		d.formatBar.Hide()
+		d.cellBar.Show()
+	} else {
+		d.cellBar.Hide()
+		d.formatBar.Show()
+	}
 	e.SetPlaceHolder(placeholder)
-	e.SetText(text[d.from:d.to])
+	e.SetText(value)
 	rows := make([]fyne.CanvasObject, 0, len(blocks)+1)
 	entryAdded := false
 	views := make(map[int]renderedBlock, len(blocks))
 	for _, block := range blocks {
+		if d.task != nil && block.Start == d.task.Start {
+			rows = append(rows, d.taskRow(block, d.active))
+			entryAdded = true
+			continue
+		}
+		if d.cell != nil && block.Start == d.from {
+			rows = append(rows, inset(1, 9, 18*float32(block.Depth), 0, d.table(block)))
+			entryAdded = true
+			continue
+		}
 		if block.End > d.from && block.Start < d.to {
 			continue
 		}
-		if !entryAdded && block.Start >= d.to && !d.tail {
+		if !entryAdded && block.Start >= d.to && d.gap == "" {
 			rows = append(rows, d.active)
 			entryAdded = true
 		}
@@ -158,7 +213,8 @@ func (d *document) expand() {
 		return
 	}
 	pos := d.cursor()
-	d.from, d.to, d.tail = 0, len(text), false
+	d.task, d.cell = nil, nil
+	d.from, d.to, d.gap = 0, len(text), ""
 	d.mount(text, pos, nil)
 }
 
@@ -192,6 +248,14 @@ func (d *document) toggle(offset int) {
 
 func (d *document) cursor() int {
 	e := d.ui.body
+	pos := e.byteOffset()
+	if c := d.cell; c != nil {
+		return d.from + c.table.SourceOffset(c.row, c.col, pos)
+	}
+	return d.from + pos
+}
+
+func (e *input) byteOffset() int {
 	n := e.CursorTextOffset()
 	pos := 0
 	for n > 0 && pos < len(e.Text) {
@@ -199,7 +263,7 @@ func (d *document) cursor() int {
 		pos += size
 		n--
 	}
-	return d.from + pos
+	return pos
 }
 
 // Convert a source byte offset to Fyne's wrapped visual row and rune column.
@@ -223,12 +287,22 @@ func (d *document) changed(value string) {
 	if d.loading || d.ui.loading {
 		return
 	}
+	if c := d.cell; c != nil {
+		if c.table.Apply("set", c.row, c.col, value) {
+			d.saveTable()
+		}
+		return
+	}
 	text := d.ui.selected.Text
-	if d.tail && value != "" {
-		text += "\n"
+	if d.task != nil && d.from == d.task.Offset+2 && value != "" {
+		text = text[:d.from] + " " + text[d.from:]
 		d.from++
 		d.to++
-		d.tail = false
+	}
+	if d.gap != "" && value != "" {
+		text += d.gap
+		d.from, d.to = len(text), len(text)
+		d.gap = ""
 	}
 	next := text[:d.from] + value + text[d.to:]
 	d.to = d.from + len(value)
@@ -247,6 +321,14 @@ func (d *document) reveal() {
 		return
 	}
 	y := 10 + d.active.Position().Y + e.CursorPosition().Y
+	if d.task != nil || d.cell != nil {
+		// The entry sits inside a row, potentially in a scrolled table.
+		position := fyne.CurrentApp().Driver().AbsolutePositionForObject
+		y = position(d.active).Y - position(d.scroll).Y + d.scroll.Offset.Y + e.CursorPosition().Y
+		if d.cell != nil {
+			d.cell.reveal(d.active)
+		}
+	}
 	top := d.scroll.Offset.Y
 	if y < top {
 		top = y - 8
@@ -335,7 +417,7 @@ func (d *document) undo(redo bool) {
 }
 
 func (d *document) finishBlock() {
-	if !d.source && !d.loading && d.ui.body.Text != "" {
+	if !d.source && !d.loading && (d.ui.body.Text != "" || d.task != nil || d.cell != nil) {
 		d.place(len(d.ui.selected.Text), true)
 	}
 }
@@ -348,6 +430,7 @@ func (e *input) FocusGained() {
 }
 
 func (e *input) FocusLost() {
+	e.shift = false
 	e.Entry.FocusLost()
 	if e.onBlur != nil {
 		e.onBlur()
@@ -395,6 +478,15 @@ func (e *input) TypedKey(key *fyne.KeyEvent) {
 	}
 	d := e.doc
 	defer d.reveal()
+	if d.cell != nil {
+		if !d.cellKey(key.Name, e.shift) {
+			e.Entry.TypedKey(key)
+		}
+		return
+	}
+	if !e.shift && (key.Name == fyne.KeyReturn || key.Name == fyne.KeyEnter) && d.format("enter") {
+		return
+	}
 	if !d.source && e.SelectedText() == "" && d.crossBlock(key.Name) {
 		return
 	}
@@ -414,9 +506,19 @@ func (d *document) crossBlock(key fyne.KeyName) bool {
 		if e.CursorRow != 0 || (key != fyne.KeyUp && e.CursorColumn != 0) || d.from == 0 {
 			return false
 		}
-		if d.tail {
-			d.place(len(text), false)
+		if d.gap != "" {
+			d.place(len(strings.TrimSuffix(text, "\n")), false)
 			return true
+		}
+		from := d.from
+		if d.task != nil {
+			if key == fyne.KeyBackspace {
+				return d.format("checklist")
+			}
+			from = d.task.Start
+			if from == 0 {
+				return true
+			}
 		}
 		if key == fyne.KeyBackspace {
 			d.expand()
@@ -424,7 +526,7 @@ func (d *document) crossBlock(key fyne.KeyName) bool {
 			d.place(d.cursor(), false)
 			return true
 		}
-		pos := d.from - 1
+		pos := from - 1
 		if key == fyne.KeyUp {
 			pos = columnAt(text, strings.LastIndexByte(text[:pos], '\n')+1, e.CursorColumn)
 		}
