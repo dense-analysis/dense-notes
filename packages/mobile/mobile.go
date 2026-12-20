@@ -247,6 +247,20 @@ func ResizeImage(source string, offset, width int64) string {
 	return encodeEdit(markdown.ResizeImage(source, byteOffset(source, offset), int(width)))
 }
 
+// MoveImage takes the image and drop positions in the original UTF-16 text.
+func MoveImage(source string, start, target int64) string {
+	position := func(offset int64) int {
+		at := byteOffset(source, offset)
+		// A stale drag must not snap to the start, EOF or the other
+		// side of a surrogate pair as an ordinary text selection can.
+		if int64(utf16Length(source[:at])) != offset {
+			return -1
+		}
+		return at
+	}
+	return encodeEdit(markdown.MoveImage(source, position(start), position(target)))
+}
+
 // ReadTable returns null when the source block needs the regular text editor.
 func ReadTable(source string) string {
 	t := markdown.ReadTable(source)
