@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -11,6 +12,54 @@ import (
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 )
+
+type headingSequence struct {
+	level    int
+	original string
+}
+
+// At the beginning of a formatted heading the existing # prefix is
+// hidden. Replace it as the user types and consume one optional space.
+func (d *document) retypeHeading(r rune) bool {
+	seq := d.heading
+	d.heading = nil
+	if r != '#' && r != ' ' || d.marker == nil || d.marker.Kind != "heading" {
+		return false
+	}
+	e := d.ui.body
+	if e.CursorTextOffset() != 0 || e.SelectedText() != "" || e.Disabled() {
+		return false
+	}
+	if r == ' ' {
+		return seq != nil
+	}
+	start, text := d.marker.Start, d.ui.selected.Text
+	old := text[start:d.from]
+	if seq == nil {
+		seq = &headingSequence{original: strings.Clone(old)}
+	}
+	seq.level = min(6, seq.level+1)
+	edit := markdown.RetypeHeading(text[start:d.to], seq.level)
+	if edit.End == 0 {
+		return false
+	}
+	if prefix := edit.Text[:edit.End]; prefix != old {
+		// A run of hashes is one undo step. Returning to the original
+		// level leaves no redundant step at all.
+		if old != seq.original {
+			d.undoStack = d.undoStack[:len(d.undoStack)-1]
+		}
+		if prefix != seq.original {
+			d.pushUndo(change{at: start, old: seq.original, next: strings.Clone(prefix)})
+		}
+		d.lastEdit = time.Time{}
+		d.redoStack = nil
+		d.store(text[:start] + edit.Text + text[d.to:])
+		d.place(start+edit.End, false)
+	}
+	d.heading = seq
+	return true
+}
 
 func (d *document) toolbar() fyne.CanvasObject {
 	action := func(name string) func() { return func() { d.format(name) } }

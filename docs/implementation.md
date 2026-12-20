@@ -110,6 +110,12 @@ to double asterisks and moves the source caret past the extra markers.
 This preserves standard Markdown for sync and export. Explicit double and
 triple delimiters, escaped characters and code keep their usual meaning.
 
+At the start of an ATX heading, both clients count consecutive typed
+hashes. The shared editor replaces the hidden prefix and preserves the
+indentation, separator and formatted title. A space finishes the change.
+Moving the cursor or leaving the field ends the sequence. On desktop,
+one undo restores the original heading level.
+
 The editor shows soft line breaks as newlines. The parser omits empty
 lines between blocks, so each client uses the source offsets to give
 those lines space and accept clicks or taps. Enter splits a formatted

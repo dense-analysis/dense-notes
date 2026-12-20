@@ -227,6 +227,9 @@ func (e *input) entryPoint(p fyne.Position) fyne.Position {
 }
 
 func (e *input) MouseDown(event *desktop.MouseEvent) {
+	if e.doc != nil {
+		e.doc.heading = nil
+	}
 	if e.live == nil || !e.live.active() {
 		e.Entry.MouseDown(event)
 		return

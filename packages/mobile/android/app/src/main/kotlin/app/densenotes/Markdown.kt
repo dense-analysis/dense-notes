@@ -56,6 +56,11 @@ internal class MarkdownInput(context: Context) : EditText(context) {
     fun visibleOffset(offset: Int) = rich?.visibleOffset(offset.coerceAtLeast(0)) ?: offset.coerceIn(0, length())
     fun insertBreak() = rich?.insertBreak() != null
 
+    override fun onSelectionChanged(selStart: Int, selEnd: Int) {
+        super.onSelectionChanged(selStart, selEnd)
+        if (selStart != 0 || selEnd != 0) rich?.resetHeadingSequence()
+    }
+
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         if (keyCode == KeyEvent.KEYCODE_DEL && event.hasNoModifiers() && rich?.clearHeading() == true) return true
         if ((keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER) &&
@@ -90,6 +95,7 @@ internal class MarkdownInput(context: Context) : EditText(context) {
 
     init {
         showCaret()
+        setOnFocusChangeListener { _, _ -> rich?.resetHeadingSequence() }
         filters = arrayOf(InputFilter { text, start, end, _, _, _ ->
             if (text !is Spanned) return@InputFilter null
             // Dropping the IME's composing spans can duplicate words while typing.

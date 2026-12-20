@@ -30,6 +30,10 @@ func InlineStar(source, value string, caret int64) string {
 	return encodeEdit(markdown.Inline(source).TypeStar(value, byteOffset(value, caret)))
 }
 
+func RetypeHeading(source string, level int64) string {
+	return encodeEdit(markdown.RetypeHeading(source, int(level)))
+}
+
 // InlineBreak uses source offsets in UTF-16, just like Format.
 func InlineBreak(source string, start, end int64) string {
 	return encodeEdit(markdown.InlineBreak(source, byteOffset(source, start), byteOffset(source, end)))

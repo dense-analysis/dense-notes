@@ -37,6 +37,11 @@ works in checklist items and table cells. Existing notes, pasted Markdown
 and text entered in source mode follow standard Markdown rules, so a
 single pair of asterisks there still means italics.
 
+To change an existing heading, put the cursor before its first letter
+in **Formatted** mode. Type `#` for level one, `##` for level two and
+so on up to six. You can add a space after the last `#`. The title and
+its formatting stay in place.
+
 Press Enter to insert a line at the cursor, even with more text below.
 Press it again to add a blank line. Click or tap an empty line to write
 there. Splitting a styled word keeps both parts formatted. Backspace at

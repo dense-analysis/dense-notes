@@ -127,3 +127,34 @@ func FuzzFormatOffsets(f *testing.F) {
 		}
 	})
 }
+
+func TestRetypeHeading(t *testing.T) {
+	for _, tc := range []struct {
+		source string
+		level  int
+		want   string
+		caret  int
+	}{
+		{"## **Trip** _today_", 1, "# **Trip** _today_", 2},
+		{"# Trip #2", 6, "###### Trip #2", 7},
+		{"   #####\tCafé 🍵\r\nNext", 3, "   ###\tCafé 🍵\r\nNext", 7},
+		{"##  Title  ##", 2, "##  Title  ##", 4},
+		{"###", 1, "# ", 2},
+		{"## \nMore", 4, "#### \nMore", 5},
+	} {
+		got := RetypeHeading(tc.source, tc.level)
+		if got.Text != tc.want || got.Start != tc.caret || got.End != tc.caret {
+			t.Errorf("retyping %q at level %d returned %+v", tc.source, tc.level, got)
+		}
+	}
+	for _, text := range []string{"#tag", "##no space", "####### Too many", "- [ ] # Task", "Title\n---", "> # Quote", "    # code", "\t# code", "word # Title"} {
+		if edit := RetypeHeading(text, 1); edit != (Edit{Text: text}) {
+			t.Errorf("changed %q to %+v", text, edit)
+		}
+	}
+	for _, level := range []int{0, 7} {
+		if edit := RetypeHeading("# Title", level); edit != (Edit{Text: "# Title"}) {
+			t.Errorf("accepted invalid level %d", level)
+		}
+	}
+}

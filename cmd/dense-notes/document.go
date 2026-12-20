@@ -23,6 +23,7 @@ import (
 type document struct {
 	active                *fyne.Container
 	marker                *markdown.Block
+	heading               *headingSequence
 	inline                *markdown.Rich
 	typingStar            bool
 	literal               bool
@@ -165,6 +166,7 @@ func (d *document) placeAt(pos int, tail bool, target *tableCell) {
 }
 
 func (d *document) mount(text string, pos int, blocks []markdown.Block) {
+	d.heading = nil
 	d.loading = true
 	defer func() { d.loading = false }()
 	e := d.ui.body
@@ -513,6 +515,7 @@ func (d *document) reveal() {
 // Keep a compact undo history across block changes, checkbox taps and
 // source toggles. Switching the native entry's text clears its private undo.
 func (d *document) record(next string, rendered bool) {
+	d.heading = nil
 	text := d.ui.selected.Text
 	if next == text {
 		return
@@ -543,14 +546,18 @@ func (d *document) record(next string, rendered bool) {
 		}
 	}
 	if !merged {
-		if len(d.undoStack) >= 150 {
-			d.undoStack = d.undoStack[1:]
-		}
-		d.undoStack = append(d.undoStack, c)
+		d.pushUndo(c)
 	}
 	d.lastEdit = time.Now()
 	d.redoStack = nil
 	d.store(next)
+}
+
+func (d *document) pushUndo(c change) {
+	if len(d.undoStack) >= 150 {
+		d.undoStack = d.undoStack[1:]
+	}
+	d.undoStack = append(d.undoStack, c)
 }
 
 func (d *document) store(text string) {
@@ -600,6 +607,9 @@ func (e *input) FocusGained() {
 }
 
 func (e *input) FocusLost() {
+	if e.doc != nil {
+		e.doc.heading = nil
+	}
 	e.focused = false
 	e.shift = false
 	e.Entry.FocusLost()
@@ -640,6 +650,10 @@ func (e *input) MinSize() fyne.Size {
 }
 
 func (e *input) TypedRune(r rune) {
+	if e.doc != nil && e.doc.retypeHeading(r) {
+		e.doc.reveal()
+		return
+	}
 	// Entry delivers OnChanged synchronously. Only a typed star
 	// is a shortcut. Pasted or loaded Markdown keeps its original meaning.
 	if e.doc != nil && r == '*' && e.doc.inline != nil {
@@ -659,6 +673,13 @@ func (e *input) TypedKey(key *fyne.KeyEvent) {
 	}
 	d := e.doc
 	defer d.reveal()
+	// Printable keys arrive here before TypedRune, including Shift+3.
+	switch key.Name {
+	case fyne.KeyLeft, fyne.KeyRight, fyne.KeyUp, fyne.KeyDown, fyne.KeyHome, fyne.KeyEnd,
+		fyne.KeyPageUp, fyne.KeyPageDown, fyne.KeyDelete, fyne.KeyBackspace, fyne.KeyTab,
+		fyne.KeyEscape, fyne.KeyEnter, fyne.KeyReturn:
+		d.heading = nil
+	}
 	if d.cell != nil {
 		if !d.cellKey(key.Name, e.shift) {
 			e.Entry.TypedKey(key)

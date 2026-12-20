@@ -4,6 +4,14 @@ This page records which checks ran for each Dense Notes build and how
 to repeat the checks. See [Build Dense Notes](build.md) for the required
 tools and [How Dense Notes works](implementation.md) for the source history.
 
+## Changing heading levels
+
+[Heading tests](../cmd/dense-notes/heading_test.go) cover levels one
+through six, a seventh hash, undo, redo and navigation. We also checked
+formatted Unicode titles, pasted hashes, selections, source mode and
+Enter with a following paragraph. Android tests cover an input method
+sending several hashes together.
+
 ## Completed tasks
 
 Desktop tests checked the current rendered label and the focused text

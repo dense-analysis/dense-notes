@@ -111,6 +111,24 @@ func lineStyle(match []string) string {
 	return ""
 }
 
+// RetypeHeading replaces the hidden ATX marker of a formatted heading.
+// Keep the original indentation, separator and title, including any other
+// inline Markdown. A zero caret means this is not an editable heading.
+func RetypeHeading(source string, level int) Edit {
+	line, _, _ := strings.Cut(source, "\n")
+	match := linePrefix.FindStringSubmatch(strings.TrimSuffix(line, "\r"))
+	indent, marker := match[1], match[4]
+	if level < 1 || level > 6 || marker == "" || len(indent) > 3 || strings.Trim(indent, " ") != "" {
+		return Edit{Text: source}
+	}
+	sep := match[0][len(indent)+len(marker):]
+	if sep == "" {
+		sep = " "
+	}
+	prefix := indent + strings.Repeat("#", level) + sep
+	return Edit{prefix + source[len(match[0]):], len(prefix), len(prefix)}
+}
+
 func (e Edit) formatLines(action string) Edit {
 	from := strings.LastIndexByte(e.Text[:e.Start], '\n') + 1
 	to := e.End

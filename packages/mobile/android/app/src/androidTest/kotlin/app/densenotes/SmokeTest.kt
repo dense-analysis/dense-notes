@@ -357,6 +357,49 @@ class SmokeTest : Instrumentation() {
         check(!field().struck() && field().text.toString() == initial)
     }
 
+    private fun retypeHeading(context: ContextThemeWrapper) {
+        var source = "#### **Title**"
+        val page = MarkdownEditor(context, source) { source = it }
+        fun field() = page.descendants().filterIsInstance<MarkdownInput>().single()
+        fun type(keys: String) = check(field().onCreateInputConnection(EditorInfo())!!.commitText(keys, 1))
+        fun heading(level: Int) {
+            check(source == "#".repeat(level) + " **Title**") { source }
+            check(field().text.toString() == "Title" && field().selectionEnd == 0)
+            check(page.caret == level + 1)
+        }
+        page.restore(false, 5, true)
+        type("#")
+        heading(1)
+        type("#")
+        heading(2)
+        type(" ")
+        heading(2)
+        type("### ")
+        heading(3)
+        type("#")
+        heading(1)
+        type("######")
+        heading(6)
+        field().setSelection(2)
+        field().setSelection(0)
+        type("#")
+        heading(1)
+        type("New ")
+        check(source == "# New **Title**")
+        field().setSelection(0)
+        field().insertMarkdown("#")
+        check(source == "# #New **Title**")
+        page.switchMode()
+        field().setSelection(0)
+        type("#")
+        check(source == "## #New **Title**" && field().text.toString() == source)
+
+        page.replace("- [ ] # Task")
+        page.restore(false, 6, true)
+        type("#")
+        check(source == "- [ ] ## Task" && field().text.toString() == "## Task")
+    }
+
     private fun newlines(context: ContextThemeWrapper) {
         var text = ""
         val page = MarkdownEditor(context, "") { text = it }
@@ -717,6 +760,7 @@ class SmokeTest : Instrumentation() {
                     inlineEditing(themed)
                     typedStars(themed)
                     checkedTasks(themed)
+                    retypeHeading(themed)
                     newlines(themed)
                     formatting(themed)
                     val page = MarkdownEditor(themed, source) { edited = it }
