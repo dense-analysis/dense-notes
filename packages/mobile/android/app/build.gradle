@@ -6,6 +6,8 @@ android {
     namespace "app.densenotes"
     sourceSets.main.assets.srcDir("../../../../licenses")
     compileSdk 36
+    // Ship both ABIs compressed. Android extracts only the matching library.
+    packaging.jniLibs.useLegacyPackaging = true
     defaultConfig {
         applicationId "app.densenotes"
         minSdk 28
@@ -15,7 +17,13 @@ android {
         testInstrumentationRunner "app.densenotes.SmokeTest"
     }
     buildTypes {
-        release { debuggable false }
+        release {
+            debuggable false
+            minifyEnabled true
+            shrinkResources true
+            // gomobile supplies the JNI keep rules in notebook.aar.
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+        }
         trial {
             initWith release
             applicationIdSuffix ".testbuild"

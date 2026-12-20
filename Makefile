@@ -35,7 +35,7 @@ desktop-check: desktop
 android-bind:
 	mkdir -p out/tools $(ANDROID_DIR)/app/libs
 	GOBIN="$(CURDIR)/out/tools" go install tool
-	PATH="$(CURDIR)/out/tools:$$PATH" gomobile bind -target=android/arm64,android/amd64 -androidapi 28 -ldflags="-s -w" -o $(ANDROID_DIR)/app/libs/notebook.aar ./packages/mobile
+	PATH="$(CURDIR)/out/tools:$$PATH" gomobile bind -target=android/arm64,android/amd64 -androidapi 28 -trimpath -ldflags="-s -w -extldflags=-Wl,--pack-dyn-relocs=android+relr,--use-android-relr-tags" -o $(ANDROID_DIR)/app/libs/notebook.aar ./packages/mobile
 
 android: android-bind
 	cd $(ANDROID_DIR) && ./gradlew --max-workers=3 :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug
