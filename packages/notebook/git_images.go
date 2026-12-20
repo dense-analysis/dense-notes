@@ -122,9 +122,6 @@ func (b *Book) receiveImages(ctx context.Context, cache *gitCache, base, tip rev
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if prev, ok := base.images[path]; ok && prev != img {
-			return fmt.Errorf("Git image changed unexpectedly: %s", path)
-		}
 		if base.images[path] == img || cache.received[path] == img {
 			if info, err := os.Lstat(filepath.Join(b.Folder(), path)); err == nil && info.Mode().IsRegular() {
 				continue
@@ -149,6 +146,22 @@ func (b *Book) receiveImages(ctx context.Context, cache *gitCache, base, tip rev
 				return fmt.Errorf("conflicting image contents: %s", path)
 			}
 		case errors.Is(err, os.ErrNotExist):
+			// Undo can reintroduce the same original with fresh encryption
+			// or a different LFS pointer. If our local copy is missing,
+			// compare against the authenticated original in the baseline.
+			if prev, ok := base.images[path]; ok && prev != img {
+				data, err := prev.load(ctx, cache.repo, lfs)
+				if err != nil {
+					return fmt.Errorf("fetch previous %s: %w", path, err)
+				}
+				old, err := base.vault.openImage(path, data)
+				if err != nil {
+					return err
+				}
+				if !bytes.Equal(old, raw) {
+					return fmt.Errorf("conflicting image contents: %s", path)
+				}
+			}
 			dir, err := b.imageDir(true)
 			if err != nil {
 				return err

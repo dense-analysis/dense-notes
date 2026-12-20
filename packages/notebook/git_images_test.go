@@ -4,6 +4,10 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"image"
+	"image/png"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -201,5 +205,88 @@ func TestInterruptedImageBatch(t *testing.T) {
 	}
 	if len(b.notes) != 1 || l.downloads != 2 {
 		t.Fatal("did not resume interrupted transfer", l.downloads)
+	}
+}
+
+func TestImageReintroducedWhileOffline(t *testing.T) {
+	for _, mode := range []string{"Git", "LFS"} {
+		t.Run(mode, func(t *testing.T) {
+			s, dir := sshRepository(t)
+			key, err := auth(t.TempDir(), s)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var lfs imageLFS
+			if mode == "LFS" {
+				lfs = &fixtureLFS{objects: make(map[string][]byte)}
+			}
+			sync := func(b *Book) {
+				t.Helper()
+				if err := b.syncRepository(t.Context(), s, key, lfs); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// A second device encrypts uploads for a different branch vault.
+			viewer, writer := testBook(t, s), testBook(t, s)
+			sync(viewer)
+			n, path := attach(t, writer, New())
+			sync(writer)
+			sync(viewer)
+			blob := func() string { return gitCommand(t, dir, "rev-parse", "main:notes/"+path) }
+			first := blob()
+
+			// While the viewer is offline, remove the only reference and undo.
+			link := n.Text
+			reinsert := func() {
+				n.Text = "removed"
+				n = save(t, writer, n)
+				sync(writer)
+				n.Text = link
+				n = save(t, writer, n)
+				sync(writer)
+			}
+			reinsert()
+			if first == blob() {
+				t.Fatal("expected fresh branch encryption")
+			}
+			viewer = reopen(t, viewer)
+			sync(viewer)
+			if got := viewer.notes[n.ID]; !same(got, n) {
+				t.Fatal("undo did not sync")
+			}
+			// A lost local file should be recoverable from the saved revision.
+			if err := os.Remove(filepath.Join(viewer.Folder(), path)); err != nil {
+				t.Fatal(err)
+			}
+			reinsert()
+			sync(viewer)
+			if raw, err := viewer.Image(path); err != nil || !bytes.Equal(raw, sampleImage(t)) {
+				t.Fatal("could not restore the original", err)
+			}
+
+			// A different, valid image under that same name must still fail.
+			var other bytes.Buffer
+			if err := png.Encode(&other, image.NewGray(image.Rect(0, 0, 4, 4))); err != nil {
+				t.Fatal(err)
+			}
+			putBytes(t, filepath.Join(writer.Folder(), path), writer.vault.sealImage(path, other.Bytes()))
+			last := viewer.notes[n.ID]
+			reinsert()
+			if err := viewer.syncRepository(t.Context(), s, key, lfs); err == nil || !strings.Contains(err.Error(), "conflicting image contents") {
+				t.Fatal("expected a conflict", err)
+			}
+			if raw, err := viewer.Image(path); err != nil || !bytes.Equal(raw, sampleImage(t)) || !same(last, viewer.notes[n.ID]) {
+				t.Fatal("conflicting image changed local data", err)
+			}
+			if err := os.Remove(filepath.Join(viewer.Folder(), path)); err != nil {
+				t.Fatal(err)
+			}
+			if err := viewer.syncRepository(t.Context(), s, key, lfs); err == nil || !strings.Contains(err.Error(), "conflicting image contents") {
+				t.Fatal("lost local file allowed replacement of the original", err)
+			}
+			if _, err := viewer.Image(path); !errors.Is(err, os.ErrNotExist) || !same(last, viewer.notes[n.ID]) {
+				t.Fatal("installed a conflicting image during recovery", err)
+			}
+		})
 	}
 }
