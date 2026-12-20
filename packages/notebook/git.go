@@ -425,6 +425,7 @@ func (b *Book) syncGit(ctx context.Context, s Settings) error {
 }
 
 func (b *Book) syncRepository(ctx context.Context, s Settings, key identity, lfs imageLFS) error {
+	defer releaseLFS(lfs)
 	cache, err := b.cacheFor(s)
 	if err != nil {
 		return err

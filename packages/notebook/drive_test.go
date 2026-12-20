@@ -18,6 +18,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"dense.notes/packages/secret"
 )
 
 type driveFixture struct {
@@ -161,14 +163,20 @@ func TestDriveUpload(t *testing.T) {
 	api := &driveFixture{t: t}
 	server := httptest.NewTLSServer(api)
 	defer server.Close()
-	token := func(ctx context.Context, id string) (string, error) {
+	var issued *secret.SecretString
+	token := func(ctx context.Context, id string) (*secret.SecretString, error) {
 		if id != "fixture" {
 			t.Fatalf("unexpected account %s", id)
 		}
-		return "fixture-only", nil
+		issued = secret.FromString("fixture-only")
+		return issued, nil
 	}
 	upload := func(target, archive string) error {
-		return backupToDrive(t.Context(), target, archive, token, server.Client(), server.URL, time.Date(2026, 6, 13, 0, 0, 0, 0, time.UTC))
+		err := backupToDrive(t.Context(), target, archive, token, server.Client(), server.URL, time.Date(2026, 6, 13, 0, 0, 0, 0, time.UTC))
+		if issued == nil || issued.Len() != 0 {
+			t.Error("Google access token outlived the backup")
+		}
+		return err
 	}
 	s, remote := sshRepository(t)
 	s.Drive = "google-drive:fixture"
@@ -256,16 +264,61 @@ func TestUntrustedUploadLocation(t *testing.T) {
 		if r.Method != "PATCH" {
 			t.Error("followed unsafe session URL")
 		}
-		w.Header().Set("Location", "https://other.invalid/upload/session")
+		w.Header().Set("Location", "https://other.invalid/upload/session?signature=private")
 	}))
 	defer api.Close()
 	src := filepath.Join(t.TempDir(), "note.zip")
 	if err := os.WriteFile(src, []byte("file"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	err := backupToDrive(t.Context(), "google-drive:fixture", src, func(context.Context, string) (string, error) { return "fixture", nil }, api.Client(), api.URL, time.Now())
-	if err == nil || !strings.Contains(err.Error(), "unexpected Google Drive upload destination") {
+	err := backupToDrive(t.Context(), "google-drive:fixture", src, func(context.Context, string) (*secret.SecretString, error) { return secret.FromString("fixture"), nil }, api.Client(), api.URL, time.Now())
+	if err == nil || !strings.Contains(err.Error(), "unexpected Google Drive upload destination") || strings.Contains(err.Error(), "private") {
 		t.Fatal(err)
+	}
+}
+
+func TestDriveSessionRedaction(t *testing.T) {
+	archive := filepath.Join(t.TempDir(), "sample.zip")
+	if err := os.WriteFile(archive, []byte("sample"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	const base = "https://example.invalid"
+	for _, outcome := range []string{"network failure", "canceled"} {
+		t.Run(outcome, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			token := secret.FromString("access-private")
+			issue := func(context.Context, string) (*secret.SecretString, error) { return token, nil }
+			client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				if req.Body != nil {
+					defer req.Body.Close()
+				}
+				switch req.Method {
+				case "GET":
+					return fixtureResponse(200, `{"files":[{"id":"existing"}]}`), nil
+				case "PATCH":
+					resp := fixtureResponse(200, "")
+					resp.Header.Set("Location", base+"/upload/session?signature=url-private")
+					return resp, nil
+				case "PUT":
+					if req.URL.Query().Get("signature") != "url-private" || req.Header.Get("Authorization") != "Bearer access-private" {
+						t.Fatal("missing session or authorization")
+					}
+					if outcome == "canceled" {
+						cancel()
+						return nil, req.Context().Err()
+					}
+					return nil, fmt.Errorf("transport rejected %s", req.Header.Get("Authorization"))
+				default:
+					t.Fatal("unexpected Drive request")
+					return nil, nil
+				}
+			})}
+			err := backupToDrive(ctx, "google-drive:fixture", archive, issue, client, base, time.Now())
+			if err == nil || strings.Contains(err.Error(), "private") || token.Len() != 0 {
+				t.Fatal("backup leaked or retained credentials")
+			}
+		})
 	}
 }
 

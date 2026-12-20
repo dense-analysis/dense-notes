@@ -14,19 +14,25 @@ import (
 	"strings"
 	"time"
 
+	"dense.notes/packages/secret"
 	"github.com/go-git/go-git/v5/plumbing/transport"
 	gitssh "github.com/go-git/go-git/v5/plumbing/transport/ssh"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
 )
 
-type identity struct{ *gitssh.PublicKeys }
+// Keep the parsed signer private to the SSH client. It contains key
+// material managed by x/crypto/ssh for the lifetime of a sync.
+type identity struct{ key *gitssh.PublicKeys }
+
+func (identity) Name() string   { return gitssh.PublicKeysName }
+func (identity) String() string { return gitssh.PublicKeysName }
 
 func (a identity) ClientConfig() (*ssh.ClientConfig, error) {
 	return &ssh.ClientConfig{
-		User: a.User, Auth: []ssh.AuthMethod{ssh.PublicKeys(a.Signer)},
-		Timeout: 12 * time.Second, HostKeyCallback: a.HostKeyCallback,
-		HostKeyAlgorithms: a.HostKeyAlgorithms,
+		User: a.key.User, Auth: []ssh.AuthMethod{ssh.PublicKeys(a.key.Signer)},
+		Timeout: 12 * time.Second, HostKeyCallback: a.key.HostKeyCallback,
+		HostKeyAlgorithms: a.key.HostKeyAlgorithms,
 	}, nil
 }
 
@@ -91,10 +97,32 @@ func pinHost(dir, host string, key ssh.PublicKey) error {
 	return err
 }
 
+// Destroy the PEM data as soon as the SSH library has parsed it, before
+// reading host databases or attempting a network connection.
+func readSSHKey(user, path string) (*gitssh.PublicKeys, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		clear(raw)
+		return nil, errors.New("cannot read SSH private key. Check its location and permissions")
+	}
+	pem := secret.Take(raw)
+	defer pem.Destroy()
+	var key *gitssh.PublicKeys
+	if err := pem.WithBytes(func(data []byte) error {
+		var err error
+		key, err = gitssh.NewPublicKeys(user, data, "")
+		return err
+	}); err != nil {
+		// Parser diagnostics may quote untrusted bytes from the key.
+		return nil, errors.New("cannot parse SSH private key. Select a valid key without a passphrase")
+	}
+	return key, nil
+}
+
 func auth(dir string, s Settings) (identity, error) {
 	endpoint, err := transport.NewEndpoint(s.Repository)
-	if err != nil {
-		return identity{}, err
+	if err != nil || endpoint.Protocol != "ssh" || endpoint.Password != "" {
+		return identity{}, errors.New("invalid SSH repository")
 	}
 	user := endpoint.User
 	if user == "" {
@@ -108,9 +136,9 @@ func auth(dir string, s Settings) (identity, error) {
 		}
 		path = filepath.Join(home, path[2:])
 	}
-	key, err := gitssh.NewPublicKeysFromFile(user, path, "")
+	key, err := readSSHKey(user, path)
 	if err != nil {
-		return identity{}, fmt.Errorf("read SSH key: %w", err)
+		return identity{}, err
 	}
 
 	// Preserve the original Ed25519-first ordering for legacy fingerprints.

@@ -2,6 +2,7 @@ package notebook
 
 import (
 	"bytes"
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
@@ -16,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"dense.notes/packages/secret"
 	gitssh "github.com/go-git/go-git/v5/plumbing/transport/ssh"
 	"golang.org/x/crypto/ssh"
 )
@@ -34,6 +36,7 @@ func TestGitHubLFSDiscovery(t *testing.T) {
 	for _, remote := range []string{
 		"git@github.com.example:owner/notes.git",
 		"https://github.com/owner/notes",
+		"ssh://git:password@github.com/owner/notes",
 		"ssh://git@github.com:8022/owner/notes.git",
 		"git@github.com:owner/..",
 		"git@github.com:owner/a/b",
@@ -74,8 +77,9 @@ func TestLFSGrant(t *testing.T) {
 	}
 	defer listener.Close()
 	id := identity{&gitssh.PublicKeys{User: "git", Signer: user}}
-	id.HostKeyCallback = ssh.FixedHostKey(host.PublicKey())
+	id.key.HostKeyCallback = ssh.FixedHostKey(host.PublicKey())
 	g := githubLFS(Settings{Repository: "git@github.com:team/notes.git"}, id).(*githubImages)
+	defer releaseLFS(g)
 	g.host = listener.Addr().String()
 	commands := make(chan string, 2)
 	go func() {
@@ -114,7 +118,7 @@ func TestLFSGrant(t *testing.T) {
 	}()
 	for range 2 { // Reuse the SSH grant for subsequent uploads in the same pass.
 		a, err := g.grant(t.Context(), "upload")
-		if err != nil || a.Href != testLFSEndpoint || a.Header["Authorization"] != "RemoteAuth temporary" {
+		if err != nil || !hasLFSValue(a.Href, testLFSEndpoint+"/objects/batch") || !hasLFSValue(a.Header["Authorization"], "RemoteAuth temporary") {
 			t.Fatal("failed to discover upload endpoint", err)
 		}
 	}
@@ -135,20 +139,35 @@ func TestLFSGrant(t *testing.T) {
 
 const testLFSEndpoint = "https://github.com/team/notes.git/info/lfs"
 
-type lfsTransport func(*http.Request) (*http.Response, error)
+func hasLFSValue(value lfsSecret, expected string) bool {
+	var ok bool
+	err := value.WithBytes(func(raw []byte) error {
+		ok = bytes.Equal(raw, []byte(expected))
+		return nil
+	})
+	return err == nil && ok
+}
 
-func (f lfsTransport) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
+func lfsValue(s string) lfsSecret { return lfsSecret{*secret.FromString(s)} }
 
-func lfsClient(transport lfsTransport) *githubImages {
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
+
+func lfsClient(t *testing.T, transport roundTripFunc) *githubImages {
 	g := githubLFS(Settings{Repository: "git@github.com:team/notes.git", Branch: "main"}, identity{}).(*githubImages)
 	for _, op := range []string{"upload", "download"} {
-		g.grants[op] = lfsAction{Href: testLFSEndpoint, Header: map[string]string{"Authorization": "RemoteAuth " + op}}
+		g.grants[op] = lfsAction{
+			Href:   lfsValue(testLFSEndpoint + "/objects/batch"),
+			Header: map[string]lfsSecret{"Authorization": lfsValue("RemoteAuth " + op)},
+		}
 	}
+	t.Cleanup(func() { releaseLFS(g) })
 	g.client.Transport = transport
 	return g
 }
 
-func lfsResponse(status int, body string) *http.Response {
+func fixtureResponse(status int, body string) *http.Response {
 	return &http.Response{StatusCode: status, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body))}
 }
 
@@ -159,7 +178,7 @@ func TestLFSBatchTransfers(t *testing.T) {
 	const signed = "https://github-cloud.s3.amazonaws.com/test?signature=private"
 	const verify = testLFSEndpoint + "/verify"
 	var steps []string
-	g := lfsClient(func(req *http.Request) (*http.Response, error) {
+	g := lfsClient(t, func(req *http.Request) (*http.Response, error) {
 		defer req.Body.Close()
 		auth := req.Header.Get("Authorization")
 		if req.Method == http.MethodPost && (req.Header.Get("Accept") != lfsJSON || req.Header.Get("Content-Type") != lfsJSON) {
@@ -185,14 +204,14 @@ func TestLFSBatchTransfers(t *testing.T) {
 			} else if len(steps) == 1 {
 				actions = fmt.Sprintf(`,"actions":{"upload":{"href":%q,"header":{"X-Upload":"ok"}},"verify":{"href":%q,"header":{"Authorization":"verify only"}}}`, signed, verify)
 			}
-			return lfsResponse(200, fmt.Sprintf(`{"transfer":"basic","objects":[{"oid":%q,"size":%d%s}]}`, oid, len(data), actions)), nil
+			return fixtureResponse(200, fmt.Sprintf(`{"transfer":"basic","objects":[{"oid":%q,"size":%d%s}]}`, oid, len(data), actions)), nil
 		case signed:
 			if auth != "" {
 				t.Fatal("batch authorization forwarded to object storage")
 			}
 			steps = append(steps, req.Method)
 			if req.Method == http.MethodGet {
-				return lfsResponse(200, string(data)), nil
+				return fixtureResponse(200, string(data)), nil
 			}
 			body, err := io.ReadAll(req.Body)
 			if err != nil || req.Method != http.MethodPut || req.Header.Get("Content-Type") != "application/octet-stream" ||
@@ -208,7 +227,7 @@ func TestLFSBatchTransfers(t *testing.T) {
 		default:
 			t.Fatal("unexpected transfer")
 		}
-		return lfsResponse(200, ""), nil
+		return fixtureResponse(200, ""), nil
 	})
 	for range 2 { // No actions on a duplicate upload means the object is already available.
 		if err := g.upload(t.Context(), data); err != nil {
@@ -223,7 +242,7 @@ func TestLFSBatchTransfers(t *testing.T) {
 }
 
 func TestLFSRejectsUnsafeTransfers(t *testing.T) {
-	g := lfsClient(func(*http.Request) (*http.Response, error) {
+	g := lfsClient(t, func(*http.Request) (*http.Response, error) {
 		t.Fatal("attempted an invalid request")
 		return nil, errLFS
 	})
@@ -231,7 +250,10 @@ func TestLFSRejectsUnsafeTransfers(t *testing.T) {
 		"http://github.com/insecure", "https://github.com.example.org/file",
 		"https://user:password@github.com/", "https://localhost/", "https://github.com:3000/file",
 	} {
-		if _, err := g.request(t.Context(), lfsAction{Href: href}, http.MethodGet, nil, 8); !errors.Is(err, errLFS) {
+		a := lfsAction{Href: lfsValue(href)}
+		_, err := g.request(t.Context(), a, http.MethodGet, nil, 8)
+		a.destroy()
+		if !errors.Is(err, errLFS) {
 			t.Fatal("expected refused destination", err)
 		}
 	}
@@ -239,9 +261,9 @@ func TestLFSRejectsUnsafeTransfers(t *testing.T) {
 		t.Fatal("accepted oversized download", err)
 	}
 	var calls int
-	g.client.Transport = lfsTransport(func(req *http.Request) (*http.Response, error) {
+	g.client.Transport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
 		calls++
-		resp := lfsResponse(307, "private")
+		resp := fixtureResponse(307, "private")
 		resp.Header.Set("Location", "https://github.com/other?private")
 		return resp, nil
 	})
@@ -254,11 +276,81 @@ func TestLFSRejectsUnsafeTransfers(t *testing.T) {
 		`{"transfer":"unknown","objects":[{"oid":"abc","size":8}]}`,
 		strings.Repeat("a", (128<<10)+1),
 	} {
-		g.client.Transport = lfsTransport(func(*http.Request) (*http.Response, error) {
-			return lfsResponse(200, body), nil
+		g.client.Transport = roundTripFunc(func(*http.Request) (*http.Response, error) {
+			return fixtureResponse(200, body), nil
 		})
 		if _, err := g.batch(t.Context(), "download", lfsObject{OID: "abc", Size: 8}); !errors.Is(err, errLFS) || strings.Contains(err.Error(), "private") {
 			t.Fatal("invalid batch result accepted or exposed", err)
+		}
+	}
+}
+
+func TestLFSActionSecrets(t *testing.T) {
+	// JSON escapes and signatures must survive the input and HTTP boundaries.
+	const batch = `{"objects":[{"oid":"abc","size":8,"actions":{"download":{"href":"https://github.com/file?x=1\u0026signature=url-private","header":{"Authorization":"Bearer\u0020token-private"}}}}]}`
+	g := lfsClient(t, func(req *http.Request) (*http.Response, error) {
+		defer req.Body.Close()
+		if req.Method == http.MethodPost {
+			return fixtureResponse(200, batch), nil
+		}
+		if req.Header.Get("Authorization") != "Bearer token-private" || req.URL.Query().Get("signature") != "url-private" {
+			t.Fatal("action credentials did not reach the correct destination")
+		}
+		return nil, fmt.Errorf("rejected %s", req.Header.Get("Authorization"))
+	})
+	actions, err := g.batch(t.Context(), "download", lfsObject{OID: "abc", Size: 8})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer actions.destroy()
+	encoded, err := json.Marshal(actions)
+	if err != nil || bytes.Contains(encoded, []byte("private")) || strings.Contains(fmt.Sprintf("%v %+v %#v", actions, actions, actions), "private") {
+		t.Fatal("exposed a signed URL or authorization header")
+	}
+	a := actions["download"]
+	_, err = g.request(t.Context(), a, http.MethodGet, nil, 8)
+	if !errors.Is(err, errLFS) || strings.Contains(err.Error(), "private") {
+		t.Fatal("exposed transport details")
+	}
+	actions.destroy()
+	token := a.Header["Authorization"]
+	if a.Href.Len() != 0 || token.Len() != 0 {
+		t.Fatal("retained action credentials")
+	}
+	var bad lfsAction
+	if json.Unmarshal([]byte(`{"href":"url-private","header":{"Authorization":42}}`), &bad) == nil || bad.Href.Len() != 0 {
+		t.Fatal("retained a partially decoded action")
+	}
+}
+
+func TestLFSReleasesGrantsAfterSync(t *testing.T) {
+	s, _ := sshRepository(t)
+	b := testBook(t, s)
+	save(t, b, New())
+	key, err := auth(b.dir, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, canceled := range []bool{false, true} {
+		g := lfsClient(t, func(*http.Request) (*http.Response, error) {
+			t.Fatal("unexpected network transfer")
+			return nil, errLFS
+		})
+		upload, download := g.grants["upload"], g.grants["download"]
+		ctx, cancel := context.WithCancel(t.Context())
+		if canceled {
+			cancel()
+		}
+		err := b.syncRepository(ctx, s, key, g)
+		cancel()
+		if (err != nil) != canceled {
+			t.Fatalf("sync canceled=%v: %v", canceled, err)
+		}
+		for _, action := range []lfsAction{upload, download} {
+			token := action.Header["Authorization"]
+			if len(g.grants) != 0 || token.Len() != 0 || action.Href.Len() != 0 {
+				t.Fatal("credentials outlived sync")
+			}
 		}
 	}
 }

@@ -3,6 +3,7 @@ package notebook
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"encoding/json"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -176,5 +177,30 @@ func TestLegacyFingerprintSurvivesSettings(t *testing.T) {
 	s.Fingerprint = prev
 	if err := b.Configure(s); err != nil || b.Settings().Fingerprint != "" {
 		t.Fatal("carried pin to another host", err)
+	}
+}
+
+func TestSSHKeyRedaction(t *testing.T) {
+	s, _ := sshRepository(t)
+	id, err := auth(t.TempDir(), s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The SSH signer must never enter serialized application data.
+	encoded, err := json.Marshal(id)
+	if err != nil || string(encoded) != "{}" {
+		t.Fatal("serialized SSH identity")
+	}
+	invalid := s
+	invalid.Repository = "ssh://git:synthetic-sensitive@example.invalid/repo.git"
+	if _, err := auth(t.TempDir(), invalid); err == nil || strings.Contains(err.Error(), "synthetic-sensitive") {
+		t.Fatal("accepted or exposed inline SSH credentials")
+	}
+	const malformed = "-----BEGIN synthetic-sensitive KEY-----\nYWJj\n-----END synthetic-sensitive KEY-----\n"
+	if err := os.WriteFile(s.KeyPath, []byte(malformed), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := auth(t.TempDir(), s); err == nil || strings.Contains(err.Error(), "synthetic-sensitive") {
+		t.Fatal("accepted key or exposed parser diagnostics")
 	}
 }

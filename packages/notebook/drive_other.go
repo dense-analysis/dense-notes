@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"dense.notes/packages/secret"
 )
 
 // Only offer existing Google Drive locations. Users with custom roots
@@ -45,6 +47,6 @@ func DriveAccounts(ctx context.Context) ([]DriveAccount, error) {
 	return out, nil
 }
 
-func driveToken(context.Context, string) (string, error) {
-	return "", errors.New("choose your Google Drive folder on this computer")
+func driveToken(context.Context, string) (*secret.SecretString, error) {
+	return nil, errors.New("choose your Google Drive folder on this computer")
 }

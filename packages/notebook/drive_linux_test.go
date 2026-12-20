@@ -3,6 +3,7 @@
 package notebook
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"os/exec"
@@ -72,8 +73,18 @@ func TestOnlineAccounts(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(result, []DriveAccount{{Label: "work@example.org", Target: "google-drive:work"}}) {
 		t.Fatalf("accounts %v %v", result, err)
 	}
-	if tok, err := driveToken(ctx, "work"); err != nil || tok != "fixture-only" {
+	tok, err := driveToken(ctx, "work")
+	if err != nil {
 		t.Fatal("token lookup failed", err)
+	}
+	defer tok.Destroy()
+	if err := tok.WithBytes(func(raw []byte) error {
+		if !bytes.Equal(raw, []byte("fixture-only")) {
+			t.Error("incorrect token")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
 	}
 	if _, err := driveToken(ctx, "off"); err == nil {
 		t.Error("accepted disabled account")

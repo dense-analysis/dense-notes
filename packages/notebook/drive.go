@@ -15,6 +15,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"dense.notes/packages/secret"
 )
 
 // DriveAccount labels a user-selectable system account or mounted Drive.
@@ -47,7 +49,8 @@ func backupID(dir string) (string, error) {
 	return string(data), nil
 }
 
-type accountToken func(context.Context, string) (string, error)
+// The caller owns and destroys any token returned by the OS.
+type accountToken func(context.Context, string) (*secret.SecretString, error)
 
 func backupToDrive(ctx context.Context, target, archive string, getToken accountToken, client *http.Client, base string, now time.Time) error {
 	kind, value, ok := strings.Cut(target, ":")
@@ -66,10 +69,11 @@ func backupToDrive(ctx context.Context, target, archive string, getToken account
 		return errors.New("choose a desktop Drive destination")
 	}
 	token, err := getToken(ctx, value)
+	defer token.Destroy()
 	if err != nil {
 		return err
 	}
-	if token == "" {
+	if token.Len() == 0 {
 		return errors.New("sign in to Google again")
 	}
 	// Never forward credentials to an HTTP redirect.
@@ -117,20 +121,31 @@ func copyToDriveFolder(folder, id, name, archive string) error {
 // Drive only receives ZIPs. Metadata lookups select this device's folder
 // and daily file, without reading any remote note contents.
 type driveAPI struct {
-	client              *http.Client
-	base, token, device string
+	client       *http.Client
+	base, device string
+	token        *secret.SecretString
 }
 
-func (d *driveAPI) request(ctx context.Context, method, endpoint string, body io.Reader, size int64, result any) (string, error) {
+func (d *driveAPI) request(ctx context.Context, method, endpoint string, body io.Reader, size int64, result any) error {
 	req, err := http.NewRequestWithContext(ctx, method, endpoint, body)
 	if err != nil {
-		return "", errors.New("invalid Google Drive destination")
+		return errors.New("invalid Google Drive destination")
 	}
-	req.Header.Set("Authorization", "Bearer "+d.token)
-	if method == http.MethodPut {
+	return d.send(req, size, result)
+}
+
+func (d *driveAPI) send(req *http.Request, size int64, result any) error {
+	// net/http requires an immutable header value. Keep it on this request only.
+	if err := d.token.WithBytes(func(token []byte) error {
+		req.Header.Set("Authorization", "Bearer "+string(token))
+		return nil
+	}); err != nil {
+		return errors.New("sign in to Google again")
+	}
+	if req.Method == http.MethodPut {
 		req.Header.Set("Content-Type", "application/zip")
 		req.ContentLength = size
-	} else if body != nil {
+	} else if req.Body != nil {
 		req.Header.Set("Content-Type", "application/json; charset=UTF-8")
 		if size > 0 {
 			req.Header.Set("X-Upload-Content-Type", "application/zip")
@@ -139,21 +154,24 @@ func (d *driveAPI) request(ctx context.Context, method, endpoint string, body io
 	}
 	resp, err := d.client.Do(req)
 	if err != nil {
-		return "", errors.New("could not reach Google Drive. Check the connection and try again")
+		return errors.New("could not reach Google Drive. Check the connection and try again")
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == 401 || resp.StatusCode == 403 {
-		return "", errors.New("Google Drive denied access. Check storage and reconnect the account")
+		return errors.New("Google Drive denied access. Check storage and reconnect the account")
 	}
 	if resp.StatusCode/100 != 2 {
-		return "", fmt.Errorf("Google Drive returned %s", http.StatusText(resp.StatusCode))
+		return fmt.Errorf("Google Drive returned %s", http.StatusText(resp.StatusCode))
 	}
-	if result != nil {
+	if session, ok := result.(**secret.SecretString); ok {
+		// The resumable upload URL is itself a credential.
+		*session = secret.FromString(resp.Header.Get("Location"))
+	} else if result != nil {
 		if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(result); err != nil {
-			return "", errors.New("invalid response from Google Drive")
+			return errors.New("invalid response from Google Drive")
 		}
 	}
-	return resp.Header.Get("Location"), nil
+	return nil
 }
 
 const driveFolderType = "application/vnd.google-apps.folder"
@@ -169,7 +187,7 @@ func (d *driveAPI) find(ctx context.Context, parent, name, kind string) (string,
 	var listing struct {
 		Files []fileID `json:"files"`
 	}
-	_, err := d.request(ctx, "GET", d.base+"/drive/v3/files?"+values.Encode(), nil, 0, &listing)
+	err := d.request(ctx, "GET", d.base+"/drive/v3/files?"+values.Encode(), nil, 0, &listing)
 	if err != nil || len(listing.Files) == 0 {
 		return "", err
 	}
@@ -213,7 +231,7 @@ func (d *driveAPI) upload(ctx context.Context, name, archive string) error {
 	}
 	if parent == "" {
 		var folder fileID
-		_, err = d.request(ctx, "POST", d.base+"/drive/v3/files?fields=id", d.metadata("root", folderName, driveFolderType), 0, &folder)
+		err = d.request(ctx, "POST", d.base+"/drive/v3/files?fields=id", d.metadata("root", folderName, driveFolderType), 0, &folder)
 		if err != nil {
 			return err
 		}
@@ -233,15 +251,21 @@ func (d *driveAPI) upload(ctx context.Context, name, archive string) error {
 		endpoint += "/" + id
 		body = strings.NewReader("{}")
 	}
-	session, err := d.request(ctx, method, endpoint+"?uploadType=resumable", body, stat.Size(), nil)
-	if err != nil {
+	var session *secret.SecretString
+	if err := d.request(ctx, method, endpoint+"?uploadType=resumable", body, stat.Size(), &session); err != nil {
 		return err
 	}
-	host, _ := url.Parse(d.base)
-	dst, err := url.Parse(session)
-	if err != nil || dst.Scheme != host.Scheme || dst.Host != host.Host || dst.User != nil || !strings.HasPrefix(dst.Path, "/upload/") {
+	var req *http.Request
+	err = session.WithString(func(location string) error {
+		var err error
+		req, err = http.NewRequestWithContext(ctx, "PUT", location, file)
+		return err
+	})
+	session.Destroy()
+	host, parseErr := url.Parse(d.base)
+	if err != nil || parseErr != nil || req.URL.Scheme != host.Scheme || req.URL.Host != host.Host ||
+		req.URL.User != nil || !strings.HasPrefix(req.URL.Path, "/upload/") {
 		return errors.New("unexpected Google Drive upload destination")
 	}
-	_, err = d.request(ctx, "PUT", session, file, stat.Size(), nil)
-	return err
+	return d.send(req, stat.Size(), nil)
 }
