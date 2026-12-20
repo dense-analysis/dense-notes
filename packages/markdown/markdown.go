@@ -50,10 +50,10 @@ type Block struct {
 
 var parser = goldmark.New(goldmark.WithExtensions(extension.GFM, extension.Footnote)).Parser()
 
-// ChecklistSummary counts GFM tasks, ignoring checkbox examples in prose and code.
-func ChecklistSummary(source string) string {
+// Only count GFM tasks, ignoring checkbox examples in prose and code.
+func checklistCounts(source string) (int, int) {
 	if !strings.Contains(source, "[") {
-		return ""
+		return 0, 0
 	}
 	doc := parser.Parse(text.NewReader([]byte(source)))
 	checked, total := 0, 0
@@ -66,6 +66,20 @@ func ChecklistSummary(source string) string {
 		}
 		return ast.WalkContinue, nil
 	})
+	return checked, total
+}
+
+// ChecklistProgress is the fraction of tasks checked, or -1 for no tasks.
+func ChecklistProgress(source string) float64 {
+	checked, total := checklistCounts(source)
+	if total == 0 {
+		return -1
+	}
+	return float64(checked) / float64(total)
+}
+
+func ChecklistSummary(source string) string {
+	checked, total := checklistCounts(source)
 	if total == 0 {
 		return ""
 	}

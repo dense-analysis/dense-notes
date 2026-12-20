@@ -14,6 +14,7 @@ import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
+	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 )
@@ -145,14 +146,16 @@ func (ui *notesWindow) popup(menu *fyne.Menu, button fyne.CanvasObject) {
 
 type noteRow struct {
 	widget.BaseWidget
-	index                int
-	id, revision         string
-	updated              int64
-	conflicted           bool
-	ui                   *notesWindow
-	stripe, background   *canvas.Rectangle
-	title, snippet, meta *lineLabel
-	symbol               *widget.Icon
+	index              int
+	id, revision       string
+	updated            int64
+	conflicted         bool
+	ui                 *notesWindow
+	stripe, background *canvas.Rectangle
+	title, meta        *lineLabel
+	progress           *canvas.Arc
+	ring, tags         *fyne.Container
+	symbol             *widget.Icon
 }
 
 func (r *noteRow) Tapped(*fyne.PointEvent) {
@@ -174,20 +177,101 @@ func (r *noteRow) TappedSecondary(event *fyne.PointEvent) {
 func newRow() fyne.CanvasObject {
 	row := &noteRow{
 		stripe: canvas.NewRectangle(color.Transparent), background: canvas.NewRectangle(color.Transparent),
-		title: singleLine(""), snippet: singleLine(""), meta: lineCaption(""), symbol: widget.NewIcon(nil),
+		title: singleLine(""), meta: lineCaption(""), symbol: widget.NewIcon(nil),
+		progress: canvas.NewArc(0, 0, .72, blue),
 	}
 	row.stripe.SetMinSize(fyne.NewSize(3, 0))
 	row.title.TextStyle.Bold = true
+	track := canvas.NewArc(0, 360, .72, divider)
+	track.SetMinSize(fyne.NewSquareSize(16))
+	row.ring = container.NewCenter(container.NewStack(track, row.progress))
+	row.tags = container.New(listTags{})
 	row.ExtendBaseWidget(row)
 	return row
 }
 
 func (r *noteRow) CreateRenderer() fyne.WidgetRenderer {
-	text := container.NewVBox(r.title, r.snippet, r.meta)
-	body := container.NewBorder(nil, widget.NewSeparator(), nil, nil, inset(5, 6, 0, 8, text))
-	symbol := inset(9, 0, 8, 1, container.NewVBox(r.symbol))
+	// Keep both lines at a stable height. The list recycles this renderer
+	// between notes with and without checklists and tags.
+	title := container.NewBorder(nil, nil, nil, r.ring, r.title)
+	details := container.NewBorder(nil, nil, r.meta, nil, r.tags)
+	text := container.New(layout.NewCustomPaddedVBoxLayout(0), title, details)
+	body := container.NewBorder(nil, widget.NewSeparator(), nil, nil, inset(1, 1, 0, 12, text))
+	symbol := inset(6, 0, 8, 1, container.NewVBox(r.symbol))
 	row := container.NewBorder(nil, nil, container.NewHBox(r.stripe, symbol), nil, body)
 	return widget.NewSimpleRenderer(container.NewStack(r.background, row))
+}
+
+// Rounded tag labels follow Standard Notes' list. Limit work for a note
+// with many tags and never allow them to displace the timestamp.
+type listTags struct{ count int }
+
+func (listTags) MinSize([]fyne.CanvasObject) fyne.Size {
+	return fyne.NewSize(0, 20)
+}
+
+func (l listTags) Layout(objects []fyne.CanvasObject, size fyne.Size) {
+	if len(objects) == 0 {
+		return
+	}
+	x := float32(0)
+	shown := 0
+	more := objects[len(objects)-1].(*canvas.Text)
+	for i, tag := range objects[:len(objects)-1] {
+		available := size.Width - x
+		if i+1 < l.count {
+			remaining := fmt.Sprintf("+%d", l.count-i-1)
+			available -= 6 + fyne.MeasureText(remaining, more.TextSize, more.TextStyle).Width
+		}
+		width := min(tag.MinSize().Width, available)
+		if shown != i || width < 38 || i > 0 && width < tag.MinSize().Width {
+			tag.Hide()
+			continue
+		}
+		tag.Resize(fyne.NewSize(width, 20))
+		tag.Move(fyne.NewPos(x, (size.Height-20)/2))
+		tag.Show()
+		shown++
+		x += width + 6
+	}
+	if shown == l.count {
+		more.Hide()
+		return
+	}
+	label := fmt.Sprintf("+%d", l.count-shown)
+	if more.Text != label {
+		more.Text = label
+		more.Refresh()
+	}
+	if x+more.MinSize().Width > size.Width {
+		more.Hide()
+		return
+	}
+	more.Move(fyne.NewPos(x, (size.Height-more.MinSize().Height)/2))
+	more.Resize(more.MinSize())
+	more.Show()
+}
+
+func (r *noteRow) setTags(names []string) {
+	r.tags.Layout = listTags{len(names)}
+	r.tags.Objects = nil
+	if len(names) > 0 {
+		for _, name := range names[:min(5, len(names))] {
+			bg := canvas.NewRectangle(sidebar)
+			bg.CornerRadius = 5
+			hash := canvas.NewText("#", neutral)
+			hash.TextSize = 12
+			label := singleLine(name)
+			label.SizeName = theme.SizeNameCaptionText
+			width := fyne.MeasureText(name, 12, fyne.TextStyle{}).Width + 30
+			chip := container.NewStack(bg, minimum(width, 20, container.NewBorder(nil, nil, inset(0, 0, 5, 0, hash), nil, label)))
+			r.tags.Objects = append(r.tags.Objects, chip)
+		}
+		more := canvas.NewText("", neutral)
+		more.TextSize = 12
+		r.tags.Objects = append(r.tags.Objects, more)
+	}
+	r.tags.Refresh()
 }
 
 func (r *noteRow) update(n notebook.Note, active bool) {
@@ -212,23 +296,22 @@ func (r *noteRow) update(n notebook.Note, active bool) {
 	}
 	r.symbol.SetResource(theme.NewPrimaryThemedResource(icons.Resource(name)))
 	r.title.SetText(n.Name())
-	summary := markdown.ChecklistSummary(n.Text)
-	if summary == "" {
-		summary = markdown.Plain(n.Text)
+	progress := markdown.ChecklistProgress(n.Text)
+	if progress < 0 {
+		r.ring.Hide()
+	} else {
+		r.progress.EndAngle = 360 * float32(progress)
+		r.progress.Refresh()
+		r.ring.Show()
 	}
-	r.snippet.SetText(summary)
-	stamp := time.UnixMilli(n.Updated)
-	date := stamp.Format("Jan 2, 2006")
+	date := time.UnixMilli(n.Updated).Format("Jan 2, 2006  15:04")
 	if n.Updated <= 1 {
 		date = "Getting started"
-	} else if stamp.YearDay() == time.Now().YearDay() && stamp.Year() == time.Now().Year() {
-		date = stamp.Format("15:04")
-	}
-	if len(n.Tags) > 0 {
-		date += "   ·   #" + strings.Join(n.Tags, "  #")
 	}
 	if n.HasConflict {
 		date = "Conflict   ·   " + date
 	}
+	r.meta.Truncation = fyne.TextTruncateOff
 	r.meta.SetText(date)
+	r.setTags(n.Tags)
 }

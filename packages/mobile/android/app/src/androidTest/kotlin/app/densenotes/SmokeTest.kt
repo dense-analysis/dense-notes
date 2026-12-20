@@ -8,6 +8,7 @@ import android.content.ContextWrapper
 import android.content.pm.ProviderInfo
 import android.database.Cursor
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
@@ -20,6 +21,8 @@ import android.provider.DocumentsContract
 import android.provider.DocumentsProvider
 import android.security.keystore.KeyInfo
 import android.text.InputType
+import android.text.Spanned
+import android.text.style.ReplacementSpan
 import android.text.method.PasswordTransformationMethod
 import android.text.style.StrikethroughSpan
 import android.text.style.StyleSpan
@@ -699,6 +702,37 @@ class SmokeTest : Instrumentation() {
         layout(0, 0, measuredWidth, measuredHeight)
     }
 
+    private fun compactNote(context: ContextThemeWrapper) {
+        val row = NoteRow(context)
+        val note = JSONObject().put("Title", "Roadmap").put("Pinned", true).put("HasConflict", true)
+            .put("Updated", 1780035630000L).put("Tags", JSONArray(listOf("plan", "work", "long".repeat(80))))
+            .put("Text", "- [x] Done\n- [ ] Missing")
+        row.bind(note)
+        row.arrange(context.dp(340))
+        check(row.childCount == 2)
+        val first = row.getChildAt(0) as ViewGroup
+        val title = first.descendants().filterIsInstance<TextView>().map { it.text.toString() }.toList()
+        check(title == listOf("Roadmap", "Conflict"))
+        check(first.getChildAt(0).contentDescription == "Pinned")
+        val ring = first.getChildAt(first.childCount - 1)
+        check(ring.visibility == View.VISIBLE && ring.contentDescription == "1 of 2 checked")
+        val second = row.getChildAt(1) as TextView
+        val caption = second.text as Spanned
+        check(caption.getSpans(0, caption.length, ReplacementSpan::class.java).size == 3)
+        check("#plan  #work" in caption && ':' in caption.toString().substringBefore('#'))
+        check(second.layout.lineCount == 1 && second.layout.getEllipsisCount(0) > 0)
+        val bitmap = Bitmap.createBitmap(row.width, row.height, Bitmap.Config.ARGB_8888)
+        row.draw(Canvas(bitmap))
+        val x = first.left + ring.left
+        val y = first.top + ring.top
+        check((0 until ring.width).any { bitmap.getPixel(x + it, y + ring.height / 2) == blue })
+        row.bind(note.put("Text", "No snippet").put("Pinned", false).put("HasConflict", false)
+            .put("Tags", JSONArray()))
+        check(first.getChildAt(0).contentDescription == null && first.getChildAt(2).visibility == View.GONE)
+        check(ring.visibility == View.GONE && ring.contentDescription == null)
+        check('#' !in second.text && "No snippet" !in second.text)
+    }
+
     private fun actionSpacing(context: ContextThemeWrapper) {
         val row = context.actionRow()
         val left = context.button("OK") {}
@@ -992,6 +1026,7 @@ class SmokeTest : Instrumentation() {
                     inlineEditing(themed)
                     selection(themed)
                     actionSpacing(themed)
+                    compactNote(themed)
                     typedStars(themed)
                     checkedTasks(themed)
                     retypeHeading(themed)
