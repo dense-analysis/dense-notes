@@ -362,6 +362,23 @@ class SmokeTest : Instrumentation() {
         check(keyboard.commitText("\n", 1))
         check(keyboard.commitText("Second ", 1))
         check(text == "First\nSecond Next")
+
+        // Appending a paragraph must leave the previous block's end in place.
+        // The same position is the cut point when removing a preceding image.
+        page.replace("First")
+        check(page.descendants().single { it.contentDescription == "Add a paragraph" }.performClick())
+        field().append("Last")
+        val first = page.descendants().filterIsInstance<TextView>().single { it.text.toString() == "First" }
+        first.measure(View.MeasureSpec.makeMeasureSpec(512, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+        first.layout(0, 0, first.measuredWidth, first.measuredHeight)
+        val release = MotionEvent.obtain(0, 0, MotionEvent.ACTION_UP, 500f, 1f, 0)
+        first.dispatchTouchEvent(release)
+        release.recycle()
+        check(first.performClick())
+        check(field().text.toString() == "First" && page.caret == 5) { "Unexpected caret ${page.caret}: $text" }
+        enter()
+        check(text == "First\n\n\nLast")
     }
 
     private fun formatting(context: ContextThemeWrapper) {
@@ -558,6 +575,23 @@ class SmokeTest : Instrumentation() {
         }
         failure?.let { throw it }
         val saved = JSONObject(client.save(JSONObject(client.create("pictures")).put("Text", text).toString()))
+        // Android may recreate the app while a document picker is visible.
+        // Only an opaque revision and the UTF-16 position should survive.
+        val state = Bundle()
+        ImageTarget(saved, 2).saveState(state, saved)
+        check(state.keySet() == setOf("imageOffset", "imageRevision"))
+        check(state.getString("imageRevision") == saved.getString("Revision"))
+        val reopened = JSONObject(client.note("All notes", saved.getString("ID")))
+        val target = checkNotNull(ImageTarget.restore(state, reopened))
+        check(target.offset == 2 && target.matches(reopened))
+        reopened.put("Text", "Edited while loading")
+        check(!target.matches(reopened))
+        reopened.put("Revision", "changed-with-same-timestamp")
+        check(ImageTarget.restore(state, reopened) == null)
+        val empty = JSONObject(client.create(""))
+        val blankState = Bundle()
+        ImageTarget(empty, 0).saveState(blankState, empty)
+        check(ImageTarget.restore(blankState, JSONObject(client.create("")))?.offset == 0)
         val archive = File(folder, "images.zip")
         archive.outputStream().use { out -> client.exportTo(out) { _, _ -> } }
         ZipFile(archive).use { zip ->

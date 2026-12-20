@@ -27,6 +27,30 @@ internal fun JSONObject.forEditing() = apply {
     if ("\r\n" in source) put("Text", source.replace("\r\n", "\n"))
 }
 
+// The system picker can outlive the editor. Keep the text comparison in
+// memory only. After a restart, check the saved note's revision before
+// using the old offset, even if a sync delivered the same timestamp.
+internal class ImageTarget(note: JSONObject, val offset: Int) {
+    private val id = note.getString("ID")
+    private val text = note.getString("Text")
+
+    fun matches(note: JSONObject) = id == note.getString("ID") && text == note.getString("Text")
+
+    fun saveState(out: Bundle, note: JSONObject) {
+        if (!matches(note)) return
+        out.putInt("imageOffset", offset)
+        out.putString("imageRevision", note.optString("Revision"))
+    }
+
+    companion object {
+        fun restore(state: Bundle?, note: JSONObject): ImageTarget? {
+            if (state == null || state.getString("imageRevision") != note.optString("Revision")) return null
+            val offset = state.getInt("imageOffset", -1)
+            return if (offset in 0..note.getString("Text").length) ImageTarget(note, offset) else null
+        }
+    }
+}
+
 internal class Editor(
     private val host: MainActivity, initial: JSONObject, state: Bundle? = null
 ) : LinearLayout(host) {
@@ -45,7 +69,7 @@ internal class Editor(
     private val saveLater = Runnable { flush() }
 
     private val body = MarkdownEditor(host, note.getString("Text"), client) { change("Text", it) }
-    private var imageTarget: ImageTarget? = null
+    private var imageTarget = ImageTarget.restore(state, note)
     private var importing = false
     private var imageDrag = false
     private val scroll = object : ScrollView(host) {
@@ -143,14 +167,10 @@ internal class Editor(
 
     fun keyboardHidden() = body.finishBlock()
 
-    private data class ImageTarget(val id: String, val text: String, val offset: Int)
-
-    private fun captureTarget(offset: Int) = ImageTarget(note.getString("ID"), note.getString("Text"), offset)
-
     @Suppress("DEPRECATION")
     private fun pickImage() {
         if (importing || !flush()) return
-        imageTarget = captureTarget(body.insertionPoint)
+        imageTarget = ImageTarget(note, body.insertionPoint)
         val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             type = "image/*"
@@ -176,7 +196,7 @@ internal class Editor(
             val clip = event.clipData ?: return false
             val uris = (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }
             if (uris.isEmpty()) return false
-            imageTarget = captureTarget(body.dropPoint(this, event))
+            imageTarget = ImageTarget(note, body.dropPoint(this, event))
             pickedImages(uris, host.requestDragAndDropPermissions(event))
         }
         return true
@@ -185,7 +205,7 @@ internal class Editor(
     fun pickedImages(uris: List<Uri>, permissions: DragAndDropPermissions? = null) {
         val target = imageTarget
         imageTarget = null
-        if (target == null || importing || uris.isEmpty()) {
+        if (target == null || !target.matches(note) || importing || uris.isEmpty()) {
             permissions?.release()
             host.message("Choose the image again.")
             return
@@ -202,7 +222,7 @@ internal class Editor(
                     host.message(it.message ?: "Could not add image")
                     return@runOnUiThread
                 }
-                if (note.getString("ID") != target.id || note.getString("Text") != target.text) {
+                if (!target.matches(note)) {
                     host.message("The note changed. Choose the image again.")
                     return@runOnUiThread
                 }
@@ -216,6 +236,7 @@ internal class Editor(
     // position. Keep tag names and any unfinished tag prompt out of the bundle.
     fun saveState(out: Bundle) {
         if (!flush()) return
+        imageTarget?.saveState(out, note)
         if (isNew()) {
             out.putBoolean("newNote", true)
             out.putBoolean("pinned", note.getBoolean("Pinned"))

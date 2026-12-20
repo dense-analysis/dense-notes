@@ -193,7 +193,9 @@ internal class MarkdownEditor(
             kind == "image" || kind == "mermaid"
         }
         val pixels = (8_000_000 / pictures.coerceAtLeast(1)).coerceIn(1, 1_048_576)
-        fun current(offset: Int) = if (active != null && offset >= activeEnd)
+        // The append field starts at the last block's end. Shifting that
+        // boundary would include the new paragraph when removing an image.
+        fun current(offset: Int) = if (!append && active != null && offset >= activeEnd)
             offset + source.length - parsedLength else offset
         val focus = cursor?.let {
             val indices = 0 until blocks.length()

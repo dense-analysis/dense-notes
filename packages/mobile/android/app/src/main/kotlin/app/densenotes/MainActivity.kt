@@ -52,7 +52,7 @@ class MainActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
     private var resumed = false
     private var pendingShare: Intent? = null
-    private var pendingPick: Pair<Int, Uri>? = null
+    private var pendingPick: Pair<Int, Intent>? = null
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -168,7 +168,7 @@ class MainActivity : Activity() {
         val draft = state?.getString("settings")
         if (draft != null) show(Preferences(this, JSONObject(draft)))
         else if (state != null) Editor.restore(this, state)?.let(::show)
-        pendingPick?.let { (code, uri) -> (page as? Preferences)?.picked(code, uri) }
+        pendingPick?.let { (code, data) -> deliverPick(code, data) }
         pendingPick = null
         pendingShare?.let(::receive)
         pendingShare = null
@@ -252,19 +252,20 @@ class MainActivity : Activity() {
     @Deprecated("The Android platform routes document picker results here")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (resultCode != RESULT_OK || data == null) return
+        // Results can arrive before the recreated activity has unlocked
+        // the notebook and restored the editor or settings screen.
+        if (::client.isInitialized) deliverPick(requestCode, data)
+        else pendingPick = requestCode to data
+    }
+
+    private fun deliverPick(requestCode: Int, data: Intent) {
         if (requestCode == IMAGE) {
-            if (resultCode == RESULT_OK && data != null) {
-                val clip = data.clipData
-                val uris = if (clip == null) listOfNotNull(data.data)
-                    else (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }
-                (page as? Editor)?.pickedImages(uris) ?: message("Open the note and choose the image again.")
-            }
-            return
-        }
-        if (resultCode == RESULT_OK) data?.data?.let {
-            if (::client.isInitialized) (page as? Preferences)?.picked(requestCode, it)
-            else pendingPick = requestCode to it
-        }
+            val clip = data.clipData
+            val uris = if (clip == null) listOfNotNull(data.data)
+                else (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }
+            (page as? Editor)?.pickedImages(uris) ?: message("Open the note and choose the image again.")
+        } else data.data?.let { (page as? Preferences)?.picked(requestCode, it) }
     }
 
     override fun onNewIntent(intent: Intent) {
