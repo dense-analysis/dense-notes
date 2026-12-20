@@ -5,7 +5,9 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
+	"dense.notes/packages/credentials"
 	"dense.notes/packages/notebook"
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/test"
@@ -30,7 +32,7 @@ func TestDesktopRememberPolicy(t *testing.T) {
 		{"password", manualUnlock, book, nil, nil, true, ""},
 		{"invalid password", manualUnlock, nil, fail, nil, false, ""},
 		{"cannot remember", manualUnlock, book, nil, fail, true, "Secure storage unavailable"},
-		{"stdin", pipeUnlock, book, nil, nil, false, "unchanged"},
+		{"stdin", pipeUnlock, book, nil, nil, false, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			saved := false
@@ -51,46 +53,84 @@ func TestDesktopRememberPolicy(t *testing.T) {
 	}
 }
 
-func TestForgetSavedUnlock(t *testing.T) {
+func TestDesktopUnlockRetriesOnlyUnavailableStorage(t *testing.T) {
+	book := &notebook.Book{}
+	for _, tc := range []struct {
+		name         string
+		method       unlockMethod
+		failTwice    bool
+		opens, saves int
+	}{
+		{"starting service", savedUnlock, false, 2, 0},
+		{"locked service", savedUnlock, true, 2, 0},
+		{"delayed save", manualUnlock, false, 1, 2},
+		{"locked save", manualUnlock, true, 1, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			opens, saves := 0, 0
+			got, warning, err := tc.method.try(func() (*notebook.Book, error) {
+				opens++
+				if tc.method == savedUnlock && (opens == 1 || tc.failTwice) {
+					return nil, credentials.ErrUnavailable
+				}
+				return book, nil
+			}, func(b *notebook.Book) error {
+				saves++
+				if b != book {
+					t.Fatal("retried a different notebook")
+				}
+				if saves == 1 || tc.failTwice {
+					return credentials.ErrUnavailable
+				}
+				return nil
+			})
+			if opens != tc.opens || saves != tc.saves {
+				t.Fatalf("opened %d times, saved %d", opens, saves)
+			}
+			if tc.method == savedUnlock && tc.failTwice {
+				if got != nil || !errors.Is(err, credentials.ErrUnavailable) {
+					t.Fatal("expected password recovery")
+				}
+				return
+			}
+			if got != book || err != nil || (warning != "") != tc.failTwice {
+				t.Fatalf("unlock %p, warning %q, error %v", got, warning, err)
+			}
+		})
+	}
+	if retryCredential(credentials.ErrUnavailable, time.Now().Add(-5*time.Second)) {
+		t.Fatal("credential timeout must not double the startup wait")
+	}
+}
+
+func TestAutomaticUnlockSettings(t *testing.T) {
 	ui, _ := testWindow(t)
 	ui.create()
-	ui.body.SetText("Still here")
 	ui.w.Resize(fyne.NewSize(808, 510))
-	ui.settings()
-	settings := ui.w.Canvas().Overlays().Top()
-	test.Tap(ui.forgetButton)
-	var cancel *widget.Button
-	var warning, confirm bool
-	for _, obj := range test.LaidOutObjects(ui.w.Canvas().Overlays().Top()) {
-		switch v := obj.(type) {
-		case *widget.Label:
-			if strings.Contains(v.Text, "password next time") {
-				warning = true
-			}
-		case *widget.Button:
-			if v.Text == "Cancel" {
-				cancel = v
-			}
-			if v.Text == "Forget" {
-				confirm = true
+	for _, warning := range []string{"", "Secure storage unavailable."} {
+		ui.unlockWarning = warning
+		ui.settings()
+		settings := ui.w.Canvas().Overlays().Top()
+		found := false
+		for _, obj := range test.LaidOutObjects(settings) {
+			switch v := obj.(type) {
+			case *widget.Button:
+				if strings.Contains(v.Text, "Forget") {
+					t.Fatal("unexpected manual unlock control")
+				}
+			case *widget.Label:
+				if strings.Contains(v.Text, "unlocks your notebook") || v.Text == "Automatic unlock" {
+					t.Fatalf("redundant status %q", v.Text)
+				}
+				if warning != "" && v.Text == warning {
+					found = true
+				}
 			}
 		}
-	}
-	if cancel == nil || !warning || !confirm {
-		t.Fatal("missing next-launch warning")
-	}
-	test.Tap(cancel)
-	if ui.w.Canvas().Overlays().Top() != settings || !ui.forgetButton.Visible() {
-		t.Fatal("cancel changed the saved unlock")
-	}
-	ui.forgetResult(errors.New("locked"))
-	if !ui.forgetButton.Visible() || ui.forgetButton.Disabled() || !strings.Contains(ui.unlockInfo.Text, "try again") {
-		t.Fatal("cannot retry forgetting the saved key")
-	}
-	ui.forgetResult(nil)
-	if ui.forgetButton.Visible() || !strings.Contains(ui.unlockInfo.Text, "password") ||
-		ui.selected.Text != "Still here" || ui.w.Canvas().Overlays().Top() != settings {
-		t.Fatal("forget should leave the note open and update Settings")
+		if found != (warning != "") {
+			t.Fatalf("missing storage warning %q", warning)
+		}
+		settings.Hide()
 	}
 }
 

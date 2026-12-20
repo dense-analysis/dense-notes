@@ -150,6 +150,8 @@ class SmokeTest : Instrumentation() {
         for (setup in listOf(false, true)) {
             var submitted: String? = null
             val form = Unlock(context, setup) { submitted = it }
+            val labels = form.descendants().filterIsInstance<TextView>().map { it.text.toString() }.toList()
+            check(labels.any { "automatically" in it } && labels.none { "forget" in it.lowercase() })
             val fields = form.descendants().filterIsInstance<EditText>().toList()
             check(fields.size == if (setup) 2 else 1)
             for (field in fields) {

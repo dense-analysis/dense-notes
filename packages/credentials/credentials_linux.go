@@ -4,6 +4,7 @@ package credentials
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -44,12 +45,18 @@ func withKeyring(fn func(keyring) error) error {
 	if dir := os.Getenv("XDG_RUNTIME_DIR"); address == "" && filepath.IsAbs(dir) {
 		address = "unix:path=" + dbus.EscapeBusAddressValue(filepath.Join(dir, "bus"))
 	}
+	if address == "" {
+		return ErrNoService
+	}
 	if !strings.HasPrefix(address, "unix:") || strings.Contains(address, ";") {
 		return errUnavailable
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	conn, err := dbus.Connect(address, dbus.WithContext(ctx))
+	if errors.Is(err, os.ErrNotExist) {
+		return ErrNoService
+	}
 	if err != nil {
 		return errUnavailable
 	}
@@ -64,10 +71,35 @@ func attributes(id string) map[string]string {
 func (s keyring) items(id string) ([]dbus.ObjectPath, error) {
 	var found, locked []dbus.ObjectPath
 	err := s.call(root, "Service.SearchItems", attributes(id)).Store(&found, &locked)
+	var unavailable dbus.Error
+	if errors.As(err, &unavailable) && (unavailable.Name == "org.freedesktop.DBus.Error.ServiceUnknown" ||
+		unavailable.Name == "org.freedesktop.DBus.Error.NameHasNoOwner") {
+		return nil, ErrNoService
+	}
 	if err != nil || len(locked) != 0 {
 		return nil, errUnavailable
 	}
 	return found, nil
+}
+
+// The default collection can be locked even before the first Dense Notes
+// entry exists. A missing alias permits a fallback, a locked alias does not.
+func (s keyring) collection() (dbus.ObjectPath, error) {
+	var path dbus.ObjectPath
+	err := s.call(root, "Service.ReadAlias", "default").Store(&path)
+	if err == nil && path == "/" {
+		return "", ErrNoService
+	}
+	if err != nil || !path.IsValid() {
+		return "", errUnavailable
+	}
+	var property dbus.Variant
+	err = s.conn.Object(service, path).CallWithContext(s.ctx, "org.freedesktop.DBus.Properties.Get", 0, api+"Collection", "Locked").Store(&property)
+	locked, ok := property.Value().(bool)
+	if err != nil || !ok || locked {
+		return "", errUnavailable
+	}
+	return path, nil
 }
 
 func (s keyring) session() (dbus.ObjectPath, error) {
@@ -84,7 +116,11 @@ func load(id string) ([]byte, error) {
 	var key []byte
 	err := withKeyring(func(s keyring) error {
 		items, err := s.items(id)
-		if err != nil || len(items) == 0 {
+		if err != nil {
+			return err
+		}
+		if len(items) == 0 {
+			_, err = s.collection()
 			return err
 		}
 		session, err := s.session()
@@ -111,6 +147,13 @@ func store(id string, key []byte) error {
 		if err != nil {
 			return err
 		}
+		var collection dbus.ObjectPath
+		if len(items) == 0 {
+			collection, err = s.collection()
+			if err != nil {
+				return err
+			}
+		}
 		session, err := s.session()
 		if err != nil {
 			return err
@@ -123,11 +166,6 @@ func store(id string, key []byte) error {
 				return errUnavailable
 			}
 			return nil
-		}
-		var collection dbus.ObjectPath
-		err = s.call(root, "Service.ReadAlias", "default").Store(&collection)
-		if err != nil || collection == "/" || !collection.IsValid() {
-			return errUnavailable
 		}
 		props := map[string]dbus.Variant{
 			api + "Item.Label":      dbus.MakeVariant("Dense Notes"),

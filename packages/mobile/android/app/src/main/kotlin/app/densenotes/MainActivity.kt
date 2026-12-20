@@ -25,7 +25,7 @@ import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.Executors
 
-// Serialize opening, forgetting and closing across activity recreation and upgrades.
+// Serialize opening, saving the device key and closing across activity recreation and upgrades.
 private val opener = Executors.newSingleThreadExecutor()
 
 // Invoked by Go's independent backup worker. Open the completed archive before
@@ -44,8 +44,7 @@ class MainActivity : Activity() {
     internal lateinit var client: Client
         private set
     private val savedUnlock by lazy { DeviceUnlock(applicationContext) }
-    internal var remembersUnlock = false
-        private set
+    private var retryUnlockSave = false
     private lateinit var root: FrameLayout
     private lateinit var list: NoteList
     private val page get() = root.getChildAt(0)
@@ -104,7 +103,6 @@ class MainActivity : Activity() {
                 }
                 if (remembered != null) {
                     client = remembered
-                    remembersUnlock = true
                     showNotes(state)
                     return@post
                 }
@@ -141,22 +139,9 @@ class MainActivity : Activity() {
                     return@post
                 }
                 form.commitAutofill()
-                remembersUnlock = saved
+                retryUnlockSave = !saved
                 showNotes(state)
-                if (!saved) message("Could not save the unlock on this device. You'll need your password next time.")
-            }
-        }
-    }
-
-    internal fun forgetUnlock() {
-        if (!remembersUnlock) return
-        remembersUnlock = false
-        opener.execute {
-            val removed = runCatching { savedUnlock.forget(client) }.isSuccess
-            handler.post {
-                if (isDestroyed || isFinishing) return@post
-                remembersUnlock = !removed
-                message(if (removed) "You'll need your password next time." else "Could not forget the unlock. Try again.")
+                if (!saved) message("Could not save the device key. Keep your password for the next launch.")
             }
         }
     }
@@ -226,7 +211,17 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         resumed = true
-        if (::client.isInitialized) handler.post(poll)
+        if (!::client.isInitialized) return
+        handler.post(poll)
+        if (retryUnlockSave) {
+            // Keep the password out of memory. The open notebook can issue
+            // another device key after a transient Keystore or write failure.
+            retryUnlockSave = false
+            opener.execute {
+                val saved = savedUnlock.remember(filesDir.absolutePath, client)
+                handler.post { retryUnlockSave = !saved }
+            }
+        }
     }
 
     override fun onPause() {

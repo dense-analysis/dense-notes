@@ -43,8 +43,8 @@ internal class Unlock(context: Context, private val setup: Boolean, private val 
                 password.imeOptions = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING or EditorInfo.IME_ACTION_NEXT
                 password.nextFocusForwardId = R.id.confirm_password
             }
-            addView(context.label("After unlocking, this device will open your notes automatically. " +
-                "You can forget the saved unlock in Settings.", 14, neutral).apply { pad(0, 6) })
+            addView(context.label("This device will open your notes automatically. " +
+                "Use a screen lock to protect access.", 14, neutral).apply { pad(0, 6) })
             for (input in listOfNotNull(password, confirm)) {
                 addView(input, LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(12) })
             }

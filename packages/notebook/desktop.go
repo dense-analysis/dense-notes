@@ -3,7 +3,9 @@
 package notebook
 
 import (
+	"bytes"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 
@@ -64,7 +66,12 @@ func openDesktop(dir string, password []byte, setup bool) (*Book, error) {
 // unlock record. A missing, locked or stale entry can always fall
 // back to the ordinary password form.
 func TryOpenRememberedDesktop() (*Book, error) {
-	return trySavedDesktop(credentials.Load)
+	dir, err := desktopDir()
+	if err != nil {
+		return nil, err
+	}
+	keys := desktopCredentialStore(dir)
+	return trySavedDesktop(keys.load)
 }
 
 func trySavedDesktop(load func(string) ([]byte, error)) (*Book, error) {
@@ -97,7 +104,8 @@ func trySavedDesktop(load func(string) ([]byte, error)) (*Book, error) {
 }
 
 func (b *Book) RememberDevice() error {
-	return b.rememberDesktop(credentials.Store, credentials.Delete)
+	keys := desktopCredentialStore(b.dir)
+	return b.rememberDesktop(keys.store, keys.remove)
 }
 
 func (b *Book) rememberDesktop(store func(string, []byte) error, remove func(string) error) error {
@@ -117,7 +125,7 @@ func (b *Book) rememberDesktop(store func(string, []byte) error, remove func(str
 }
 
 func (b *Book) ForgetDevice() error {
-	return b.forgetDesktop(credentials.Delete)
+	return b.forgetDesktop(desktopCredentialStore(b.dir).remove)
 }
 
 func (b *Book) forgetDesktop(remove func(string) error) error {
@@ -131,4 +139,90 @@ func (b *Book) forgetDesktop(remove func(string) error) error {
 	}
 	// Even a locked store must not prevent removing the local half.
 	return errors.Join(b.ClearDeviceKey(), remove(id))
+}
+
+// A secondary OS credential is separate from device.unlock. Both files
+// live outside notes/, so neither participates in Git, backups or exports.
+type desktopKeys struct {
+	path       string
+	read       func(string) ([]byte, error)
+	save       func(string, []byte) error
+	erase      func(string) error
+	credential func(string, []byte, bool) ([]byte, error)
+}
+
+func desktopCredentialStore(dir string) desktopKeys {
+	return desktopKeys{filepath.Join(dir, "device.credential"), credentials.Load, credentials.Store, credentials.Delete, credentials.UserCredential}
+}
+
+func (s desktopKeys) load(id string) ([]byte, error) {
+	key, err := s.read(id)
+	if err != nil && !errors.Is(err, credentials.ErrNoService) {
+		// Never bypass a locked or malfunctioning primary keyring.
+		return nil, err
+	}
+	info, statErr := os.Lstat(s.path)
+	if errors.Is(statErr, os.ErrNotExist) {
+		return key, err
+	}
+	// The sidecar identifies the most recent enrollment. The native
+	// store could still contain an earlier key from another login.
+	clear(key)
+	if statErr != nil || !info.Mode().IsRegular() || info.Size() > credentials.MaxCredentialSize {
+		return nil, errDevice
+	}
+	f, err := os.Open(s.path)
+	if err != nil {
+		return nil, errDevice
+	}
+	defer f.Close()
+	ciphertext, err := io.ReadAll(io.LimitReader(f, credentials.MaxCredentialSize+1))
+	if err != nil || len(ciphertext) == 0 || len(ciphertext) > credentials.MaxCredentialSize {
+		return nil, errDevice
+	}
+	return s.credential(id, ciphertext, false)
+}
+
+func (s desktopKeys) store(id string, key []byte) error {
+	err := s.save(id, key)
+	if err == nil {
+		// A successful native enrollment supersedes a previous fallback.
+		if err := os.Remove(s.path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		return nil
+	}
+	if !errors.Is(err, credentials.ErrNoService) {
+		return err
+	}
+	ciphertext, err := s.credential(id, key, true)
+	if err != nil {
+		return err
+	}
+	// Before relying on this host, verify the service can reopen its
+	// own user-scoped credential. Never persist an echoed device key.
+	if len(ciphertext) <= len(key) || len(ciphertext) > credentials.MaxCredentialSize || bytes.Contains(ciphertext, key) {
+		return errDevice
+	}
+	check, err := s.credential(id, ciphertext, false)
+	defer clear(check)
+	if err != nil {
+		return err
+	}
+	if !bytes.Equal(check, key) {
+		return errDevice
+	}
+	return atomicWrite(s.path, ciphertext)
+}
+
+func (s desktopKeys) remove(id string) error {
+	sidecar := os.Remove(s.path)
+	err := s.erase(id)
+	if sidecar == nil && errors.Is(err, credentials.ErrNoService) {
+		return nil
+	}
+	if errors.Is(sidecar, os.ErrNotExist) {
+		return err
+	}
+	return errors.Join(sidecar, err)
 }

@@ -6,10 +6,15 @@ package credentials
 
 import (
 	"errors"
+	"fmt"
 	"regexp"
 )
 
 const keySize = 32
+
+// ErrUnavailable indicates that the desktop credential service is missing,
+// still starting or locked. A missing entry alone returns nil, nil.
+var ErrUnavailable = errUnavailable
 
 var (
 	fingerprint    = regexp.MustCompile(`^[0-9a-f]{64}$`)
@@ -41,3 +46,11 @@ func Delete(id string) error {
 	}
 	return remove(id)
 }
+
+// ErrNoService distinguishes an absent keyring from locked credentials.
+// Only an absent service permits enrolling through a secondary provider.
+var ErrNoService = fmt.Errorf("%w: no keyring", ErrUnavailable)
+
+// MaxCredentialSize bounds a sealed 32-byte OS credential, including a
+// possible TPM policy and the text envelope.
+const MaxCredentialSize = 64 << 10

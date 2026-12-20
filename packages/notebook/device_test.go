@@ -190,6 +190,7 @@ func TestRememberedDeviceJoinsExistingGitBranch(t *testing.T) {
 	syncNow(t, peer)
 	local := testBook(t, Settings{})
 	draft := save(t, local, New())
+	putBytes(t, desktopCredentialStore(local.dir).path, []byte("private device credential"))
 	key, err := local.DeviceKey()
 	if err != nil {
 		t.Fatal(err)
@@ -216,7 +217,7 @@ func TestRememberedDeviceJoinsExistingGitBranch(t *testing.T) {
 	if !same(b.snapshot()[remote.ID], remote) || !same(readGitNote(t, repo, "main", draft.ID), draft) {
 		t.Fatal("missing notes")
 	}
-	if paths := gitCommand(t, repo, "ls-tree", "-r", "--name-only", "main"); strings.Contains(paths, unlockRecord) {
+	if paths := gitCommand(t, repo, "ls-tree", "-r", "--name-only", "main"); strings.Contains(paths, unlockRecord) || strings.Contains(paths, "device.credential") {
 		t.Fatal("committed saved unlock")
 	}
 }
@@ -229,6 +230,7 @@ func TestDeviceUnlockExcludedFromArchives(t *testing.T) {
 		t.Fatal(err)
 	}
 	record := readBytes(t, filepath.Join(b.dir, unlockRecord))
+	putBytes(t, desktopCredentialStore(b.dir).path, []byte("private device credential"))
 	check := func(data []byte, count int) {
 		t.Helper()
 		r, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))

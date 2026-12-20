@@ -5,8 +5,10 @@ import (
 	"errors"
 	"os"
 	"strings"
+	"time"
 	"unicode/utf8"
 
+	"dense.notes/packages/credentials"
 	"dense.notes/packages/icons"
 	"dense.notes/packages/notebook"
 	"fyne.io/fyne/v2"
@@ -46,11 +48,15 @@ func requestPassword(w fyne.Window, fromPipe bool, previous error) {
 		openNotebook(w, progress, method, func() (*notebook.Book, error) {
 			return notebook.OpenDesktop(password, setup)
 		}, func(err error) {
-			requestPassword(w, false, err)
+			requestPassword(w, fromPipe, err)
 		})
 	}
 	prompt := func(err error) {
-		passwordForm(w, setup, err, func(password string) { open(password, manualUnlock) })
+		method := manualUnlock
+		if fromPipe {
+			method = pipeUnlock
+		}
+		passwordForm(w, setup, err, func(password string) { open(password, method) })
 	}
 	switch {
 	case setup || previous != nil:
@@ -79,20 +85,34 @@ const (
 	pipeUnlock
 )
 
-// An empty status means the saved key can unlock this notebook. A pipe
-// explicitly bypasses both reading and writing the system credential store.
+// At desktop login the credential service can start just after the app.
+// Retry a quick service failure once on the opening worker. A missing or
+// corrupt key, wrong password or slow service timeout goes straight through.
+func retryCredential(err error, started time.Time) bool {
+	if !errors.Is(err, credentials.ErrUnavailable) || time.Since(started) >= time.Second {
+		return false
+	}
+	time.Sleep(500 * time.Millisecond)
+	return true
+}
+
 func (method unlockMethod) try(open func() (*notebook.Book, error), remember func(*notebook.Book) error) (*notebook.Book, string, error) {
+	started := time.Now()
 	b, err := open()
-	if err != nil || b == nil {
+	if method == savedUnlock && b == nil && retryCredential(err, started) {
+		b, err = open()
+	}
+	if err != nil || b == nil || method != manualUnlock {
 		return b, "", err
 	}
-	switch method {
-	case manualUnlock:
-		if remember(b) != nil {
-			return b, "Secure storage unavailable. Keep your password handy for the next launch.", nil
-		}
-	case pipeUnlock:
-		return b, "Saved unlock unchanged for this session.", nil
+
+	started = time.Now()
+	err = remember(b)
+	if retryCredential(err, started) {
+		err = remember(b)
+	}
+	if err != nil {
+		return b, "Secure storage unavailable. You may need your notebook password at next launch.", nil
 	}
 	return b, "", nil
 }
@@ -120,35 +140,6 @@ func openNotebook(w fyne.Window, progress string, method unlockMethod,
 			}
 		})
 	}()
-}
-
-func (ui *notesWindow) confirmForgetUnlock() {
-	d := dialog.NewConfirm("Forget saved unlock?",
-		"Your notes stay open. You’ll need your password next time.\nEntering it again saves a new unlock key on this computer.",
-		func(ok bool) {
-			if !ok {
-				return
-			}
-			ui.forgetButton.Disable()
-			ui.unlockInfo.SetText("Removing the saved unlock key…")
-			go func() {
-				err := ui.book.ForgetDevice()
-				fyne.Do(func() { ui.forgetResult(err) })
-			}()
-		}, ui.w)
-	d.SetConfirmText("Forget")
-	d.SetDismissText("Cancel")
-	d.Show()
-}
-
-func (ui *notesWindow) forgetResult(err error) {
-	ui.forgetButton.Enable()
-	if err != nil {
-		ui.unlockInfo.SetText("Could not remove the saved key. Unlock secure storage and try again.")
-		return
-	}
-	ui.forgetButton.Hide()
-	ui.unlockInfo.SetText("Saved key removed. Your notebook password is required next time.")
 }
 
 func passwordForm(w fyne.Window, setup bool, previous error, submit func(string)) {

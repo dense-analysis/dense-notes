@@ -30,20 +30,13 @@ func main() {
 
 func showNotebook(w fyne.Window, b *notebook.Book, unlockStatus string) {
 	ui := newWindow(w, b)
-	if unlockStatus != "" {
-		ui.unlockInfo.SetText(unlockStatus)
-		ui.forgetButton.Hide()
-	}
+	ui.unlockWarning = unlockStatus
 	done := make(chan struct{})
 	w.SetOnClosed(func() {
 		close(done)
 		b.Close()
 	})
 	w.SetCloseIntercept(func() {
-		if ui.forgetButton.Disabled() {
-			dialog.ShowInformation("Removing saved unlock", "Wait for your computer to remove the unlock key before closing.", w)
-			return
-		}
 		if ui.doc.importing {
 			dialog.ShowInformation("Adding images", "Wait for your images to finish saving before closing Dense Notes.", w)
 			return
@@ -93,8 +86,7 @@ type notesWindow struct {
 
 	pin, modeButton, more, resolve *widget.Button
 	exportButton                   *widget.Button
-	forgetButton                   *widget.Button
-	unlockInfo                     *widget.Label
+	unlockWarning                  string
 	doc                            *document
 	chips, tagBar                  *fyne.Container
 	tagScroll                      *container.Scroll
@@ -103,8 +95,6 @@ type notesWindow struct {
 func newWindow(w fyne.Window, b *notebook.Book) *notesWindow {
 	ui := &notesWindow{w: w, book: b, view: "All notes", sortBy: "Modified"}
 	ui.exportButton = widget.NewButtonWithIcon(exportLabel, icon("download"), ui.confirmExport)
-	ui.unlockInfo = hint("This computer unlocks your notebook automatically.")
-	ui.forgetButton = widget.NewButton("Forget saved unlock", ui.confirmForgetUnlock)
 	w.SetPadded(false)
 	ui.side = container.NewStack()
 	ui.middle = ui.noteList()
