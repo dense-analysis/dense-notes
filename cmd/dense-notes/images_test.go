@@ -11,6 +11,7 @@ import (
 
 	"dense.notes/packages/markdown"
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/driver"
 	"fyne.io/fyne/v2/storage"
 	"fyne.io/fyne/v2/test"
 	"fyne.io/fyne/v2/widget"
@@ -128,6 +129,53 @@ func TestDropAndResizeImage(t *testing.T) {
 	ui.body.TypedShortcut(&fyne.ShortcutUndo{})
 	if p := pictureInNote(t, ui); p.block.Width != 100 || ui.selected.Text != text {
 		t.Fatal("undo did not restore the image width")
+	}
+}
+
+type nativeDropWindow struct {
+	fyne.Window
+	ctx any
+}
+
+func (w nativeDropWindow) RunNative(f func(any)) { f(w.ctx) }
+
+func TestWaylandImageDrop(t *testing.T) {
+	ui, _ := testWindow(t)
+	ui.doc.background = func(f func()) { f() }
+	ui.create()
+	ui.focusBody()
+	uri, _ := testPicture(t)
+	files := []fyne.URI{uri}
+	ui.body.SetText("First\n\nSecond")
+	ui.doc.place(2, false)
+	window := ui.w
+	ui.w = nativeDropWindow{window, driver.X11WindowContext{}}
+	stale := fyne.NewPos(0, 0)
+	ui.doc.dropImages(stale, files)
+	if ui.selected.Text != "First\n\nSecond" {
+		t.Fatal("X11 accepted a drop outside the editor")
+	}
+	ui.w = nativeDropWindow{window, driver.WaylandWindowContext{}}
+	ui.editor.Hide()
+	ui.doc.dropImages(stale, files)
+	ui.editor.Show()
+	overlay := widget.NewLabel("modal")
+	ui.w.Canvas().Overlays().Add(overlay)
+	ui.doc.dropImages(stale, files)
+	ui.w.Canvas().Overlays().Remove(overlay)
+	if ui.selected.Text != "First\n\nSecond" {
+		t.Fatal("dropped into a hidden or covered note")
+	}
+	ui.doc.dropImages(stale, files)
+	if text := ui.selected.Text; !strings.HasPrefix(text, "First\n\n![") ||
+		!strings.HasSuffix(text, "\n\nSecond") || len(markdown.Images(text)) != 1 {
+		t.Fatalf("Wayland did not use the active paragraph: %q", text)
+	}
+	ui.toggleSource()
+	ui.body.setCursor(0)
+	ui.doc.dropImages(fyne.NewPos(800, 480), files)
+	if text := ui.selected.Text; !strings.HasSuffix(text, "\n\nSecond") || len(markdown.Images(text)) != 2 {
+		t.Fatalf("Wayland did not use the source caret: %q", text)
 	}
 }
 

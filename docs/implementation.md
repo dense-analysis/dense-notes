@@ -171,6 +171,12 @@ that file before inserting an ordinary Markdown image with a title such as
 `"width=75%"`. Resizing changes this percentage. It never resamples the
 stored original. Image file names omit the original name and directory.
 
+On native Wayland, GLFW ignores drag motion and Fyne reports the pointer
+position from before the drag. [Desktop drops](../cmd/dense-notes/images.go)
+check the native window type and use the active note and editing position
+on that backend. X11, including XWayland, keeps coordinate-based placement.
+Hidden notes and dialogs block imports. GLFW requires local file URIs.
+
 A snapshot collects unique links across all its notes. The workers read
 one image at a time. Backups contain full encrypted files. Manual exports
 write original bytes in chunks beside the Markdown. An import of a

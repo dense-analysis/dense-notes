@@ -127,6 +127,12 @@ If the note changed, place the cursor again and choose the picture again.
 If the cursor is in a table or a fenced block, the picture goes after
 that block. With an unfinished fence, it goes before the opening line.
 
+On native Wayland, drop files anywhere in the window with a note open.
+They go after the active block, or at the end of the note if you have
+not started editing. In **Markdown**, they go below the cursor's line.
+Drag files from a file manager. If an app offers only image pixels,
+save the image to a file and use **Insert image**.
+
 - Click or tap an image to enlarge it. Zoom in and drag to look around.
   On Android you can pinch or tap to change the zoom.
 - Adjust the width slider to set a percentage of the note's width. The

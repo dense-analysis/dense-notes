@@ -4,6 +4,54 @@ This page records which checks ran for each Dense Notes build and how
 to repeat the checks. See [Build Dense Notes](build.md) for the required
 tools and [How Dense Notes works](implementation.md) for the source history.
 
+## Combined editor workflow
+
+A [desktop test](../cmd/dense-notes/welcome_test.go) edits the actual
+welcome note. It changes a heading, continues a checked item, types bold
+and italic text, then starts a TypeScript block above a table. The first
+run exposed an error where the new block used the Python example's closing
+line and took the table and diagram with it.
+
+The corrected test run preserved both. We inserted a row, typed bold text
+in the new cell and simulated a native Wayland drop with stale coordinates.
+The image appeared after the table. We reopened the encrypted notebook
+and verified the original file in the exported ZIP.
+
+Go tests, vet, race checks and the AppImage check passed. Linux and Wine
+passed the packaged SSH tests. Both macOS builds cross-compiled. We ran
+the editor on X11 and the native Wayland file checks under Weston.
+
+Each of the seven patches passed focused Go tests. The Kotlin app and
+test sources compiled at every step that changed them, using the final
+Go bindings. We replayed the patches on a clean archive of `e9b2677`.
+The 230 files matched the working tree byte for byte, including the PNG.
+The reconstructed tree passed the Go suite, vet and internal link checks.
+
+Android 9 and 10 instrumentation covered typing, both editor modes,
+previews, plaintext export and two-way SSH. Android 10 also wrote an
+encrypted backup through a test document provider and compared image
+bytes with the files on disk. APK signing and alignment checks passed.
+Lint reported nine warnings and no errors.
+
+We did not test on physical phones, native Windows or macOS, or with
+a live Drive or GitHub LFS account.
+
+## Wayland image drops
+
+We used a GTK file drag source and a native Wayland window under Weston.
+Moving the pointer over the sidebar before dragging a file to the editor
+reproduced the failure. A Wayland trace confirmed the file arrived with
+the wrong position in the callback.
+
+Nine file-drop checks passed after the fix. They included a focused
+paragraph, source mode, a 125% scale, multiple files, names with spaces
+and Unicode, Settings and an empty selection. We reopened encrypted
+notebooks and compared original bytes. A source offering only raw PNG
+data never reached GLFW's file callback. The [regression tests][drops]
+also check X11 hit testing and modal dialogs.
+
+[drops]: ../cmd/dense-notes/images_test.go
+
 ## Welcome note
 
 [Guide tests](../packages/notebook/welcome_test.go) checked the sample

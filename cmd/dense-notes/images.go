@@ -17,6 +17,7 @@ import (
 	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/dialog"
+	"fyne.io/fyne/v2/driver"
 	"fyne.io/fyne/v2/driver/desktop"
 	"fyne.io/fyne/v2/storage"
 	"fyne.io/fyne/v2/widget"
@@ -50,7 +51,22 @@ func (d *document) pickImage() {
 }
 
 func (d *document) dropImages(pos fyne.Position, files []fyne.URI) {
-	if d.ui.w.Canvas().Overlays().Top() != nil || !d.ui.editor.Visible() {
+	if d.ui.w.Canvas().Overlays().Top() != nil || !d.ui.editor.Visible() || d.ui.selected.ID == "" {
+		return
+	}
+	// GLFW ignores wl_data_device.motion, so Fyne supplies the pointer
+	// position from *before* the drag. Treat the active note as the window
+	// drop target on native Wayland only. XWayland has real coordinates.
+	wayland := false
+	if native, ok := d.ui.w.(driver.NativeWindow); ok {
+		native.RunNative(func(ctx any) { _, wayland = ctx.(driver.WaylandWindowContext) })
+	}
+	if wayland {
+		at := d.to // Keep tables, fenced blocks and inline markup intact.
+		if d.source {
+			at = d.cursor()
+		}
+		d.addImages(at, files)
 		return
 	}
 	position := fyne.CurrentApp().Driver().AbsolutePositionForObject
