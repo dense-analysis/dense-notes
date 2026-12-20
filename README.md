@@ -31,7 +31,7 @@ not implement Standard Notes end-to-end encryption.
 ## Origin and license
 
 Dense Notes is an independent fork of [Standard Notes][upstream].
-Copyright © 2026 Dense Notes contributors. Original Standard Notes material
+Copyright © 2026 Dense Analysis. Original Standard Notes material
 © Standard Notes and its contributors. The Free Software Foundation holds
 the copyright on the [AGPL version 3 license document](LICENSE).
 

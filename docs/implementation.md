@@ -9,7 +9,7 @@ for setup and [Verification](verification.md) for the checks and results.
 
 ## Origin of the fork
 
-On 20 December 2026 we based Dense Notes 0.1.0 on [Standard Notes][source].
+On 20 December 2026 we based Dense Notes on [Standard Notes][source].
 These revisions identify the source trees used for the initial work.
 
 | Source | Git revision |
@@ -35,8 +35,12 @@ the upstream [AGPL text](../LICENSE) and collected the
 [third-party notices](../licenses/THIRD-PARTY.txt). Both clients use the
 same [embedded credits](../notices.go) in **Settings → Credits and license**.
 The Free Software Foundation holds the copyright on the license document.
-Standard Notes and Dense Notes contributors receive credit for their
-respective work.
+Dense Analysis created Dense Notes. Standard Notes and its contributors
+receive credit for the retained upstream material.
+
+The shared notice identifies Dense Notes **1.0.0** on all platforms.
+Android and macOS also report version 1.0.0 in their package metadata.
+Both use build number 2 so installers can distinguish the update.
 
 ## Clients and shared code
 

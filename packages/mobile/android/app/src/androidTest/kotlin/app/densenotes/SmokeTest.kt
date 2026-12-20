@@ -120,7 +120,7 @@ class SmokeTest : Instrumentation() {
 
     private fun offlineMarkdown() {
         val credits = Mobile.credits()
-        check("Standard Notes" in credits && "Dense Notes contributors" in credits && "Free Software Foundation" in credits)
+        check("Standard Notes" in credits && "Dense Analysis" in credits && "Free Software Foundation" in credits)
         targetContext.assets.open("THIRD-PARTY.txt").use { check(it.read() >= 0) }
         val folder = Files.createTempDirectory(targetContext.cacheDir.toPath(), "offline-").toFile()
         try {

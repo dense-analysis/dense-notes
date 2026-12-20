@@ -62,7 +62,7 @@ These instructions apply throughout this repository.
 ## Attribution and verification
 
 - Keep the complete upstream AGPL text intact. Credit Standard Notes and
-  its contributors for retained material, Dense Notes contributors for new
+  its contributors for retained material, Dense Analysis for new
   work and the Free Software Foundation for the license document. Keep
   `NOTICE`, third-party acknowledgements and offline credits in both clients
   accurate when modifying or redistributing the app.
