@@ -26,6 +26,7 @@ import android.text.style.StyleSpan
 import android.text.style.TypefaceSpan
 import android.util.Base64
 import android.view.ContextThemeWrapper
+import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
@@ -650,6 +651,151 @@ class SmokeTest : Instrumentation() {
         check(client.settings() == settings)
     }
 
+    private fun selection(context: ContextThemeWrapper) {
+        var source = "A **bold** end\n\n## Top"
+        val page = MarkdownEditor(context, source) { source = it }
+        fun field() = page.descendants().filterIsInstance<MarkdownInput>().single()
+        val rendered = page.descendants().filterIsInstance<TextView>().single { it.text.toString() == "A bold end" }
+        page.arrange()
+        val x = rendered.layout.getPrimaryHorizontal(4)
+        rendered.pointer(MotionEvent.ACTION_DOWN, x, rendered.height / 2f)
+        check(rendered.performLongClick())
+        check(field().selectionStart == 2 && field().selectionEnd == 6)
+        field().setSelection(5, 3)
+        val partial = requireNotNull(field().selectedClip())
+        check(partial.getItemAt(0).text == "ol" && "<strong>ol</strong>" in partial.getItemAt(0).htmlText.orEmpty())
+        check(partial.description.extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true)
+        check(!field().copySelection(true) { false } && "**bold**" in source)
+        check(field().copySelection(true) { true })
+        check(source == "A **bd** end\n\n## Top") { source }
+        check(field().onTextContextMenuItem(android.R.id.selectAll))
+        val all = requireNotNull(field().selectedClip()).getItemAt(0)
+        check("<strong>bd</strong>" in all.htmlText.orEmpty() && "<h2>Top</h2>" in all.htmlText.orEmpty())
+        check(field().onCreateInputConnection(EditorInfo())!!.commitText("New", 1))
+        check(source == "New")
+        page.replace("**first**\n\nlast")
+        page.restore(true, 0, true)
+        field().selectAll()
+        val raw = requireNotNull(field().selectedClip()).getItemAt(0)
+        check(raw.htmlText == null && raw.text == "**first**\n\nlast")
+        page.restore(false, 2, true)
+        check(field().onTextContextMenuItem(android.R.id.selectAll))
+        check(field().onKeyDown(KeyEvent.KEYCODE_FORWARD_DEL,
+            KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_FORWARD_DEL)))
+        check(source.isEmpty() && field().text.isEmpty())
+        page.replace("- [x] **Done**\n- [ ] Missing")
+        page.restore(false, 7, true)
+        field().selectAll()
+        val task = requireNotNull(field().selectedClip()).getItemAt(0)
+        check("<strong>Done</strong>" in task.htmlText.orEmpty() && "checkbox" in task.htmlText.orEmpty())
+        check(field().onTextContextMenuItem(android.R.id.selectAll))
+        page.descendants().filterIsInstance<CheckBox>().first().performClick()
+        check(field().selectedClip() == null)
+    }
+
+    private fun View.arrange(width: Int = 1024) {
+        measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+        layout(0, 0, measuredWidth, measuredHeight)
+    }
+
+    private fun actionSpacing(context: ContextThemeWrapper) {
+        val row = context.actionRow()
+        val left = context.button("OK") {}
+        val right = context.icon(R.drawable.ic_more, "More") {}
+        row.addView(left)
+        row.addView(context.button("Hidden") {}.apply { visibility = View.GONE })
+        row.addView(right)
+        row.arrange()
+        for (button in listOf(left, right)) {
+            check(button.width >= context.dp(48) && button.height >= context.dp(48))
+        }
+        check(right.left - left.right == context.dp(8))
+    }
+
+    private fun View.pointer(action: Int, x: Float, y: Float, mouse: Boolean = false,
+                             wheel: Float = 0f, control: Boolean = false): Boolean {
+        val time = SystemClock.uptimeMillis()
+        val properties = MotionEvent.PointerProperties().apply {
+            id = 0
+            toolType = if (mouse) MotionEvent.TOOL_TYPE_MOUSE else MotionEvent.TOOL_TYPE_FINGER
+        }
+        val point = MotionEvent.PointerCoords().apply {
+            this.x = x
+            this.y = y
+            setAxisValue(MotionEvent.AXIS_VSCROLL, wheel)
+        }
+        val event = MotionEvent.obtain(time, time, action, 1, arrayOf(properties), arrayOf(point),
+            if (control) KeyEvent.META_CTRL_ON else 0, 0, 1f, 1f, 0, 0,
+            if (mouse) InputDevice.SOURCE_MOUSE else InputDevice.SOURCE_TOUCHSCREEN, 0)
+        return try {
+            if (wheel == 0f) dispatchTouchEvent(event) else dispatchGenericMotionEvent(event)
+        } finally {
+            event.recycle()
+        }
+    }
+
+    private fun imageGestures(context: ContextThemeWrapper, client: Client, path: String, preview: Bitmap) {
+        val link = "![Image]($path \"width=50%\")"
+        val original = "Before 🌊\n\n$link\n\nAfter"
+        var text = original
+        var edits = 0
+        val page = MarkdownEditor(context, text, client) { text = it; edits++ }
+        fun image(): ImagePreview {
+            val picture = page.descendants().filterIsInstance<ImagePreview>().single()
+            picture.setImageBitmap(preview)
+            page.arrange()
+            return picture
+        }
+        val picture = image()
+        check(picture.width == 512 && picture.height == 256 && picture.left == 256)
+        for (x in listOf(4f, 508f)) for (y in listOf(4f, 252f)) {
+            val end = x + if (x < 256f) -128f else 128f
+            picture.pointer(MotionEvent.ACTION_DOWN, x, y)
+            picture.pointer(MotionEvent.ACTION_MOVE, end, y)
+            page.arrange()
+            check(picture.width == 768 && picture.height == 384 && edits == 0)
+            picture.pointer(MotionEvent.ACTION_CANCEL, end, y)
+            page.arrange()
+            check(picture.width == 512 && text == original && edits == 0)
+        }
+        picture.pointer(MotionEvent.ACTION_DOWN, 508f, 252f)
+        picture.pointer(MotionEvent.ACTION_MOVE, 636f, 252f)
+        picture.pointer(MotionEvent.ACTION_UP, 636f, 252f)
+        check(edits == 1 && text == original.replace("50%", "75%"))
+        val resized = image()
+        resized.pointer(MotionEvent.ACTION_DOWN, 300f, 180f)
+        resized.pointer(MotionEvent.ACTION_MOVE, 300f, 10f)
+        resized.pointer(MotionEvent.ACTION_UP, 300f, 10f)
+        check(edits == 1) // ordinary vertical touch scroll
+        resized.pointer(MotionEvent.ACTION_DOWN, 300f, 180f, mouse = true)
+        resized.pointer(MotionEvent.ACTION_MOVE, 300f, -500f, mouse = true)
+        check(edits == 1)
+        resized.pointer(MotionEvent.ACTION_UP, 300f, -500f, mouse = true)
+        check(edits == 2 && text.startsWith(link.replace("50%", "75%"))) { text }
+        val moved = image()
+        moved.pointer(MotionEvent.ACTION_DOWN, 300f, 180f)
+        check(moved.performLongClick())
+        moved.pointer(MotionEvent.ACTION_MOVE, 300f, 1200f)
+        moved.pointer(MotionEvent.ACTION_UP, 300f, 1200f)
+        check(edits == 3 && text.endsWith(link.replace("50%", "75%"))) { text }
+
+        val cache = MediaPreview().apply { bitmap = preview }
+        var zoom = 0f
+        val row = context.mediaBlock("View image", 75, 1000000, { error("Preview should be reused") },
+            cache = cache) { zoom = it }
+        row.arrange()
+        check(row.descendants().filterIsInstance<ImageView>().single().drawable != null)
+        check(row.performClick() && zoom == 1f)
+        check(row.pointer(MotionEvent.ACTION_SCROLL, 400f, 100f, mouse = true, wheel = 1f, control = true))
+        check(zoom > 1f)
+        var removed = 0
+        for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
+            check(KeyEvent(action, KeyEvent.KEYCODE_FORWARD_DEL).deleteImage { removed++ })
+        }
+        check(removed == 1)
+    }
+
     private fun zoom(context: ContextThemeWrapper, preview: Bitmap) {
         val frame = context.zoomViewer("Picture") { error("Detached view must not fetch data") }
         val image = frame.descendants().filterIsInstance<ImageView>().single()
@@ -675,6 +821,29 @@ class SmokeTest : Instrumentation() {
         check(image.translationX < 0f)
         frame.performClick()
         check(image.scaleX == 1f && image.translationX == 0f)
+        frame.pointer(MotionEvent.ACTION_SCROLL, 600f, 240f, mouse = true, wheel = 1f)
+        check(image.scaleX == 1f)
+        check(frame.pointer(MotionEvent.ACTION_SCROLL, 600f, 240f, mouse = true, wheel = 1f, control = true))
+        check(image.scaleX > 1f && image.scaleX == image.scaleY && image.translationX < 0f)
+        frame.pointer(MotionEvent.ACTION_SCROLL, 600f, 240f, mouse = true, wheel = -20f, control = true)
+        check(image.scaleX == 1f && image.translationX == 0f)
+    }
+
+    private fun diagramClipboard(markdown: String) {
+        val png = checkNotNull(Mobile.copyPNG(markdown))
+        val clip = DiagramClipboard.image(targetContext, png)
+        check(clip.description.hasMimeType("image/png"))
+        val uri = requireNotNull(clip.getItemAt(0).uri)
+        val resolver = targetContext.contentResolver
+        check(resolver.getType(uri) == "image/png")
+        check(resolver.openInputStream(uri)!!.use { it.readBytes() }.contentEquals(png))
+        check(runCatching { resolver.openOutputStream(uri)?.close() }.isFailure)
+        check(runCatching { resolver.openInputStream(uri.buildUpon().appendPath("other").build())?.close() }.isFailure)
+        DiagramClipboard.copied(clip, true)
+        DiagramClipboard.copied(DiagramClipboard.image(targetContext, png), false)
+        check(resolver.getType(uri) == "image/png")
+        DiagramClipboard.copied(android.content.ClipData.newPlainText("note", "Done"), true)
+        check(runCatching { resolver.openInputStream(uri)?.close() }.isFailure)
     }
 
     private fun pictures(client: Client, folder: File) {
@@ -698,6 +867,7 @@ class SmokeTest : Instrumentation() {
         val code = diagram.getJSONArray("Runs").getJSONObject(0).getString("Text")
         check(decodePicture(Mobile.diagram(code), 1_000_000).width > 0)
         check(runCatching { Mobile.diagram("") }.isFailure)
+        diagramClipboard(example)
 
         var failure: Throwable? = null
         var text = "🌊"
@@ -705,6 +875,7 @@ class SmokeTest : Instrumentation() {
             failure = runCatching {
                 val themed = ContextThemeWrapper(targetContext, R.style.AppTheme)
                 zoom(themed, preview)
+                imageGestures(themed, client, path, preview)
                 val page = MarkdownEditor(themed, text, client) { text = it }
                 page.insertImages(listOf(path), page.insertionPoint)
                 check(text.startsWith("🌊\n\n![") && path in text)
@@ -721,6 +892,17 @@ class SmokeTest : Instrumentation() {
                 page.replace(text)
                 fun diagramView() = page.descendants().single { it.contentDescription == "View Mermaid diagram" }
                 check(diagramView().isClickable)
+                fun selectAll(): android.content.ClipData.Item {
+                    val input = page.descendants().filterIsInstance<MarkdownInput>().single()
+                    check(input.onTextContextMenuItem(android.R.id.selectAll))
+                    return requireNotNull(input.selectedClip()).getItemAt(0)
+                }
+                page.restore(false, 0, true)
+                val html = selectAll().htmlText.orEmpty()
+                check("🌊" in html && "data:image/png;base64," in html && path !in html)
+                page.restore(true, 0, true)
+                val sourceClip = selectAll()
+                check(sourceClip.htmlText == null && sourceClip.text == text)
                 page.restore(false, text.indexOf(code), true)
                 val field = page.descendants().filterIsInstance<MarkdownInput>().single()
                 check(code in field.text)
@@ -808,6 +990,8 @@ class SmokeTest : Instrumentation() {
                     val themed = ContextThemeWrapper(targetContext, R.style.AppTheme)
                     passwordFields(themed)
                     inlineEditing(themed)
+                    selection(themed)
+                    actionSpacing(themed)
                     typedStars(themed)
                     checkedTasks(themed)
                     retypeHeading(themed)

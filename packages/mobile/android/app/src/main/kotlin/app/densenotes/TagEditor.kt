@@ -19,7 +19,7 @@ internal class TagEditor(
     private val choices: () -> List<String>,
     private val changed: (JSONArray) -> Unit
 ) : LinearLayout(context) {
-    private val chips = context.row()
+    private val chips = context.actionRow()
     private val scroll = HorizontalScrollView(context).apply {
         isHorizontalScrollBarEnabled = false
         addView(chips)
@@ -29,6 +29,7 @@ internal class TagEditor(
     val editing get() = dialog != null
 
     init {
+        spaceActions()
         addView(context.button("+ Add tag") { open(null) })
         fill(scroll)
     }
@@ -40,10 +41,9 @@ internal class TagEditor(
             val chip = context.button("#$value") { open(value) }.apply {
                 contentDescription = "Edit tag $value"
                 textSize = 14f
-                minHeight = context.dp(36)
-                background = context.rounded(surface, 18)
+                background = context.rounded(surface, 24)
             }
-            chips.addView(chip, LayoutParams(-2, -2).apply { marginEnd = context.dp(6) })
+            chips.addView(chip)
         }
     }
 

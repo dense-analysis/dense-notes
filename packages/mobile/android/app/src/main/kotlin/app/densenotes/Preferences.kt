@@ -97,11 +97,11 @@ internal class Preferences(private val host: MainActivity, private val settings:
                 }, LayoutParams(host.dp(94), -2).apply { marginStart = host.dp(10) })
             })
             addView(host.label("Choose a private key without a passphrase. The first connection remembers this host.", 14, neutral))
-            addView(host.row().apply { addView(key); addView(removeKey) })
+            addView(host.actionRow().apply { addView(key); addView(removeKey) })
             divider()
             heading("Google Drive backup", drive)
             addView(host.label("Select Drive in the file picker and save a ZIP for this device. Backups update automatically. Notes still work if a backup fails.", 14, neutral))
-            addView(host.row().apply { addView(backup); addView(disable) })
+            addView(host.actionRow().apply { addView(backup); addView(disable) })
             divider()
             addView(host.row().apply {
                 pad(0, 12)
@@ -113,12 +113,14 @@ internal class Preferences(private val host: MainActivity, private val settings:
                 addView(host.label("days", 15).apply { pad(8, 0) })
             })
             divider()
-            addView(forget)
-            addView(export)
-            divider()
-            addView(host.button("Credits and license") {
-                AlertDialog.Builder(host).setTitle("Credits and license")
-                    .setMessage(Mobile.credits()).setPositiveButton("Close", null).show()
+            addView(host.column().apply {
+                spaceActions()
+                addView(forget)
+                addView(export)
+                addView(host.button("Credits and license") {
+                    AlertDialog.Builder(host).setTitle("Credits and license")
+                        .setMessage(Mobile.credits()).setPositiveButton("Close", null).show()
+                })
             })
         }
         fill(ScrollView(host).apply { addView(fields) })

@@ -117,7 +117,7 @@ internal class Editor(
             body.switchMode()
             mode.text = modeLabel()
         }
-        addView(host.row().apply {
+        addView(host.actionRow().apply {
             pad(4, 4)
             addView(host.icon(R.drawable.ic_arrow_left, "Back to notes", host::goBack))
             fill(host.column().apply { addView(status); addView(progress) })

@@ -1,12 +1,17 @@
 package app.densenotes
 
 import android.annotation.SuppressLint
+import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
+import android.text.Editable
+import android.text.Html
 import android.text.InputFilter
+import android.text.TextUtils
+import android.text.TextWatcher
 import android.text.SpannableString
 import android.text.SpannableStringBuilder
 import android.text.Spanned
@@ -34,11 +39,20 @@ import android.widget.TextView
 import mobile.Mobile
 import org.json.JSONArray
 import org.json.JSONObject
+import java.text.BreakIterator
 
 // Convert semantic HTML via the same parser as desktop. Drop style spans from IMEs and drag/drop.
 internal class MarkdownInput(context: Context) : EditText(context) {
     var enter: (() -> Boolean)? = null
     private var rich: InlineEditing? = null
+    var document: MarkdownEditor? = null
+    var listPrefix: (() -> String)? = null
+    var selectedNote: String? = null
+        private set(value) {
+            if (field === value) return
+            field = value
+            document?.invalidate()
+        }
     var pasting = false
         private set
 
@@ -59,9 +73,22 @@ internal class MarkdownInput(context: Context) : EditText(context) {
     override fun onSelectionChanged(selStart: Int, selEnd: Int) {
         super.onSelectionChanged(selStart, selEnd)
         if (selStart != 0 || selEnd != 0) rich?.resetHeadingSequence()
+        if (selectedNote != null && (selStart != 0 || selEnd != length())) selectedNote = null
+    }
+
+    override fun onKeyShortcut(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_A && event.hasModifiers(KeyEvent.META_CTRL_ON))
+            return onTextContextMenuItem(android.R.id.selectAll)
+        return super.onKeyShortcut(keyCode, event)
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (event.hasNoModifiers() && selectedNote != null) {
+            when (keyCode) {
+                KeyEvent.KEYCODE_DEL, KeyEvent.KEYCODE_FORWARD_DEL -> return replaceNote("")
+                KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> return replaceNote("\n")
+            }
+        }
         if (keyCode == KeyEvent.KEYCODE_DEL && event.hasNoModifiers() && rich?.clearHeading() == true) return true
         if ((keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER) &&
             event.hasNoModifiers() && enter?.invoke() == true) return true
@@ -74,16 +101,19 @@ internal class MarkdownInput(context: Context) : EditText(context) {
         val connection = super.onCreateInputConnection(outAttrs) ?: return null
         return object : InputConnectionWrapper(connection, false) {
             override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
+                if (selectedNote != null && beforeLength + afterLength > 0) return replaceNote("")
                 if (beforeLength == 1 && afterLength == 0 && rich?.clearHeading() == true) return true
                 return super.deleteSurroundingText(beforeLength, afterLength)
             }
 
             override fun deleteSurroundingTextInCodePoints(beforeLength: Int, afterLength: Int): Boolean {
+                if (selectedNote != null && beforeLength + afterLength > 0) return replaceNote("")
                 if (beforeLength == 1 && afterLength == 0 && rich?.clearHeading() == true) return true
                 return super.deleteSurroundingTextInCodePoints(beforeLength, afterLength)
             }
 
             override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean {
+                if (selectedNote != null && text != null) return replaceNote(text.toString())
                 if (text?.toString() == "\n") {
                     finishComposingText()
                     if (enter?.invoke() == true) return true
@@ -95,7 +125,25 @@ internal class MarkdownInput(context: Context) : EditText(context) {
 
     init {
         showCaret()
-        setOnFocusChangeListener { _, _ -> rich?.resetHeadingSequence() }
+        setOnFocusChangeListener { _, focused ->
+            rich?.resetHeadingSequence()
+            if (!focused) selectedNote = null
+        }
+        // Physical keys and composing keyboards can edit the Editable
+        // directly. Handle whole-note replacement before the block watcher.
+        addTextChangedListener(object : TextWatcher {
+            private var replacing: String? = null
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {
+                replacing = selectedNote?.takeIf { start == 0 && count == s?.length }
+                selectedNote = null
+            }
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable) {
+                val snapshot = replacing ?: return
+                replacing = null
+                document?.replaceSelectedNote(this@MarkdownInput, snapshot, s.toString())
+            }
+        })
         filters = arrayOf(InputFilter { text, start, end, _, _, _ ->
             if (text !is Spanned) return@InputFilter null
             // Dropping the IME's composing spans can duplicate words while typing.
@@ -109,7 +157,77 @@ internal class MarkdownInput(context: Context) : EditText(context) {
         })
     }
 
+    fun selectWord() {
+        if (length() == 0) return
+        val word = BreakIterator.getWordInstance().apply { setText(this@MarkdownInput.text.toString()) }
+        var at = selectionEnd.coerceIn(0, length() - 1)
+        if (at > 0 && text[at].isWhitespace()) at--
+        val from = word.preceding(at + 1).coerceAtLeast(0)
+        val to = word.following(at).takeIf { it > from } ?: length()
+        setSelection(from, to)
+        post {
+            if (isAttachedToWindow && isFocused && selectionStart == from && selectionEnd == to) {
+                performLongClick()
+                setSelection(from, to)
+            }
+        }
+    }
+
+    private fun replaceNote(value: String): Boolean {
+        val snapshot = selectedNote ?: return false
+        selectedNote = null
+        document?.replaceSelectedNote(this, snapshot, value)
+        return true
+    }
+
+    fun selectedClip(): ClipData? {
+        val from = minOf(selectionStart, selectionEnd)
+        val to = maxOf(selectionStart, selectionEnd)
+        val note = selectedNote
+        if (note != null && note != document?.noteText) return null
+        if (from < 0 || from == to && note == null) return null
+        val visible = text.substring(from, to)
+        val label = "Dense Notes"
+        val clip = if (document?.markdown == true) ClipData.newPlainText(label, visible) else {
+            val source = note ?: rich?.selection(from, to)?.let { selected ->
+                if (from == 0 && to == length()) listPrefix?.invoke().orEmpty() + selected else selected
+            }
+            if (source != null && source.contains("mermaid", ignoreCase = true)) {
+                val image = Mobile.copyPNG(source)
+                if (image != null && image.isNotEmpty()) return DiagramClipboard.image(context, image)
+            }
+            val html = if (source != null) Mobile.copyHTML(source)
+                else "<pre><code>" + TextUtils.htmlEncode(visible) + "</code></pre>"
+            val plain = if (note == null) visible else Html.fromHtml(html, Html.FROM_HTML_MODE_COMPACT)
+                .toString().trimEnd('\n')
+            ClipData.newHtmlText(label, plain, html)
+        }
+        return clip.sensitive()
+    }
+
+    fun copySelection(cut: Boolean, write: (ClipData) -> Boolean): Boolean {
+        val clip = selectedClip() ?: return false
+        val from = minOf(selectionStart, selectionEnd)
+        val to = maxOf(selectionStart, selectionEnd)
+        if (!write(clip)) return false
+        if (cut) {
+            if (!replaceNote("")) text.delete(from, to)
+        } else {
+            selectedNote = null
+            setSelection(to)
+        }
+        return true
+    }
+
     override fun onTextContextMenuItem(id: Int): Boolean {
+        if (id == android.R.id.selectAll && document?.markdown == false) {
+            selectAll()
+            selectedNote = document?.noteText
+            return true
+        }
+        if (id == android.R.id.copy || id == android.R.id.cut) {
+            return copySelection(id == android.R.id.cut, context::copyToClipboard)
+        }
         if (id != android.R.id.paste && id != android.R.id.pasteAsPlainText)
             return super.onTextContextMenuItem(id)
         val clip = context.getSystemService(ClipboardManager::class.java).primaryClip ?: return false
@@ -133,7 +251,7 @@ internal class MarkdownInput(context: Context) : EditText(context) {
 
     fun insertMarkdown(markdown: String) {
         val content = markdown.replace("\r\n", "\n")
-        if (content.isEmpty()) return
+        if (content.isEmpty() || replaceNote(content)) return
         val a = selectionStart.coerceAtLeast(0)
         val b = selectionEnd.coerceAtLeast(0)
         asPaste { text.replace(minOf(a, b), maxOf(a, b), content) }
@@ -189,7 +307,9 @@ private fun Context.richText(
         setLineSpacing(0f, 1.15f)
         var release = -1
         setOnTouchListener { _, event ->
-            if (event.actionMasked == MotionEvent.ACTION_UP) release = getOffsetForPosition(event.x, event.y)
+            if (event.actionMasked == MotionEvent.ACTION_DOWN || event.actionMasked == MotionEvent.ACTION_UP)
+                release = getOffsetForPosition(event.x, event.y)
+            if (event.actionMasked == MotionEvent.ACTION_CANCEL) release = -1
             false
         }
         setOnClickListener {
@@ -203,9 +323,14 @@ private fun Context.richText(
                 edit(if (run == null) 0 else run.second + offset - run.first)
             }
         }
-        // A paragraph consisting entirely of a link must still be editable.
-        if (value.getSpans(0, value.length, URLSpan::class.java).isNotEmpty()) {
-            setOnLongClickListener { edit(starts.first().second); true }
+        // Long press edits even an all-link paragraph, without following it.
+        setOnLongClickListener {
+            val owner = generateSequence(parent) { it.parent }.filterIsInstance<MarkdownEditor>().firstOrNull()
+            val offset = release.coerceIn(0, value.length)
+            val run = starts.lastOrNull { it.first <= offset }
+            edit(if (run == null) 0 else run.second + offset - run.first)
+            owner?.selectWord()
+            true
         }
     }
 }

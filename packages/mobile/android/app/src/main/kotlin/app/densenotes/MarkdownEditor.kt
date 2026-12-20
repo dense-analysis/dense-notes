@@ -2,6 +2,8 @@ package app.densenotes
 
 import android.app.AlertDialog
 import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.Typeface
 import android.os.Build
@@ -38,7 +40,11 @@ internal class MarkdownEditor(
     private var tableEnd = 0
     private var removal: AlertDialog? = null
     private var viewer: AlertDialog? = null
-    private val dropPoints = mutableListOf<() -> Int>()
+    private var previews = mutableMapOf<Pair<String, Int>, MediaPreview>()
+    private data class Bounds(val start: Int, val end: Int = start)
+    private val dropPoints = mutableListOf<() -> Bounds>()
+    private var insertionLine: Int? = null
+    private val insertionPaint = Paint().apply { color = blue; strokeWidth = context.dp(3).toFloat() }
     val insertionPoint get() = when {
         tableCell != null -> tableEnd
         active != null -> caret
@@ -113,9 +119,67 @@ internal class MarkdownEditor(
         getLocationInWindow(target)
         val y = event.y + origin[1] - target[1]
         for (i in dropPoints.indices) {
-            if (y <= getChildAt(i).bottom) return dropPoints[i]()
+            if (y <= getChildAt(i).bottom) return dropPoints[i]().end
         }
         return source.length
+    }
+
+    val noteText get() = source
+
+    fun selectWord() = active?.selectWord()
+
+    fun replaceSelectedNote(field: MarkdownInput, snapshot: String, value: String) {
+        if (field !== active || snapshot != source) return
+        update(value)
+        display(value.length)
+    }
+
+    override fun dispatchDraw(canvas: Canvas) {
+        super.dispatchDraw(canvas)
+        if (active?.selectedNote != null) canvas.drawColor(0x33086dd6)
+        insertionLine?.toFloat()?.let { canvas.drawLine(0f, it, width.toFloat(), it, insertionPaint) }
+    }
+
+    // Match the indicator to an actual source boundary. Never split a
+    // picture, a table cell, or a diagram at the pointer's pixel position.
+    private fun imageDrop(y: Float): Pair<Int, Int> {
+        for (i in dropPoints.indices) {
+            val view = getChildAt(i)
+            if (y <= view.top + view.height / 2f) return dropPoints[i]().start to view.top
+            if (y <= view.bottom) return dropPoints[i]().end to view.bottom
+        }
+        return source.length to getChildAt(dropPoints.lastIndex).bottom
+    }
+
+    private fun imageEdits(from: Int): ImageEdits {
+        val snapshot = source
+        fun commit(edit: String): Boolean {
+            if (source != snapshot) {
+                context.message("The note changed. Review the image and try again.")
+                return false
+            }
+            val result = JSONObject(edit)
+            val text = result.getString("Text")
+            if (text == source) return false
+            remembered = result.getInt("Start")
+            update(text)
+            display()
+            return true
+        }
+        return ImageEdits(resize = { percent ->
+            commit(Mobile.resizeImage(snapshot, from.toLong(), percent.toLong()))
+        }, move = { y, finish ->
+            val target = if (y == null || dropPoints.isEmpty()) null else imageDrop(y)
+            insertionLine = if (finish || source != snapshot) null else target?.second
+            invalidate()
+            if (finish && target != null) {
+                commit(Mobile.moveImage(snapshot, from.toLong(), target.first.toLong()))
+            } else if (insertionLine != null && y != null) {
+                val margin = context.dp(28)
+                val at = y.toInt().coerceIn(0, height)
+                requestRectangleOnScreen(Rect(0, at - margin, width, at + margin), true)
+            }
+        })
     }
 
     fun insertImages(paths: List<String>, offset: Int) {
@@ -155,7 +219,7 @@ internal class MarkdownEditor(
         val count = if (append && lines.isNotEmpty()) lines.size - 1 else lines.size
         fun blanks(first: Int, end: Int) {
             if (first >= end) return
-            dropPoints.add { current(lines[first]) }
+            dropPoints.add { Bounds(current(lines[first])) }
             addView(context.blankLines(end - first) { display(current(lines[first + it])) }, LayoutParams(-1, -2))
         }
         if (cursor == null) {
@@ -163,7 +227,7 @@ internal class MarkdownEditor(
         } else {
             val at = lines.indexOfLast { it <= cursor }.coerceAtLeast(0)
             blanks(0, at)
-            dropPoints.add { cursor }
+            dropPoints.add { Bounds(cursor) }
             input(cursor, cursor, cursor)
             blanks(at + 1, count)
         }
@@ -174,6 +238,7 @@ internal class MarkdownEditor(
         deferredBlockBreak = false
         tableCell = null
         formatting.normal()
+        insertionLine = null
         dropPoints.clear()
         removeAllViews()
         val blocks = if (markdown || source.isBlank()) JSONArray() else JSONArray(Mobile.parse(source))
@@ -181,18 +246,25 @@ internal class MarkdownEditor(
         // paragraph. Leave scroll room when a field replaces that space.
         setPadding(0, context.dp(12), 0, context.dp(if (append || blocks.length() == 0) 80 else 12))
         if (blocks.length() == 0) {
+            if (source.isBlank()) previews.clear()
             input(0, source.length, cursor, full = true)
             return
         }
 
         // Siblings keep their original parsed offsets while the user types.
         // Adjust only offsets following the live edit before resolving a tap.
+        val previousPreviews = previews
+        previews = mutableMapOf()
         val parsedLength = source.length
         val pictures = (0 until blocks.length()).count {
             val kind = blocks.getJSONObject(it).getString("Kind")
             kind == "image" || kind == "mermaid"
         }
         val pixels = (8_000_000 / pictures.coerceAtLeast(1)).coerceIn(1, 1_048_576)
+        fun cached(key: String): MediaPreview {
+            val id = key to pixels
+            return previews.getOrPut(id) { previousPreviews[id] ?: MediaPreview() }
+        }
         // The append field starts at the last block's end. Shifting that
         // boundary would include the new paragraph when removing an image.
         fun current(offset: Int) = if (!append && active != null && offset >= activeEnd)
@@ -222,14 +294,15 @@ internal class MarkdownEditor(
             val beforeBlock = index == focus && target == null &&
                 (kind == "image" && client != null || kind == "table" && cursor == start)
             if (beforeBlock) {
-                dropPoints.add { start }
+                dropPoints.add { Bounds(start) }
                 input(start, start, start, beforeBlock = true)
             }
-            dropPoints.add { current(end).coerceIn(0, source.length) }
+            dropPoints.add { Bounds(current(start), current(end).coerceIn(0, source.length)) }
             if (kind == "image" && client != null) {
                 val path = block.getString("Image")
                 val width = block.getInt("Width")
-                addView(context.mediaBlock("View image", width, pixels, { client.thumbnail(path) }) {
+                addView(context.mediaBlock("View image", width, pixels, { client.thumbnail(path) },
+                    begin = { imageEdits(current(start)) }, cache = cached("image/$path")) { zoom ->
                     val snapshot = source
                     val from = current(start)
                     val to = current(end)
@@ -242,10 +315,7 @@ internal class MarkdownEditor(
                         update(text)
                         display()
                     }
-                    viewer = context.mediaDialog("Image", width, { client.image(path) }, resize = {
-                        val edit = JSONObject(Mobile.resizeImage(snapshot, from.toLong(), it.toLong()))
-                        commit(edit.getString("Text"))
-                    }, remove = {
+                    viewer = context.mediaDialog("Image", zoom, { client.image(path) }, remove = {
                         removal = AlertDialog.Builder(context).setTitle("Remove image from this note?")
                             .setNegativeButton("Cancel", null)
                             .setOnDismissListener { removal = null }
@@ -260,10 +330,11 @@ internal class MarkdownEditor(
                 val render = { Mobile.diagram(diagram) }
                 val offset = run.getInt("Start").coerceIn(start, end)
                 val edit = { display(current(offset)) }
-                addView(context.mediaBlock("View Mermaid diagram", 100, pixels, render, diagram, edit) {
+                addView(context.mediaBlock("View Mermaid diagram", 100, pixels, render, diagram, edit,
+                    cache = cached("mermaid/$diagram")) { zoom ->
                     val snapshot = source
                     val position = current(offset)
-                    viewer = context.mediaDialog("Mermaid diagram", 100, render, edit = {
+                    viewer = context.mediaDialog("Mermaid diagram", zoom, render, edit = {
                         if (source == snapshot && isAttachedToWindow) display(position)
                     })
                 })
@@ -334,6 +405,7 @@ internal class MarkdownEditor(
         activeStart = start + separator.length
         activeEnd = end
         val field = MarkdownInput(context).apply {
+            document = this@MarkdownEditor
             background = null
             pad(0, 0)
             setTextColor(ink)
@@ -347,6 +419,7 @@ internal class MarkdownEditor(
             textSize = if (markdown || literal) 16f else 17f
             minLines = if (full) 5 else 1
             enter = { active === this && applyFormat("enter") }
+            if (block != null) listPrefix = { source.substring(block.getInt("Start"), start) }
             bind(source.substring(start, end), (cursor ?: remembered) - start, !markdown && !literal,
                 headings = block == null) { raw ->
                 if (active === this) {
@@ -368,6 +441,7 @@ internal class MarkdownEditor(
                 field.showTaskCompletion(isChecked)
                 setOnClickListener {
                     field.showTaskCompletion(isChecked)
+                    if (field.selectedNote != null) field.setSelection(field.length())
                     update(Mobile.toggle(source, block.getLong("Offset")))
                 }
             })
@@ -438,6 +512,7 @@ internal class MarkdownEditor(
         val before = source.substring(0, start)
         val after = source.substring(end)
         val field = MarkdownInput(context).apply {
+            document = this@MarkdownEditor
             setSingleLine(true)
             imeOptions = EditorInfo.IME_ACTION_NEXT
             textSize = 15f

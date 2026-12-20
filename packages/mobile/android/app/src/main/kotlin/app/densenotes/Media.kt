@@ -8,19 +8,22 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.ImageDecoder
 import android.net.Uri
+import android.os.Handler
 import android.view.GestureDetector
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.SeekBar
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.util.concurrent.Executors
+import kotlin.concurrent.thread
 import kotlin.math.max
+import kotlin.math.pow
 import kotlin.math.sqrt
 
 internal const val IMAGE = 4
@@ -54,15 +57,27 @@ internal fun decodePicture(data: ByteArray, pixels: Int): Bitmap =
         decoder.setTargetSize(max(1, (size.width / ratio).toInt()), max(1, (size.height / ratio).toInt()))
     }
 
+// Shared by identical previews in one open note only. An in-flight decode
+// can finish after its old row detaches and still serve the replacement row.
+internal class MediaPreview {
+    @Volatile var bitmap: Bitmap? = null
+}
+
 private fun ImageView.load(
-    pixels: Int, data: () -> ByteArray, loaded: () -> Unit = {}, failed: () -> Unit
+    pixels: Int, data: () -> ByteArray, cache: MediaPreview? = null, loaded: () -> Unit = {}, failed: () -> Unit
 ) {
+    cache?.bitmap?.let {
+        setImageBitmap(it)
+        return
+    }
     // A source change can detach this view while it is awaiting a decode.
     addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
         private var task: java.util.concurrent.Future<*>? = null
         override fun onViewAttachedToWindow(v: View) {
             task = decoder.submit {
-                val bitmap = runCatching { decodePicture(data(), pixels) }.getOrNull()
+                val bitmap = runCatching {
+                    cache?.bitmap ?: decodePicture(data(), pixels).also { cache?.bitmap = it }
+                }.getOrNull()
                 post {
                     if (isAttachedToWindow) {
                         if (bitmap == null) failed() else {
@@ -81,9 +96,11 @@ private fun ImageView.load(
 
 internal fun Context.mediaBlock(
     description: String, width: Int, pixels: Int, data: () -> ByteArray,
-    fallback: String? = null, edit: (() -> Unit)? = null, open: () -> Unit
+    fallback: String? = null, edit: (() -> Unit)? = null, begin: (() -> ImageEdits)? = null,
+    cache: MediaPreview? = null, open: (Float) -> Unit
 ): View {
-    val preview = ImageView(this).apply {
+    val preview = if (begin == null) ImageView(this) else ImagePreview(this, width, begin)
+    preview.apply {
         adjustViewBounds = true
         scaleType = ImageView.ScaleType.FIT_CENTER
         minimumHeight = dp(48)
@@ -91,8 +108,13 @@ internal fun Context.mediaBlock(
     return row().apply {
         contentDescription = description
         weightSum = 100f
-        setOnClickListener { open() }
-        preview.load(pixels, data) {
+        gravity = Gravity.CENTER
+        setOnClickListener { open(1f) }
+        if (begin != null) imageActions(width, begin)
+        setOnGenericMotionListener { _, event ->
+            event.controlZoom { open(it.coerceIn(1f, 8f)) }
+        }
+        preview.load(pixels, data, cache) {
             removeView(preview)
             contentDescription = null
             val message = if (fallback == null) "Image unavailable · tap for options"
@@ -105,12 +127,22 @@ internal fun Context.mediaBlock(
     }
 }
 
+private fun MotionEvent.controlZoom(zoom: (Float) -> Unit): Boolean {
+    if (action != MotionEvent.ACTION_SCROLL || metaState and KeyEvent.META_CTRL_ON == 0) return false
+    val delta = getAxisValue(MotionEvent.AXIS_VSCROLL)
+    if (delta == 0f) return false
+    zoom(1.25f.pow(delta))
+    return true
+}
+
 @SuppressLint("ClickableViewAccessibility")
-internal fun Context.zoomViewer(description: String, load: () -> ByteArray): FrameLayout {
+internal fun Context.zoomViewer(description: String, initialZoom: Float = 1f, load: () -> ByteArray): FrameLayout {
     val frame = FrameLayout(this).apply { setBackgroundColor(Color.WHITE); minimumHeight = dp(160) }
     val image = ImageView(this).apply {
         contentDescription = description
         scaleType = ImageView.ScaleType.FIT_CENTER
+        scaleX = initialZoom
+        scaleY = initialZoom
     }
     frame.addView(image)
     val loading = label("Loading…", 15, neutral).apply { gravity = Gravity.CENTER }
@@ -129,12 +161,18 @@ internal fun Context.zoomViewer(description: String, load: () -> ByteArray): Fra
         image.translationX = x.coerceIn(-dx, dx)
         image.translationY = y.coerceIn(-dy, dy)
     }
+    fun zoomAt(factor: Float, x: Float, y: Float) {
+        val scale = (image.scaleX * factor).coerceIn(1f, 8f)
+        val change = scale / image.scaleX - 1
+        transform(scale, image.translationX + change * (frame.width / 2f - x + image.translationX),
+            image.translationY + change * (frame.height / 2f - y + image.translationY))
+    }
+    frame.setOnGenericMotionListener { _, event ->
+        event.controlZoom { zoomAt(it, event.x, event.y) }
+    }
     val pinch = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
         override fun onScale(detector: ScaleGestureDetector): Boolean {
-            val scale = (image.scaleX * detector.scaleFactor).coerceIn(1f, 8f)
-            val change = scale / image.scaleX - 1
-            transform(scale, image.translationX + change * (frame.width / 2f - detector.focusX + image.translationX),
-                image.translationY + change * (frame.height / 2f - detector.focusY + image.translationY))
+            zoomAt(detector.scaleFactor, detector.focusX, detector.focusY)
             return true
         }
     })
@@ -166,33 +204,38 @@ internal fun Context.zoomViewer(description: String, load: () -> ByteArray): Fra
     return frame
 }
 
+internal fun KeyEvent.deleteImage(remove: () -> Unit): Boolean {
+    if (!hasNoModifiers() || keyCode != KeyEvent.KEYCODE_FORWARD_DEL && keyCode != KeyEvent.KEYCODE_DEL) return false
+    if (action == KeyEvent.ACTION_UP && !isCanceled) remove()
+    return true
+}
+
 internal fun Context.mediaDialog(
-    description: String, width: Int, data: () -> ByteArray,
-    edit: (() -> Unit)? = null, resize: ((Int) -> Unit)? = null, remove: (() -> Unit)? = null
+    description: String, zoom: Float, data: () -> ByteArray,
+    edit: (() -> Unit)? = null, remove: (() -> Unit)? = null
 ): AlertDialog {
     val content = column()
-    content.fill(zoomViewer(description, data))
+    val rendered by lazy(data)
+    content.fill(zoomViewer(description, zoom) { if (edit != null) rendered else data() })
     val dialog = AlertDialog.Builder(this).setView(content).setNegativeButton("Close", null)
-    if (edit != null) dialog.setPositiveButton("Edit source") { _, _ -> edit() }
-    if (resize != null) {
-        val size = label(getString(R.string.note_width, width), 15)
-        val slider = SeekBar(this).apply {
-            contentDescription = "Width relative to note"
-            min = 1
-            max = 100
-            progress = width
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(view: SeekBar, value: Int, user: Boolean) {
-                    size.text = getString(R.string.note_width, value)
+    if (edit != null) {
+        dialog.setPositiveButton("Edit source") { _, _ -> edit() }
+        dialog.setNeutralButton("Copy image") { _, _ ->
+            thread(name = "Copy Mermaid diagram") {
+                val png = runCatching { rendered }.getOrNull()
+                Handler(mainLooper).post {
+                    if (png == null) message("Couldn't copy this diagram.")
+                    else copyToClipboard(DiagramClipboard.image(this, png))
                 }
-                override fun onStartTrackingTouch(view: SeekBar) {}
-                override fun onStopTrackingTouch(view: SeekBar) {}
-            })
+            }
         }
-        content.addView(row().apply { pad(16, 8); addView(size); fill(slider) })
-        dialog.setPositiveButton("Resize") { _, _ -> resize(slider.progress) }
     }
-    if (remove != null) dialog.setNeutralButton("Remove") { _, _ -> remove() }
+    if (remove != null) {
+        dialog.setNeutralButton("Remove") { _, _ -> remove() }
+        dialog.setOnKeyListener { target, _, event ->
+            event.deleteImage { (target as AlertDialog).getButton(AlertDialog.BUTTON_NEUTRAL).performClick() }
+        }
+    }
     return dialog.privateDialog().apply {
         show()
         window?.setLayout(-1, -1)

@@ -40,6 +40,11 @@ internal class InlineEditing(
         (Mobile.inlineOffset(source, offset.toLong(), false).toInt() - prefix).coerceAtLeast(0)
         else offset.coerceIn(0, source.length)
 
+    fun selection(from: Int, to: Int): String {
+        if (from == 0 && to == field.length()) return source
+        return Mobile.inlineSelection(source, (from + prefix).toLong(), (to + prefix).toLong())
+    }
+
     fun resetHeadingSequence() { headingHashes = 0 }
 
     override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {

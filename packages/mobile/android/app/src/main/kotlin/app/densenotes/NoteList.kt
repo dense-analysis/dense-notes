@@ -83,11 +83,13 @@ internal class NoteList(private val host: MainActivity) : FrameLayout(host) {
 
     init {
         val heading = host.column().apply {
+            minimumHeight = host.dp(48)
+            gravity = Gravity.CENTER_VERTICAL
             addView(title)
             addView(status)
             setOnClickListener { chooseView() }
         }
-        val bar = host.row().apply {
+        val bar = host.actionRow().apply {
             pad(4, 8)
             addView(host.icon(R.drawable.ic_menu_open, "Views and tags", ::chooseView))
             fill(heading)
@@ -114,7 +116,7 @@ internal class NoteList(private val host: MainActivity) : FrameLayout(host) {
                 list.setSelection(0)
             }
         }
-        val searchBar = host.row().apply {
+        val searchBar = host.actionRow().apply {
             background = host.rounded(surface)
             setPadding(host.dp(12), 0, 0, 0)
             addView(ImageView(host).apply {
@@ -126,7 +128,7 @@ internal class NoteList(private val host: MainActivity) : FrameLayout(host) {
         }
         addView(host.column().apply {
             addView(bar)
-            addView(searchBar, LinearLayout.LayoutParams(-1, host.dp(44)).apply {
+            addView(searchBar, LinearLayout.LayoutParams(-1, host.dp(48)).apply {
                 setMargins(host.dp(16), 0, host.dp(16), host.dp(12))
             })
             divider()

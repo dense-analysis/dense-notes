@@ -42,6 +42,18 @@ internal fun Context.rounded(color: Int, radius: Int = 10) = GradientDrawable().
 internal fun Context.column() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 internal fun Context.row() = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
 
+// Keep 8dp between visible controls, including when a neighbor is hidden.
+internal fun LinearLayout.spaceActions() {
+    val gap = context.dp(8)
+    dividerDrawable = GradientDrawable().apply {
+        setColor(Color.TRANSPARENT)
+        setSize(gap, gap)
+    }
+    showDividers = LinearLayout.SHOW_DIVIDER_MIDDLE
+}
+
+internal fun Context.actionRow() = row().apply { spaceActions() }
+
 internal fun LinearLayout.fill(child: View) {
     val horizontal = orientation == LinearLayout.HORIZONTAL
     addView(child, LinearLayout.LayoutParams(if (horizontal) 0 else MATCH_PARENT, if (horizontal) WRAP_CONTENT else 0, 1f))
@@ -106,6 +118,7 @@ internal fun Context.icon(image: Int, description: String, action: () -> Unit) =
 
 internal fun Context.button(title: String, click: () -> Unit) = label(title, 16, blue, true).apply {
     gravity = Gravity.CENTER
+    minWidth = dp(48)
     minHeight = dp(48)
     pad(12, 0)
     background = RippleDrawable(android.content.res.ColorStateList.valueOf(0x22086dd6), null, ColorDrawable(ink))

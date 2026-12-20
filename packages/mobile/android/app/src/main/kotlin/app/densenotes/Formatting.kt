@@ -60,7 +60,7 @@ internal class Grid(val source: String, data: JSONObject) {
 
 // Keep the primary actions reachable above the keyboard even on small screens.
 internal class Formatting(private val context: Context, private val apply: (String) -> Unit) {
-    private val row = context.row()
+    private val row = context.actionRow()
     val view = HorizontalScrollView(context).apply {
         isHorizontalScrollBarEnabled = false
         addView(row)
@@ -70,7 +70,6 @@ internal class Formatting(private val context: Context, private val apply: (Stri
         val button = context.button(label) { apply(action) }
         button.contentDescription = description
         button.tooltipText = description
-        button.minWidth = context.dp(48)
         button.pad(8, 0)
         row.addView(button)
         return button

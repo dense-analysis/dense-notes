@@ -1,4 +1,6 @@
 <resources>
     <item name="password" type="id" />
     <item name="confirm_password" type="id" />
+    <item name="image_narrower" type="id" />
+    <item name="image_wider" type="id" />
 </resources>
