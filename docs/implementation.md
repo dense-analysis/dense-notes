@@ -225,6 +225,23 @@ selected document and replaces its contents through the system
 provider. Neither client reads a backup into the sync process. See
 [manual recovery](sync.md#restore-a-zip-safely) for the restore procedure.
 
+## Plaintext export
+
+[Export](../packages/notebook/export.go) runs only on a user's explicit
+request. It takes a snapshot of note metadata and references to immutable
+text under the notebook lock, then releases the lock. It writes a single
+ZIP directly to the selected destination. Each entry gets the usual front
+matter and a Markdown body copied in chunks of at most 32 KiB. ZIP entry
+metadata and the list of notes grow with the note count. The app never
+stages an extracted folder or a second ZIP. Edits made during the export
+belong to the next snapshot.
+
+Desktop creates a new file exclusively and requests mode `0600` on Unix.
+Android writes through the document provider in bounded chunks and keeps
+no persistent access grant for exports. Both report progress by note.
+The [export guide](sync.md#export-all-notes-as-plaintext) covers contents,
+privacy and recovery.
+
 ## Linux packaging
 
 The app sets the Wayland application ID to `app.densenotes`. On first

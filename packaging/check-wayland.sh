@@ -15,8 +15,12 @@ export DENSE_NOTES_HOME="$work/book" XDG_DATA_HOME="$work/data"
 export WAYLAND_DISPLAY=dense-test XDG_SESSION_TYPE=wayland
 export LIBGL_ALWAYS_SOFTWARE=1
 cleanup() {
-    if [ -n "${app:-}" ]; then kill "$app" 2>/dev/null || true; fi
-    if [ -n "${compositor:-}" ]; then kill "$compositor" 2>/dev/null || true; fi
+    # Let Fyne flush preferences before removing its configuration directory.
+    for pid in "${app:-}" "${compositor:-}"; do
+        [ -n "$pid" ] || continue
+        kill "$pid" 2>/dev/null || true
+        wait "$pid" 2>/dev/null || true
+    done
     rm -rf "$work"
 }
 trap cleanup EXIT
@@ -38,7 +42,7 @@ weston --backend=x11-backend.so --socket="$WAYLAND_DISPLAY" \
     --width=1400 --height=900 --idle-time=0 >"$work/weston.log" 2>&1 &
 compositor=$!
 wait_for test -S "$work/$WAYLAND_DISPLAY"
-WAYLAND_DEBUG=client DISPLAY='' "out/DenseNotes-$(uname -m).AppImage" \
+TMPDIR="$work" WAYLAND_DEBUG=client DISPLAY='' "out/DenseNotes-$(uname -m).AppImage" \
     --appimage-extract-and-run >"$work/client.log" 2>&1 &
 app=$!
 wait_for grep -Fq 'set_app_id("app.densenotes")' "$work/client.log"

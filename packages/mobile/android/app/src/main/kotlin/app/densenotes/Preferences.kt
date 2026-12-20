@@ -16,6 +16,7 @@ import java.io.File
 
 private const val KEY = 1
 private const val DRIVE = 2
+private const val EXPORT = 3
 
 internal class Preferences(private val host: MainActivity, private val settings: JSONObject) : LinearLayout(host) {
     private val client: Client = host.client
@@ -46,6 +47,14 @@ internal class Preferences(private val host: MainActivity, private val settings:
     private val disable = host.button("Turn off") {
         replace("Drive", "")
         labels()
+    }
+    private val export = host.button(host.getString(R.string.export_plaintext)) {
+        AlertDialog.Builder(host).setTitle("Export all notes without encryption?")
+            .setMessage("Anyone with this ZIP can read every note, including archived notes and notes in Trash. " +
+                "Choose a secure location for this one-time export.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Choose file") { _, _ -> pick(EXPORT, Intent.ACTION_CREATE_DOCUMENT, "application/zip") }
+            .show()
     }
 
     init {
@@ -96,6 +105,8 @@ internal class Preferences(private val host: MainActivity, private val settings:
                 addView(host.label("days", 15).apply { pad(8, 0) })
             })
             divider()
+            addView(export)
+            divider()
             addView(host.button("Credits and license") {
                 AlertDialog.Builder(host).setTitle("Credits and license")
                     .setMessage(Mobile.credits()).setPositiveButton("Close", null).show()
@@ -106,6 +117,9 @@ internal class Preferences(private val host: MainActivity, private val settings:
     }
 
     fun refresh(info: JSONObject) {
+        val status = host.export.status
+        export.isEnabled = status == null
+        export.text = status ?: host.getString(R.string.export_plaintext)
         git.text = info.optString("Git")
         drive.text = when {
             original.optString("Drive") == settings.optString("Drive") -> info.optString("Drive")
@@ -172,6 +186,9 @@ internal class Preferences(private val host: MainActivity, private val settings:
             if (request == DRIVE) {
                 putExtra(Intent.EXTRA_TITLE, "Dense Notes.zip")
                 addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+            } else if (request == EXPORT) {
+                putExtra(Intent.EXTRA_TITLE, "Dense Notes plaintext.zip")
+                addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
             }
         }
         try {
@@ -185,6 +202,12 @@ internal class Preferences(private val host: MainActivity, private val settings:
         val resolver = host.contentResolver
         try {
             when (request) {
+                EXPORT -> {
+                    require(uri.toString() !in listOf(original.optString("Drive"), settings.optString("Drive"))) {
+                        "Choose a new ZIP separate from your automatic backup."
+                    }
+                    host.export.start(uri)
+                }
                 KEY -> {
                     val input = resolver.openInputStream(uri) ?: error("Cannot read key")
                     val bytes = input.use {

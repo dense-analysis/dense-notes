@@ -184,6 +184,33 @@ class SmokeTest : Instrumentation() {
         check(JSONObject(client.note("Trash", id)).getString("Text") == "First version")
     }
 
+    private fun plaintextZip(client: Client, folder: File) {
+        val archive = File(folder, "plaintext.zip")
+        val archived = JSONObject(client.create("history")).put("Archived", true).put("Text", "Older note")
+        client.save(archived.toString())
+        val settings = client.settings()
+        val progress = mutableListOf<Long>()
+        val stream = archive.outputStream()
+        stream.use { output ->
+            client.exportTo(output) { done, total ->
+                check(total == 5L)
+                progress.add(done)
+            }
+        }
+        check(progress == (0L..5L).toList())
+        ZipFile(archive).use { zip ->
+            val entries = zip.entries().asSequence().toList()
+            check(entries.size == 5 && entries.all { it.name.startsWith("notes/") && it.name.endsWith(".md") })
+            val files = entries.map { entry -> zip.getInputStream(entry).bufferedReader().use { it.readText() } }
+            check(files.any { it.endsWith("First version") && "\"Trashed\":true" in it })
+            check(files.any { it.endsWith("Older note") && "\"Archived\":true" in it })
+            check(files.any { "Simple text" in it } && files.none { PASSWORD in it })
+        }
+        // A closed destination must propagate its write error across the binding.
+        check(runCatching { client.exportTo(stream) { _, _ -> } }.isFailure)
+        check(client.settings() == settings)
+    }
+
     private fun offlineMarkdown() {
         val credits = Mobile.credits()
         check("Standard Notes" in credits && "Dense Analysis" in credits && "Free Software Foundation" in credits)
@@ -287,6 +314,7 @@ class SmokeTest : Instrumentation() {
                 check(found.length() == 1 && found.getJSONObject(0).getString("Text") == edited)
                 check(JSONObject(reopened.note("All notes", found.getJSONObject(0).getString("ID"))).getString("Text") == edited)
                 conflictResolution(reopened)
+                plaintextZip(reopened, folder)
             } finally {
                 reopened.close()
             }

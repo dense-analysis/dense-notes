@@ -4,6 +4,25 @@ This page records which checks ran for each Dense Notes build and how
 to repeat the checks. See [Build Dense Notes](build.md) for the required
 tools and [How Dense Notes works](implementation.md) for the source history.
 
+## Streaming plaintext export
+
+We tested the [one-time export](sync.md#export-all-notes-as-plaintext)
+with temporary notebooks and synthetic data.
+
+- The shared tests covered duplicate titles, archived and trashed notes,
+  edits during export and recovery with a new password. Both sides of an
+  unresolved conflict were still linked after recovery. Simulating a full
+  destination stopped the writer during the first large note. Retrying
+  succeeded. The mobile binding forwarded write errors and progress.
+- With sixteen 4 MiB bodies, the destination had received 27,873,280 bytes
+  halfway through and 55,780,288 bytes at completion. We read all entries
+  back and checked their CRCs. Go allocated 886,104 bytes during export
+  in this run, excluding the already open notebook. Memory use also
+  depends on the number of entries and the size of their metadata.
+- On Linux we exercised the folder picker and progress display with 101
+  notes. The desktop tests also checked file permissions and protection
+  against overwriting or exporting into the encrypted notes folder.
+
 ## Password encryption and conflict resolution
 
 We used temporary notebooks, loopback SSH repositories and test keys. See

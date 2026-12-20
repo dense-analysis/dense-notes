@@ -40,6 +40,7 @@ internal fun documentBackup(resolver: ContentResolver) = Uploader { target, path
 }
 
 class MainActivity : Activity() {
+    internal val export = PlaintextExport(this)
     internal lateinit var client: Client
         private set
     private lateinit var root: FrameLayout

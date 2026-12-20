@@ -114,6 +114,31 @@ concurrent permanent deletion. You can keep writing offline.
 Copies made by older clients with **(conflict copy)** in their titles lack
 a link to the original. Compare and move those copies to Trash manually.
 
+## Export all notes as plaintext
+
+**Anyone who can open this ZIP can read all your notes.** Choose a private
+destination outside your notebook and any synced folders. The archive
+includes archived notes, notes in Trash and all unresolved versions.
+
+1. Open **Settings → Export plaintext ZIP** and review the warning.
+2. On desktop, select **Choose folder**, pick a destination and choose
+   **Export here**. The app creates a new dated ZIP with a unique suffix.
+   On Android, tap **Choose file** and create a new ZIP in the system
+   document picker. Use a separate location from your automatic backup.
+3. Keep the app open until completion. The export writes one note at a
+   time to the destination. Leave room for the ZIP itself. If a write
+   fails, remove any partial ZIP before trying again.
+
+Each `notes/<uuid>.md` file contains a JSON header between two `---` lines
+followed by the original Markdown. The header includes the title, tags,
+timestamps and note state. IDs keep duplicate titles distinct. There are
+no passwords, settings, SSH keys, Git history or vault header in this ZIP.
+To use the files in Dense Notes again, follow the
+[restore steps](#restore-a-zip-safely) for a plaintext archive and choose
+a password. Protect or remove the plaintext ZIP after use.
+
+This action runs once. Automatic backups continue to use encrypted notes.
+
 ## Optional Google Drive backup
 
 Enable backup separately on each device. Drive failures leave editing and
@@ -178,22 +203,24 @@ files together. Two devices using the same password can have different
 vaults. Avoid editing the files in a text editor, mixing files from two
 devices or resolving Git conflicts by hand.
 
-The ZIP contains the encrypted note files and their vault header. The ZIP
-directory itself is readable. Keys, settings and Git caches stay on the
-device. For an older Git version, extract the whole `notes/` directory
-from one revision into a new folder and follow the review steps below.
+An automatic backup contains the encrypted note files and their vault
+header. The ZIP directory itself is readable. Keys, settings and Git
+caches stay on the device. For an older Git version, extract the whole
+`notes/` directory from one revision into a new folder and follow the
+review steps below.
 
 ### Restore a ZIP safely
 
 1. Download a copy of the ZIP. Keep your current notebook intact. Check the
    archive opens and contains only regular note files and the matching
-   `vault` under `notes/`. Older plaintext backups have no vault header.
-   If it is incomplete, try an earlier backup or Git history.
+   `vault` under `notes/`. Manual plaintext exports and older plaintext
+   backups have no vault header. If an encrypted backup is incomplete,
+   try an earlier backup or Git history.
 2. Extract into a new, empty folder on desktop. For example, create
    `Recovered` in your home folder and verify it contains `notes/` directly.
 3. Launch Dense Notes with `DENSE_NOTES_HOME` pointing to `Recovered`.
-   Unlock with the original password. For a legacy ZIP, set a password to
-   encrypt the extracted notes. Leave Git and Drive off while reviewing.
+   Unlock with the original password. For a plaintext ZIP, set a password
+   to encrypt the extracted notes. Leave Git and Drive off while reviewing.
 4. For individual notes, copy the Markdown bodies into new notes in the
    original notebook using the editor. To keep the recovered notebook
    separate, use a fresh private repository or branch. Connecting to the
@@ -234,7 +261,9 @@ Start-Process .\out\dense-notes.exe -Wait
   that you selected the right repository and branch. For a fresh device
   set up with a different password, preserve its local edits first. Use
   a fresh notebook with the matching password and copy edits through the
-  editor. There is no in-place password change.
+  editor. There is no in-place password change. To start a separate
+  notebook with a new password, [export](#export-all-notes-as-plaintext),
+  restore in a new directory and use a fresh repository.
 - **Cached Git object damaged.** On desktop, close Dense Notes. Move the
   affected `git/<hash>.cache` directory outside the notebook and reopen.
   Keep the corresponding `.base` file for detecting offline changes.

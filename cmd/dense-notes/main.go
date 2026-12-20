@@ -36,6 +36,10 @@ func showNotebook(w fyne.Window, b *notebook.Book) {
 		b.Close()
 	})
 	w.SetCloseIntercept(func() {
+		if ui.exportButton.Disabled() {
+			dialog.ShowInformation("Export in progress", "Wait for the ZIP to finish before closing Dense Notes.", w)
+			return
+		}
 		if ui.retrySave() {
 			w.Close()
 		}
@@ -75,6 +79,7 @@ type notesWindow struct {
 	noMatches, details                     *widget.Label
 
 	pin, modeButton, more, resolve *widget.Button
+	exportButton                   *widget.Button
 	doc                            *document
 	chips, tagBar                  *fyne.Container
 	tagScroll                      *container.Scroll
@@ -82,6 +87,7 @@ type notesWindow struct {
 
 func newWindow(w fyne.Window, b *notebook.Book) *notesWindow {
 	ui := &notesWindow{w: w, book: b, view: "All notes", sortBy: "Modified"}
+	ui.exportButton = widget.NewButtonWithIcon(exportLabel, icon("download"), ui.confirmExport)
 	w.SetPadded(false)
 	ui.side = container.NewStack()
 	ui.middle = ui.noteList()

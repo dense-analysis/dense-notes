@@ -110,7 +110,7 @@ func (ui *notesWindow) settings() {
 		trash,
 		hint(fmt.Sprintf("Minimum %d days. Older notes in Trash are permanently deleted when you save.", notebook.MinTrashDays)),
 		inset(10, 8, 0, 0, widget.NewSeparator()),
-		heading("Local notes", 15, ink),
+		container.NewBorder(nil, nil, heading("Local notes", 15, ink), ui.exportButton),
 	)
 	path := hint(ui.book.Folder())
 	path.Selectable = true

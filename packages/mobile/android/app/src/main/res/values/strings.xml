@@ -1,4 +1,5 @@
 <resources>
+    <string name="export_plaintext">Export plaintext ZIP</string>
     <string name="password_mismatch">The passwords do not match.</string>
     <string name="new_note">New note</string>
     <string name="saving">Saving…</string>

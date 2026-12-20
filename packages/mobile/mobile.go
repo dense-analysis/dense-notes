@@ -21,6 +21,30 @@ func Credits() string { return densenotes.Notice + "\n" + densenotes.License }
 type Uploader interface {
 	Upload(target, path string) error
 }
+
+// ExportSink receives an explicitly requested plaintext ZIP on the caller's
+// worker thread. The document provider owns and closes the output stream.
+type ExportSink interface {
+	WriteChunk(data []byte) error
+	Progress(done, total int64)
+}
+
+type exportWriter struct{ ExportSink }
+
+func (w exportWriter) Write(p []byte) (int, error) {
+	// Bound array copies across the mobile bridge, including large ZIP writes.
+	written := 0
+	for len(p) > 0 {
+		n := min(32*1024, len(p))
+		if err := w.WriteChunk(p[:n]); err != nil {
+			return written, err
+		}
+		written += n
+		p = p[n:]
+	}
+	return written, nil
+}
+
 type Client struct {
 	book *notebook.Book
 	dir  string
@@ -87,6 +111,12 @@ func (c *Client) Resolve(versions, keep string) error {
 		return err
 	}
 	return c.book.Resolve(notes, ids)
+}
+
+func (c *Client) ExportPlaintext(sink ExportSink) error {
+	return c.book.ExportPlaintext(exportWriter{sink}, func(done, total int) {
+		sink.Progress(int64(done), int64(total))
+	})
 }
 
 func (c *Client) Settings() string { return encode(c.book.Settings()) }

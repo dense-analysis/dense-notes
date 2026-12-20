@@ -159,13 +159,20 @@ func validDrive(target string) bool {
 }
 
 // Files contain one JSON mapping (valid YAML) as front matter, then the original Markdown.
-func encode(n Note) []byte {
+func frontMatter(n Note) []byte {
 	// Shadow the body field so the note text appears only below the header.
 	data, _ := json.Marshal(struct {
 		Note
 		Text string `json:",omitempty"`
 	}{Note: n})
-	return []byte("---\n" + string(data) + "\n---\n" + n.Text)
+	header := make([]byte, 0, len(data)+9)
+	header = append(header, "---\n"...)
+	header = append(header, data...)
+	return append(header, "\n---\n"...)
+}
+
+func encode(n Note) []byte {
+	return append(frontMatter(n), n.Text...)
 }
 
 func validID(id string) bool {
