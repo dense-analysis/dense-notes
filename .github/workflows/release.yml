@@ -75,7 +75,7 @@ jobs:
           if ((gcc -dumpmachine) -notmatch '^x86_64-w64-mingw32') {
             throw 'Expected 64-bit MinGW GCC'
           }
-          go build -trimpath -ldflags="-s -w -H windowsgui" -o out/dense-notes.exe ./cmd/dense-notes
+          go run ./packaging/desktop -o out/dense-notes.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $files = 'out/dense-notes.exe', 'LICENSE', 'NOTICE', 'licenses/THIRD-PARTY.txt'
           $zip = "out/release/$env:ASSET_PREFIX-windows-x64.zip"

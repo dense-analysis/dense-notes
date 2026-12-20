@@ -30,6 +30,9 @@ jobs:
       - name: Check release version metadata
         shell: bash
         run: bash packaging/check-release.sh
+      - name: Verify Go dependency files
+        if: runner.os == 'Linux'
+        run: go mod tidy -diff
       - name: Check native Go code
         run: go test -count=1 ./...
       - name: Launch Linux application and test SSH
@@ -61,7 +64,7 @@ jobs:
       - name: Build Windows application
         if: runner.os == 'Windows'
         shell: pwsh
-        run: go build -ldflags="-s -w -H windowsgui" -o out/dense-notes.exe ./cmd/dense-notes
+        run: go run ./packaging/desktop -o out/dense-notes.exe
       - name: Provide software OpenGL on the Windows runner
         if: runner.os == 'Windows'
         uses: f3d-app/install-mesa-windows-action@b78081f8331c5d49d71b221ca13a25fd97dac165

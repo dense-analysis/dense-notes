@@ -30,7 +30,7 @@ ln -s usr/share/applications/app.densenotes.desktop "$app/app.densenotes.desktop
 ln -s usr/share/icons/hicolor/scalable/apps/app.densenotes.svg "$app/app.densenotes.svg"
 ln -s usr/share/icons/hicolor/192x192/apps/app.densenotes.png "$app/.DirIcon"
 
-mksquashfs "$app" "$work/filesystem" -processors 2 -comp zstd -noappend -all-root -no-progress
+mksquashfs "$app" "$work/filesystem" -processors 2 -comp zstd -b 1M -Xcompression-level 19 -noappend -all-root -no-progress
 cat "$runtime" "$work/filesystem" > "$work/image"
 chmod 755 "$work/image"
 mv "$work/image" "out/DenseNotes-$arch.AppImage"

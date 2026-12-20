@@ -4,8 +4,14 @@ ANDROID_DIR := packages/mobile/android
 APK_DIR := $(ANDROID_DIR)/app/build/outputs/apk
 PREFIX ?= $(HOME)/.local
 
+# Run the packaging tool on the build host even for cross-compilation.
+DESKTOP_BUILD = go run ./packaging/desktop
+ifneq ($(shell go env GOHOSTOS),windows)
+DESKTOP_BUILD := GOOS=$(shell go env GOHOSTOS) GOARCH=$(shell go env GOHOSTARCH) $(DESKTOP_BUILD)
+endif
+
 desktop:
-	go build -ldflags="-s -w" -o out/dense-notes ./cmd/dense-notes
+	$(DESKTOP_BUILD) -os $(shell go env GOOS) -arch $(shell go env GOARCH)
 
 run: desktop
 	./out/dense-notes
@@ -20,6 +26,7 @@ wayland-check: appimage
 	sh packaging/check-wayland.sh
 
 test:
+	go mod tidy -diff
 	go test ./...
 	go vet ./...
 
@@ -58,4 +65,4 @@ macos: desktop
 	codesign -s - --force "out/Dense Notes.app"
 
 windows:
-	go build -ldflags="-s -w -H windowsgui" -o out/dense-notes.exe ./cmd/dense-notes
+	$(DESKTOP_BUILD) -os windows -arch $(shell go env GOARCH) -o out/dense-notes.exe

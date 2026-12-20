@@ -24,7 +24,7 @@ MACOSX_DEPLOYMENT_TARGET=$(plutil -extract LSMinimumSystemVersion raw -o - packa
 export SDKROOT MACOSX_DEPLOYMENT_TARGET
 export GOOS=darwin CGO_ENABLED=1 CC=clang CXX=clang++
 for arch in amd64 arm64; do
-    GOARCH=$arch go build -trimpath -ldflags="-s -w" -o "$work/$arch" ./cmd/dense-notes
+    go run ./packaging/desktop -arch "$arch" -o "$work/$arch"
 done
 lipo -create "$work/amd64" "$work/arm64" -output "$binary"
 chmod 755 "$binary"
