@@ -33,6 +33,15 @@ type vault struct {
 	aead   cipher.AEAD
 }
 
+func (b *Book) sessionVault() (*vault, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.closed {
+		return nil, errClosed
+	}
+	return b.vault, nil
+}
+
 func derive(password, salt []byte) (cipher.AEAD, error) {
 	// RFC 9106, section 4, second recommended Argon2id profile.
 	key := argon2.IDKey(password, salt, 3, 64*1024, 4, 32)

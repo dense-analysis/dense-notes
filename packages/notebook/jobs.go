@@ -213,9 +213,13 @@ func (b *Book) backup(s Settings, upload Upload) error {
 }
 
 func OpenApp(dir, password string, setup bool, upload Upload) (*Book, error) {
+	return openApp(dir, []byte(password), setup, upload)
+}
+
+func openApp(dir string, password []byte, setup bool, upload Upload) (*Book, error) {
 	_, err := os.Stat(filepath.Join(dir, "notes"))
 	first := errors.Is(err, os.ErrNotExist)
-	b, err := Open(dir, password, setup)
+	b, err := openBook(dir, password, setup)
 	if err != nil {
 		return nil, err
 	}

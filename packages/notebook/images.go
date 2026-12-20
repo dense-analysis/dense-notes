@@ -35,15 +35,6 @@ func (v *vault) openImage(path string, data []byte) ([]byte, error) {
 	return nil, fmt.Errorf("cannot authenticate %s", path)
 }
 
-func (b *Book) imageVault() (*vault, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if b.closed {
-		return nil, errClosed
-	}
-	return b.vault, nil
-}
-
 func (b *Book) imageDir(create bool) (string, error) {
 	dir := filepath.Join(b.Folder(), "images")
 	if create {
@@ -68,7 +59,7 @@ func (b *Book) AddImage(data []byte) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	v, err := b.imageVault()
+	v, err := b.sessionVault()
 	if err != nil {
 		return "", err
 	}
@@ -111,7 +102,7 @@ func (b *Book) readImage(path string) ([]byte, error) {
 }
 
 func (b *Book) Image(path string) ([]byte, error) {
-	v, err := b.imageVault()
+	v, err := b.sessionVault()
 	if err != nil {
 		return nil, err
 	}
@@ -180,7 +171,7 @@ func (b *Book) writeImages(w *zip.Writer, notes []Note, plaintext bool) error {
 		if err != nil {
 			return fmt.Errorf("read %s: %w", path, err)
 		}
-		v, err := b.imageVault()
+		v, err := b.sessionVault()
 		if err != nil {
 			return err
 		}

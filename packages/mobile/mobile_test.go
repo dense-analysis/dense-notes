@@ -244,3 +244,40 @@ func TestEditedMarkdownRoundTrip(t *testing.T) {
 		t.Fatal("export lost edited Markdown", err)
 	}
 }
+
+func TestDeviceKeyRestart(t *testing.T) {
+	dir := t.TempDir()
+	const password = "  密碼 device unlock 🔐 "
+	c, err := Open(dir, password, true, offline{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := DeviceID(dir)
+	if err != nil || id == "" {
+		t.Fatal("no device identifier", err)
+	}
+	data, err := c.Save(encode(notebook.New("offline")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := c.DeviceKey()
+	if err != nil || len(key) != 32 {
+		t.Fatal("unable to remember", err)
+	}
+	c.Close()
+	c, err = OpenRemembered(dir, key, offline{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if !strings.Contains(c.List("All notes", ""), data) {
+		t.Fatal("lost note on automatic unlock")
+	}
+	if err := c.ForgetDevice(); err != nil {
+		t.Fatal(err)
+	}
+	c.Close()
+	if _, err := OpenRemembered(dir, key, offline{}); err == nil {
+		t.Fatal("saved key still opened forgotten notebook")
+	}
+}

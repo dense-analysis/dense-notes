@@ -65,6 +65,12 @@ type Book struct {
 }
 
 func Open(dir, password string, setup bool) (*Book, error) {
+	return openBook(dir, []byte(password), setup)
+}
+
+// The caller owns password. The book keeps a separate session buffer that
+// is cleared on close. Automatic unlock never needs an immutable string.
+func openBook(dir string, password []byte, setup bool) (*Book, error) {
 	b := &Book{dir: dir, notes: make(map[string]Note), settings: Settings{Branch: "main"}, git: newJob(), drive: newJob()}
 	data, err := os.ReadFile(filepath.Join(dir, "settings.json"))
 	if err == nil {
@@ -77,7 +83,7 @@ func Open(dir, password string, setup bool) (*Book, error) {
 	if b.settings.TrashDays < MinTrashDays {
 		b.settings.TrashDays = DefaultTrashDays
 	}
-	b.password = []byte(password)
+	b.password = bytes.Clone(password)
 	if err := b.load(setup); err != nil {
 		clear(b.password)
 		return nil, err

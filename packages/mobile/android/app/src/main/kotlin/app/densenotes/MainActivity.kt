@@ -25,7 +25,7 @@ import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.Executors
 
-// Serialize password work across activity recreation, including an interrupted upgrade.
+// Serialize opening, forgetting and closing across activity recreation and upgrades.
 private val opener = Executors.newSingleThreadExecutor()
 
 // Invoked by Go's independent backup worker. Open the completed archive before
@@ -42,6 +42,9 @@ internal fun documentBackup(resolver: ContentResolver) = Uploader { target, path
 class MainActivity : Activity() {
     internal val export = PlaintextExport(this)
     internal lateinit var client: Client
+        private set
+    private val savedUnlock by lazy { DeviceUnlock(applicationContext) }
+    internal var remembersUnlock = false
         private set
     private lateinit var root: FrameLayout
     private lateinit var list: NoteList
@@ -91,8 +94,20 @@ class MainActivity : Activity() {
     private fun prompt(state: Bundle?, error: String? = null) {
         opener.execute {
             val setup = runCatching { Mobile.needsSetup(filesDir.absolutePath) }
+            val remembered = if (error == null && setup.getOrNull() == false) {
+                savedUnlock.openIfSaved(filesDir.absolutePath, documentBackup(applicationContext.contentResolver))
+            } else null
             handler.post {
-                if (isDestroyed || isFinishing) return@post
+                if (isDestroyed || isFinishing) {
+                    remembered?.close()
+                    return@post
+                }
+                if (remembered != null) {
+                    client = remembered
+                    remembersUnlock = true
+                    showNotes(state)
+                    return@post
+                }
                 val create = setup.getOrElse {
                     AlertDialog.Builder(this).setTitle("Could not open notes").setMessage(it.message)
                         .setPositiveButton("Close") { _, _ -> finish() }.setCancelable(false).show()
@@ -111,6 +126,7 @@ class MainActivity : Activity() {
             val result = runCatching {
                 Mobile.open(filesDir.absolutePath, password, setup, documentBackup(applicationContext.contentResolver))
             }
+            val saved = result.getOrNull()?.let { savedUnlock.remember(filesDir.absolutePath, it) } == true
             handler.post {
                 if (isDestroyed || isFinishing) {
                     result.getOrNull()?.close()
@@ -125,13 +141,28 @@ class MainActivity : Activity() {
                     return@post
                 }
                 form.commitAutofill()
-                root.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+                remembersUnlock = saved
                 showNotes(state)
+                if (!saved) message("Could not save the unlock on this device. You'll need your password next time.")
+            }
+        }
+    }
+
+    internal fun forgetUnlock() {
+        if (!remembersUnlock) return
+        remembersUnlock = false
+        opener.execute {
+            val removed = runCatching { savedUnlock.forget(client) }.isSuccess
+            handler.post {
+                if (isDestroyed || isFinishing) return@post
+                remembersUnlock = !removed
+                message(if (removed) "You'll need your password next time." else "Could not forget the unlock. Try again.")
             }
         }
     }
 
     private fun showNotes(state: Bundle?) {
+        root.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
         list = NoteList(this)
         show(list)
         val draft = state?.getString("settings")
@@ -204,7 +235,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         if (isFinishing) (page as? Preferences)?.discard()
-        if (::client.isInitialized) client.close()
+        if (::client.isInitialized) opener.execute { client.close() }
         super.onDestroy()
     }
 

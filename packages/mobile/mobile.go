@@ -272,3 +272,16 @@ func TableEdit(source, action string, row, col int64, value string) string {
 }
 
 func Diagram(source string) ([]byte, error) { return diagrams.PNG(source) }
+
+func DeviceID(dir string) (string, error) { return notebook.DeviceID(dir) }
+
+func (c *Client) DeviceKey() ([]byte, error) { return c.book.DeviceKey() }
+func (c *Client) ForgetDevice() error        { return c.book.ClearDeviceKey() }
+
+func OpenRemembered(dir string, key []byte, uploader Uploader) (*Client, error) {
+	b, err := notebook.OpenRemembered(dir, key, uploader.Upload)
+	if err != nil {
+		return nil, err
+	}
+	return &Client{b, dir}, nil
+}

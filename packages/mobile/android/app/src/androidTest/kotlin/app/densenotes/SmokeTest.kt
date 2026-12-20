@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.app.Instrumentation
 import android.content.ContentResolver
+import android.content.ContextWrapper
 import android.content.pm.ProviderInfo
 import android.database.Cursor
 import android.graphics.Bitmap
@@ -15,6 +16,7 @@ import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.provider.DocumentsContract
 import android.provider.DocumentsProvider
+import android.security.keystore.KeyInfo
 import android.text.InputType
 import android.text.method.PasswordTransformationMethod
 import android.util.Base64
@@ -39,7 +41,11 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileNotFoundException
 import java.nio.file.Files
+import java.security.KeyStore
+import java.util.UUID
 import java.util.zip.ZipFile
+import javax.crypto.SecretKey
+import javax.crypto.SecretKeyFactory
 
 // In-process only. No test documents provider is registered on the device.
 private const val AUTHORITY = "app.densenotes.test.documents"
@@ -153,6 +159,62 @@ class SmokeTest : Instrumentation() {
             check(submitted == PASSWORD)
             form.commitAutofill()
             check(fields.all { it.isEnabled && it.autofillValue?.textValue?.toString() == PASSWORD })
+        }
+    }
+
+    private fun savedUnlock(folder: File, uploader: Uploader) {
+        val dir = folder.absolutePath
+        val alias = "test-unlock-" + UUID.randomUUID()
+        val local = DeviceUnlock(targetContext, alias)
+        val wrapped = File(targetContext.noBackupFilesDir, alias)
+        val record = File(folder, "device.unlock")
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        fun withPassword(block: (Client) -> Unit) {
+            val client = Mobile.open(dir, PASSWORD, false, uploader)
+            try {
+                block(client)
+            } finally {
+                client.close()
+            }
+        }
+        try {
+            check(Mobile.deviceID(dir).isNotBlank() && local.openIfSaved(dir, uploader) == null)
+            withPassword { client ->
+                // A failed private file write must leave the notebook usable,
+                // with neither the Keystore alias nor the Go record remaining.
+                val blocked = File(folder, "unavailable").apply { writeText("file") }
+                val broken = object : ContextWrapper(targetContext) {
+                    override fun getNoBackupFilesDir() = blocked
+                }
+                check(!DeviceUnlock(broken, alias).remember(dir, client))
+                check(!store.containsAlias(alias) && !record.exists())
+                check(local.remember(dir, client))
+            }
+            val key = store.getKey(alias, null) as SecretKey
+            val factory = SecretKeyFactory.getInstance("AES", "AndroidKeyStore")
+            val info = factory.getKeySpec(key, KeyInfo::class.java) as KeyInfo
+            check(key.encoded == null && info.keySize == 256 && !info.isUserAuthenticationRequired)
+            check(info.blockModes.toList() == listOf("GCM"))
+            check(wrapped.length() == 60L && PASSWORD !in wrapped.readText() && PASSWORD !in record.readText())
+            val saved = wrapped.readBytes()
+            val reopened = checkNotNull(DeviceUnlock(targetContext, alias).openIfSaved(dir, uploader))
+            try {
+                check("Simple text" in reopened.list("#test", "Offline check"))
+            } finally {
+                reopened.close()
+            }
+            wrapped.writeBytes(saved.clone().apply { this[lastIndex] = (last().toInt() xor 1).toByte() })
+            check(local.openIfSaved(dir, uploader) == null)
+            withPassword { client ->
+                check(local.remember(dir, client))
+                local.forget(client)
+                check(!wrapped.exists() && !record.exists() && !store.containsAlias(alias))
+                check("Simple text" in client.list("#test", "Offline check"))
+            }
+            check(local.openIfSaved(dir, uploader) == null)
+        } finally {
+            if (store.containsAlias(alias)) store.deleteEntry(alias)
+            wrapped.delete()
         }
     }
 
@@ -465,6 +527,7 @@ class SmokeTest : Instrumentation() {
             } finally {
                 reopened.close()
             }
+            savedUnlock(folder, uploader)
         } finally {
             folder.deleteRecursively()
         }

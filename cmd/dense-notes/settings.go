@@ -101,6 +101,9 @@ func (ui *notesWindow) settings() {
 		label("Branch"), branch,
 		label("Private key"), keyRow,
 		hint("Choose a dedicated SSH key without a passphrase. The first connection remembers the host."),
+		inset(10, 8, 0, 0, widget.NewSeparator()),
+		container.NewBorder(nil, nil, heading("Automatic unlock", 15, ink), ui.forgetButton),
+		ui.unlockInfo,
 	)
 	backup := ui.driveSettings(&next)
 	trash := container.NewBorder(nil, nil, heading("Keep trash for", 15, ink), container.NewHBox(minimum(82, 0, days), widget.NewLabel("days")))

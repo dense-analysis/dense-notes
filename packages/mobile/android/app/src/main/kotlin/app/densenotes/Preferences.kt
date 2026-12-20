@@ -56,6 +56,14 @@ internal class Preferences(private val host: MainActivity, private val settings:
             .setPositiveButton("Choose file") { _, _ -> pick(EXPORT, Intent.ACTION_CREATE_DOCUMENT, "application/zip") }
             .show()
     }
+    private val forget = host.button("Forget saved unlock") {
+        AlertDialog.Builder(host).setTitle("Forget the unlock on this device?")
+            .setMessage("Your notes will stay open now. Next time, enter your notes password to unlock and " +
+                "remember this device again. Make sure you have your password first. There is no password reset.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Forget") { _, _ -> host.forgetUnlock() }
+            .show()
+    }
 
     init {
         orientation = VERTICAL
@@ -105,6 +113,7 @@ internal class Preferences(private val host: MainActivity, private val settings:
                 addView(host.label("days", 15).apply { pad(8, 0) })
             })
             divider()
+            addView(forget)
             addView(export)
             divider()
             addView(host.button("Credits and license") {
@@ -117,6 +126,7 @@ internal class Preferences(private val host: MainActivity, private val settings:
     }
 
     fun refresh(info: JSONObject) {
+        forget.visibility = if (host.remembersUnlock) VISIBLE else GONE
         val status = host.export.status
         export.isEnabled = status == null
         export.text = status ?: host.getString(R.string.export_plaintext)

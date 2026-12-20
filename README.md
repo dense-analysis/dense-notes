@@ -10,7 +10,8 @@ Writing needs no account, service or subscription.
 ## Write your first note
 
 Choose a notebook password and save it in your password manager. Use the
-same password on every device. **There is no password reset.**
+same password on every device. Dense Notes remembers the unlock on each
+device with secure storage. **There is no password reset.**
 
 Choose **+**, enter a title and write in the body. Changes save locally.
 Choose **Checklist**, type a task and press Enter for the next one.

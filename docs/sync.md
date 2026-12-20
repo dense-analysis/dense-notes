@@ -15,13 +15,11 @@ will share a Git branch, including devices that start offline.
 - On desktop, paste or auto-type into the focused password field. Enter
   moves to confirmation during setup and submits the last field. An
   existing notebook can also accept one line from a pipe with
-  `--password-stdin`. Keep the password out of arguments and shell history.
+  `--password-stdin`. A piped unlock bypasses automatic unlock and leaves
+  saved credentials unchanged. Keep passwords out of shell history.
 - Android marks the password fields for system Autofill. A compatible
   password manager may offer to generate, save or fill the password.
   If it doesn't, save an entry for Dense Notes and paste from it.
-- Unlock when you open the app. Close the desktop window or use Back from
-  the unfiltered Android list to end the session. Switching apps leaves
-  the current session open. Lock the device when stepping away.
 
 The password protects titles, tags, flags, timestamps and Markdown, including
 archived and trashed notes. Attached images are encrypted too.
@@ -30,6 +28,24 @@ Keep the repository private. Settings and SSH keys stay separate and
 need their own protection. Clipboard contents,
 shared text, other copies, device memory and system snapshots can still
 expose information. Dense Notes cannot import encrypted Standard Notes data.
+
+### Automatic unlock
+
+After you set up or unlock the notebook, Dense Notes remembers this device.
+The next time you launch the app, your notes open automatically, even
+offline. Anyone using your unlocked session can open them too. Lock your
+computer or phone when stepping away.
+
+This uses the login keyring on Linux (Secret Service), Credential Manager
+on Windows, Keychain on macOS or Android Keystore. Keep your password for
+new devices, moved notebooks and recovery. If secure storage is unavailable,
+locked or cleared, enter the password again. The app retries saving access
+after a successful manual unlock.
+
+To require the password next time, choose **Settings → Forget saved unlock**.
+Your notes stay open until you close the desktop window or use Back from
+the main Android list. This affects only this device. The next successful
+password entry remembers it again.
 
 ### Upgrade a plaintext notebook
 
@@ -282,6 +298,12 @@ Start-Process .\out\dense-notes.exe -Wait
 
 ## Troubleshooting
 
+- **Asked for the password again.** Check that your system credential
+  store is unlocked and accessible. On Linux, check for a default Secret
+  Service keyring that unlocks at login. On desktop, moving the notebook
+  changes its identity. To force a manual unlock if Settings is unavailable,
+  close Dense Notes and remove only `device.unlock` from the notebook
+  folder. Keep `notes/vault` intact. This cannot reset a lost password.
 - **Unlock failed.** Check the password, keyboard layout and saved entry.
   If files are missing or damaged, restore the entire directory from one
   good backup or Git revision. Keep the current files for recovery.

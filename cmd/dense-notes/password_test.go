@@ -3,12 +3,96 @@ package main
 import (
 	"errors"
 	"os"
+	"strings"
 	"testing"
 
+	"dense.notes/packages/notebook"
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/test"
 	"fyne.io/fyne/v2/widget"
 )
+
+func TestDesktopRememberPolicy(t *testing.T) {
+	book := &notebook.Book{}
+	fail := errors.New("failed")
+	for _, tc := range []struct {
+		name        string
+		method      unlockMethod
+		book        *notebook.Book
+		openErr     error
+		keychainErr error
+		save        bool
+		status      string
+	}{
+		{"automatic", savedUnlock, book, nil, nil, false, ""},
+		{"no key", savedUnlock, nil, nil, nil, false, ""},
+		{"locked keychain", savedUnlock, nil, fail, nil, false, ""},
+		{"password", manualUnlock, book, nil, nil, true, ""},
+		{"invalid password", manualUnlock, nil, fail, nil, false, ""},
+		{"cannot remember", manualUnlock, book, nil, fail, true, "Secure storage unavailable"},
+		{"stdin", pipeUnlock, book, nil, nil, false, "unchanged"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			saved := false
+			got, status, err := tc.method.try(func() (*notebook.Book, error) {
+				return tc.book, tc.openErr
+			}, func(b *notebook.Book) error {
+				if b != book || saved {
+					t.Fatal("invalid keychain write")
+				}
+				saved = true
+				return tc.keychainErr
+			})
+			if got != tc.book || err != tc.openErr || saved != tc.save ||
+				(status == "") != (tc.status == "") || !strings.Contains(status, tc.status) {
+				t.Fatalf("book %p, error %v, saved %t, status %q", got, err, saved, status)
+			}
+		})
+	}
+}
+
+func TestForgetSavedUnlock(t *testing.T) {
+	ui, _ := testWindow(t)
+	ui.create()
+	ui.body.SetText("Still here")
+	ui.w.Resize(fyne.NewSize(808, 510))
+	ui.settings()
+	settings := ui.w.Canvas().Overlays().Top()
+	test.Tap(ui.forgetButton)
+	var cancel *widget.Button
+	var warning, confirm bool
+	for _, obj := range test.LaidOutObjects(ui.w.Canvas().Overlays().Top()) {
+		switch v := obj.(type) {
+		case *widget.Label:
+			if strings.Contains(v.Text, "password next time") {
+				warning = true
+			}
+		case *widget.Button:
+			if v.Text == "Cancel" {
+				cancel = v
+			}
+			if v.Text == "Forget" {
+				confirm = true
+			}
+		}
+	}
+	if cancel == nil || !warning || !confirm {
+		t.Fatal("missing next-launch warning")
+	}
+	test.Tap(cancel)
+	if ui.w.Canvas().Overlays().Top() != settings || !ui.forgetButton.Visible() {
+		t.Fatal("cancel changed the saved unlock")
+	}
+	ui.forgetResult(errors.New("locked"))
+	if !ui.forgetButton.Visible() || ui.forgetButton.Disabled() || !strings.Contains(ui.unlockInfo.Text, "try again") {
+		t.Fatal("cannot retry forgetting the saved key")
+	}
+	ui.forgetResult(nil)
+	if ui.forgetButton.Visible() || !strings.Contains(ui.unlockInfo.Text, "password") ||
+		ui.selected.Text != "Still here" || ui.w.Canvas().Overlays().Top() != settings {
+		t.Fatal("forget should leave the note open and update Settings")
+	}
+}
 
 func TestPasswordForm(t *testing.T) {
 	a := test.NewApp()

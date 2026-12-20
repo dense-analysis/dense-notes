@@ -4,6 +4,39 @@ This page records which checks ran for each Dense Notes build and how
 to repeat the checks. See [Build Dense Notes](build.md) for the required
 tools and [How Dense Notes works](implementation.md) for the source history.
 
+## Automatic unlock
+
+We tested [device unlock](sync.md#automatic-unlock) with throwaway keys,
+temporary notebooks and disposable operating system credential stores.
+
+- Tests covered repeated restarts, a stored key for the wrong notebook,
+  a damaged unlock record, a failed disk write and a locked keyring.
+  Forgetting the key left the current session usable. The next manual
+  unlock created a different key. The Go tests, vet and race checks passed.
+- A remembered client automatically exchanged notes with a separately
+  salted Git branch it had never seen. We checked that neither the Git
+  tree nor either kind of ZIP contained the local unlock record.
+- On X11 we set a password, closed the app and reopened without a prompt
+  using GNOME Keyring in a private D-Bus session. We tested forgetting,
+  wrong-password retry, another automatic restart, explicit pipe input
+  and fallback when Secret Service was unavailable. The Linux desktop
+  SSH check and Wayland AppImage check passed.
+- Windows credential creation, replacement, retrieval and deletion passed
+  under Wine. Both macOS architectures cross-compiled. Native Windows
+  and macOS keychain behavior still needs verification.
+- Android 9 instrumentation verified a non-exportable Keystore key, cold
+  reopen, a corrupted record, cleanup after a simulated write failure,
+  another manual unlock and removal of the saved data and key alias.
+  The same run passed desktop-to-Android SSH sync.
+
+To exercise the real desktop store, use a disposable login session with
+an unlocked credential store and run the following. The ordinary suite
+uses an in-memory substitute.
+
+```sh
+DENSE_TEST_CREDENTIALS=1 go test -count=1 ./packages/credentials
+```
+
 ## Pictures, Git LFS and Mermaid diagrams
 
 We used synthetic pictures, sample diagrams and disposable repositories.

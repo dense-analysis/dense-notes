@@ -48,6 +48,7 @@ Both use build number 2 so installers can distinguish the update.
 | --- | --- |
 | [Desktop](../cmd/dense-notes/) | Go and Fyne windows and block editor |
 | [Clipboard](../packages/clipboard/) | Native HTML clipboard formats |
+| [Credentials](../packages/credentials/) | Desktop system credential stores |
 | [Icons](../packages/icons/) | Embedded artwork and desktop resources |
 | [Markdown](../packages/markdown/) | Parsing, task edits and HTML conversion |
 | [Notebook](../packages/notebook/) | Local files, search, Git and ZIP jobs |
@@ -172,8 +173,8 @@ Each note has a binary version prefix. The prefix and filename serve as
 authenticated data. The encrypted payload contains the previous UTF-8
 format, a JSON metadata line between two `---` lines followed by Markdown.
 The reader checks that the UUID matches the filename and normalizes CRLF.
-The app stores neither the password nor a key in the files. While unlocked,
-it retains the password in memory to derive a key for another device's
+The files in `notes/` contain neither the password nor a key. While unlocked,
+the app retains the password in memory to derive a key for another device's
 branch salt. Closing clears the session password buffer and releases the
 index and keys. Managed runtimes can retain other copies in memory.
 
@@ -201,6 +202,37 @@ the same sync path as other permanent deletions.
 
 The local settings file, imported keys and Git cache live outside `notes/`.
 Android excludes app data from automatic system backup and device transfer.
+
+### Remembering this device
+
+In [Standard Notes][source], `RootKeyManager` in `RootKeyOnly` mode gets
+the account root key from the platform keychain at startup. Dense Notes
+uses the same startup flow. Its local notebook and each Git branch can
+have independent Argon2id salts, including branches first encountered
+after restarting. A local vault key alone cannot open those branches.
+
+After a successful manual unlock, [the shared core][device] generates a
+random 256-bit device key. It encrypts the notebook password with that
+key using AES-GCM and a fresh nonce. The resulting `device.unlock` file
+lives outside `notes/`. The credential name and authenticated data bind
+the record to the absolute notebook path and the complete vault header.
+Git, Drive backups and plaintext exports all exclude the record and key.
+
+Desktop keeps the random key in the signed-in user's Secret Service,
+Credential Manager or Keychain. Android wraps it with a non-exportable
+AES-GCM key in [Android Keystore][keystore] and writes the wrapped bytes
+to private storage excluded from backups. No credential store receives
+the original password. Access to both the system credential and the
+local record permits recovery of that password. Protect the OS login.
+
+Startup authenticates the record, then opens the existing vault with the
+usual password checks. Automatic unlock cannot initiate setup. Failure
+returns to the password form. [Forgetting access][forget] removes the
+local record and the system credential while keeping the session open.
+
+[device]: ../packages/notebook/device.go
+[keystore]: https://developer.android.com/privacy-and-security/keystore
+[forget]: sync.md#automatic-unlock
 
 ## How Git reconciles edits
 
