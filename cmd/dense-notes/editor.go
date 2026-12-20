@@ -80,7 +80,7 @@ func (e *input) TypedShortcut(shortcut fyne.Shortcut) {
 
 func (e *input) paste(content fyne.Clipboard, rich string) {
 	plain := content.Content()
-	text := markdown.Paste(plain, rich)
+	text := strings.ReplaceAll(markdown.Paste(plain, rich), "\r\n", "\n")
 	if text == "" {
 		return
 	}
@@ -176,6 +176,10 @@ func (ui *notesWindow) showNote(n notebook.Note) {
 	if ui.selected.ID != n.ID && ui.doc.source {
 		ui.setSourceMode(false)
 	}
+	// Fyne treats the CR as a separate character, allowing End and Enter
+	// to split a CRLF pair. Normalize the editor copy only. The revision
+	// still identifies the original bytes until the user actually edits.
+	n.Text = strings.ReplaceAll(n.Text, "\r\n", "\n")
 	ui.selected = n
 	ui.updateConflict()
 	ui.saveErr = nil

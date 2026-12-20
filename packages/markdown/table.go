@@ -5,6 +5,10 @@ import (
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/yuin/goldmark/ast"
+	gfm "github.com/yuin/goldmark/extension/ast"
+	"github.com/yuin/goldmark/text"
 )
 
 // Table is the editable source of one GFM table. Cells contain inline
@@ -209,18 +213,46 @@ func (e Edit) insertTable() Edit {
 	return e.insertBlock(t.Markdown(), t.CellOffset(0, 0))
 }
 
+// Keep new tables and pictures outside the current grid or code block. A
+// link inserted inside a fence would not be a real image reference, so it
+// would be missing from Git and exports. Insert before an unfinished fence
+// to leave its contents and syntax untouched.
+func insertionOffset(source string, pos int) int {
+	data := []byte(source)
+	at := lineEnd(data, pos)
+	doc := parser.Parse(text.NewReader(data))
+	_ = ast.Walk(doc, func(node ast.Node, entering bool) (ast.WalkStatus, error) {
+		if !entering {
+			return ast.WalkContinue, nil
+		}
+		switch node.(type) {
+		case *gfm.Table, *ast.CodeBlock, *ast.FencedCodeBlock:
+			start, end := blockRange(data, node)
+			if pos < start || pos > end {
+				return ast.WalkSkipChildren, nil
+			}
+			at = end
+			if fence, ok := node.(*ast.FencedCodeBlock); ok {
+				// Goldmark excludes the closing fence from the content lines.
+				last := fence.Pos()
+				if lines := fence.Lines(); lines.Len() > 0 {
+					last = lines.At(lines.Len() - 1).Start
+				}
+				if strings.TrimSpace(source[lineEnd(data, last):end]) == "" {
+					at = start
+				}
+			}
+			return ast.WalkStop, nil
+		}
+		return ast.WalkContinue, nil
+	})
+	return at
+}
+
 // Insert below the active line without discarding any selected text.
 func (e Edit) insertBlock(block string, caret int) Edit {
 	eol := newline(e.Text)
-	at := e.End
-	if n := strings.IndexByte(e.Text[at:], '\n'); n >= 0 {
-		at += n
-		if at > 0 && e.Text[at-1] == '\r' {
-			at--
-		}
-	} else {
-		at = len(e.Text)
-	}
+	at := insertionOffset(e.Text, e.End)
 	before, after := e.Text[:at], e.Text[at:]
 	if before != "" {
 		if !strings.HasSuffix(before, "\n") {
@@ -230,8 +262,13 @@ func (e Edit) insertBlock(block string, caret int) Edit {
 			before += eol
 		}
 	}
-	if after != "" && !strings.HasPrefix(after, eol+eol) {
-		after = eol + after
+	if after != "" {
+		if !strings.HasPrefix(after, eol) {
+			after = eol + after
+		}
+		if !strings.HasPrefix(after, eol+eol) {
+			after = eol + after
+		}
 	}
 	pos := len(before) + caret
 	return Edit{before + block + after, pos, pos}

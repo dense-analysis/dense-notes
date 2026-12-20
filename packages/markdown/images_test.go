@@ -61,3 +61,19 @@ func TestDiagramSourceIsNotAnAttachment(t *testing.T) {
 		t.Fatal("missed a linked image")
 	}
 }
+
+func TestInsertPictureFromStructuredBlock(t *testing.T) {
+	for _, source := range []string{
+		"| Name | Date |\n| --- | --- |\n| Name | One |\n| Row | Two |",
+		"```mermaid\nflowchart LR\nName --> Code\n```",
+		"~~~go\nvar Name = 1\n~~~",
+		"```mermaid\nflowchart LR\nName --> Code",
+	} {
+		pos := strings.Index(source, "Name")
+		next := InsertImage(source, pos, pos, testImage)
+		if !strings.Contains(next.Text, source) || !slices.Equal(Images(next.Text), []string{testImage}) ||
+			!strings.HasPrefix(next.Text[next.Start:], "![Image]") {
+			t.Errorf("broke the original block or hid the image inside it: %q", next.Text)
+		}
+	}
+}

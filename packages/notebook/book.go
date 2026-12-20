@@ -3,6 +3,7 @@ package notebook
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,6 +25,7 @@ var errClosed = errors.New("notebook closed")
 type Note struct {
 	ConflictOf  string `json:",omitempty"`
 	HasConflict bool   `json:",omitempty"` // Derived for the UI, never persisted.
+	Revision    string `json:",omitempty"` // Version the editor opened, never persisted.
 	ID          string
 	Title       string
 	Text        string
@@ -166,6 +168,7 @@ func validDrive(target string) bool {
 
 // Files contain one JSON mapping (valid YAML) as front matter, then the original Markdown.
 func frontMatter(n Note) []byte {
+	n.HasConflict, n.Revision = false, ""
 	// Shadow the body field so the note text appears only below the header.
 	data, _ := json.Marshal(struct {
 		Note
@@ -181,6 +184,13 @@ func encode(n Note) []byte {
 	return append(frontMatter(n), n.Text...)
 }
 
+// A peer or legacy import can replace content without changing Updated.
+// Compare the exact version loaded by the editor, including metadata, even
+// when devices have independently encrypted the same note.
+func revisionID(plain []byte) string {
+	return fmt.Sprintf("%x", sha256.Sum256(plain))
+}
+
 func validID(id string) bool {
 	u, err := uuid.Parse(id)
 	return err == nil && u.String() == id
@@ -188,13 +198,17 @@ func validID(id string) bool {
 
 func decode(file string, data []byte) (Note, error) {
 	var n Note
-	lines := bytes.SplitN(bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n")), []byte("\n"), 4)
-	if !utf8.Valid(data) || len(lines) != 4 || string(lines[0]) != "---" || string(lines[2]) != "---" ||
+	// Accept Windows front matter but keep the original body byte for byte.
+	// Normalizing only on read made unchanged notes look edited on every sync.
+	lines := bytes.SplitN(data, []byte("\n"), 4)
+	if !utf8.Valid(data) || len(lines) != 4 || strings.TrimSuffix(string(lines[0]), "\r") != "---" ||
+		strings.TrimSuffix(string(lines[2]), "\r") != "---" ||
 		json.Unmarshal(lines[1], &n) != nil || !validID(n.ID) || file != n.ID+".md" ||
 		(n.ConflictOf != "" && (!validID(n.ConflictOf) || n.ConflictOf == n.ID)) {
 		return Note{}, fmt.Errorf("invalid Dense Notes file %q", file)
 	}
 	n.HasConflict = false
+	n.Revision = revisionID(data)
 	n.Text = string(lines[3])
 	// Avoid a conflict with the old built-in guide on the next fresh
 	// device. Only the exact, untouched earlier guide is eligible.
@@ -232,10 +246,17 @@ func (b *Book) write(n Note) error {
 	if b.closed {
 		return errClosed
 	}
+	// The reader requires UTF-8. Never replace a readable note with a
+	// malformed edit that would prevent the whole notebook reopening.
+	if !utf8.ValidString(n.Text) {
+		return errors.New("invalid note text, expected UTF-8")
+	}
 	n.HasConflict = false
-	if err := atomicWrite(filepath.Join(b.Folder(), n.ID+".md"), b.vault.seal(n)); err != nil {
+	plain := encode(n)
+	if err := atomicWrite(filepath.Join(b.Folder(), n.ID+".md"), b.vault.sealNote(n.ID, plain)); err != nil {
 		return err
 	}
+	n.Revision = revisionID(plain)
 	n.Tags = slices.Clone(n.Tags)
 	b.notes[n.ID] = n
 	b.version++
@@ -258,7 +279,7 @@ func conflict(n Note) Note {
 		n.ConflictOf = n.ID
 	}
 	n.ID = uuid.NewString()
-	n.Trashed, n.Archived, n.TrashedAt = false, false, 0
+	n.Trashed, n.TrashedAt = false, 0
 	return n
 }
 
@@ -274,7 +295,7 @@ func (b *Book) Save(n Note) (Note, error) {
 	// A fetch may have completed between the last redraw and this keystroke.
 	old := b.notes[n.ID]
 	n.ConflictOf = old.ConflictOf
-	if old.Updated != n.Updated {
+	if old.Updated != n.Updated || old.Revision != n.Revision {
 		n = conflict(n)
 	}
 	now := time.Now().UnixMilli()
@@ -292,6 +313,7 @@ func (b *Book) Save(n Note) (Note, error) {
 	}
 	b.git.notify(false)
 	b.drive.notify(false)
+	n.Revision = b.notes[n.ID].Revision
 	n.HasConflict = b.hasConflict(n)
 	return n, nil
 }
@@ -344,7 +366,7 @@ func (b *Book) Delete(n Note) error {
 		return errClosed
 	}
 	old := b.notes[n.ID]
-	if !old.Trashed || old.Updated != n.Updated {
+	if !old.Trashed || old.Updated != n.Updated || old.Revision != n.Revision {
 		return errors.New("refresh the trash before deleting")
 	}
 	if err := b.remove(n.ID); err != nil {

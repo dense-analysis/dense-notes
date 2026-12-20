@@ -290,6 +290,14 @@ class SmokeTest : Instrumentation() {
             KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER)))
         fun imeEnter() = check(field().onCreateInputConnection(EditorInfo())!!.commitText("\n", 1))
 
+        val windows = JSONObject().put("Text", "First\r\n\r\nNext").put("Revision", "original").forEditing()
+        check(windows.getString("Text") == "First\n\nNext" && windows.getString("Revision") == "original")
+        edit(windows.getString("Text"), 5)
+        field().insertMarkdown("\r\nMiddle")
+        check(text == "First\nMiddle\n\nNext" && page.caret == 12)
+        imeEnter()
+        check(text == "First\nMiddle\n\n\nNext" && page.caret == 13)
+
         for (next in listOf("Second", "# Heading", "| A | B |\n| --- | --- |\n| 1 | 2 |")) {
             edit("First\n\n$next", 5)
             enter()
@@ -336,6 +344,17 @@ class SmokeTest : Instrumentation() {
         check(text == "\n$table" && page.caret == 1)
         field().insertMarkdown("Line")
         check(text == "\nLine\n\n$table")
+
+        // Formatting an empty insertion point above a table must not turn
+        // its header into a task. Keep the next block independently editable.
+        for (breaks in 0..1) {
+            edit(table, 0)
+            repeat(breaks) { imeEnter() }
+            check(page.toolbar.descendants().single { it.contentDescription == "Checklist" }.performClick())
+            field().append("Ahead")
+            check(text == "\n".repeat(breaks) + "- [ ] Ahead\n\n$table") { text }
+            check(page.descendants().filterIsInstance<TableLayout>().single().childCount == 2)
+        }
 
         edit("Next", 0)
         val keyboard = checkNotNull(field().onCreateInputConnection(EditorInfo()))
@@ -397,7 +416,11 @@ class SmokeTest : Instrumentation() {
         val initial = JSONObject(client.create("plans")).put("Title", "Plans")
         val original = client.save(initial.toString())
         val first = JSONObject(client.save(JSONObject(original).put("Text", "First version").toString()))
-        val second = JSONObject(client.save(JSONObject(original).put("Text", "Second version").toString()))
+        // A device can see two different versions with matching timestamps.
+        // The JSON bridge must preserve the revision of the draft it edited.
+        val stale = JSONObject(original).put("Updated", first.getLong("Updated"))
+        check(stale.getString("Revision") != first.getString("Revision"))
+        val second = JSONObject(client.save(stale.put("Text", "Second version").toString()))
         val id = first.getString("ID")
         val other = second.getString("ID")
         val snapshot = client.conflicts(id)
@@ -447,7 +470,7 @@ class SmokeTest : Instrumentation() {
             val files = entries.map { entry -> zip.getInputStream(entry).bufferedReader().use { it.readText() } }
             check(files.any { it.endsWith("First version") && "\"Trashed\":true" in it })
             check(files.any { it.endsWith("Older note") && "\"Archived\":true" in it })
-            check(files.any { "Simple text" in it } && files.none { PASSWORD in it })
+            check(files.any { "Simple text" in it } && files.none { PASSWORD in it || "\"Revision\":" in it })
         }
         // A closed destination must propagate its write error across the binding.
         check(runCatching { client.exportTo(stream) { _, _ -> } }.isFailure)
@@ -462,17 +485,20 @@ class SmokeTest : Instrumentation() {
             View.MeasureSpec.makeMeasureSpec(480, View.MeasureSpec.EXACTLY))
         frame.layout(0, 0, 800, 480)
         val time = SystemClock.uptimeMillis()
-        fun touch(action: Int, x: Float) {
-            val event = MotionEvent.obtain(time, time, action, x, 240f, 0)
+        fun touch(action: Int, x: Float, delay: Long = 0) {
+            val event = MotionEvent.obtain(time + delay, time + delay, action, x, 240f, 0)
             frame.dispatchTouchEvent(event)
             event.recycle()
         }
         touch(MotionEvent.ACTION_DOWN, 400f)
         touch(MotionEvent.ACTION_UP, 400f)
         check(image.scaleX == 2f && image.scaleY == 2f)
-        touch(MotionEvent.ACTION_DOWN, 400f)
-        touch(MotionEvent.ACTION_MOVE, 200f)
-        touch(MotionEvent.ACTION_UP, 200f)
+        touch(MotionEvent.ACTION_DOWN, 400f, 100)
+        touch(MotionEvent.ACTION_UP, 400f, 100)
+        check(image.scaleX == 2f && image.scaleY == 2f)
+        touch(MotionEvent.ACTION_DOWN, 400f, 600)
+        touch(MotionEvent.ACTION_MOVE, 200f, 600)
+        touch(MotionEvent.ACTION_UP, 200f, 600)
         check(image.translationX < 0f)
         frame.performClick()
         check(image.scaleX == 1f && image.translationX == 0f)

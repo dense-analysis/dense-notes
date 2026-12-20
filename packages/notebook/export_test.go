@@ -72,6 +72,9 @@ func TestPlaintextExport(t *testing.T) {
 		if err != nil || !bytes.Equal(data, encode(n)) || !bytes.Contains(data, []byte(n.Text)) || bytes.Contains(data, []byte(testPassword)) {
 			t.Fatal("unexpected plaintext note", name, err)
 		}
+		if n.Revision == "" || bytes.Contains(data, []byte(n.Revision)) || bytes.Contains(data, []byte(`"Revision"`)) {
+			t.Fatal("expected a revision only in the client")
+		}
 		putBytes(t, filepath.Join(dir, name), data)
 		if bytes.Contains(readBytes(t, filepath.Join(b.dir, name)), []byte(n.Title)) {
 			t.Fatal("export replaced an encrypted note")
@@ -133,5 +136,26 @@ func TestPlaintextExportStreamsAndStopsOnFailure(t *testing.T) {
 	}
 	if err := b.ExportPlaintext(io.Discard, nil); err != nil {
 		t.Fatal("could not retry export", err)
+	}
+}
+
+func TestExportFinishesImageSnapshotAfterClose(t *testing.T) {
+	b := testBook(t, Settings{})
+	_, path := attach(t, b, New())
+	var data bytes.Buffer
+	if err := b.ExportPlaintext(&data, func(done, total int) {
+		if done == 0 {
+			b.Close()
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	archive, err := zip.NewReader(bytes.NewReader(data.Bytes()), int64(data.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := fs.ReadFile(archive, "notes/"+path)
+	if err != nil || !bytes.Equal(got, sampleImage(t)) {
+		t.Fatal("lost the image on close", err)
 	}
 }

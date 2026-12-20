@@ -187,7 +187,10 @@ class MainActivity : Activity() {
         when (val current = page) {
             is Editor -> if (current.flush()) show(list)
             is Preferences -> show(list)
-            is NoteList -> if (!current.clearFilter()) finish()
+            is NoteList -> if (!current.clearFilter()) {
+                if (export.status != null) message("Please wait for the plaintext ZIP to finish.")
+                else finish()
+            }
             else -> {
                 if (current is Unlock && current.encrypting) {
                     message("Please wait while your notes are encrypted.")

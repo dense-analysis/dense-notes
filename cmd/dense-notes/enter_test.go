@@ -98,3 +98,38 @@ func TestClickMiddleBlankLine(t *testing.T) {
 		t.Fatalf("tap on second blank line typed in wrong position: %q", ui.selected.Text)
 	}
 }
+
+func TestWindowsLineEndings(t *testing.T) {
+	ui, _ := testWindow(t)
+	ui.create()
+	const original = "**First**\r\n_Second_"
+	incoming := ui.selected
+	incoming.Text = original
+	saved, err := ui.book.Save(incoming)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ui.refresh(false)
+	ui.focusBody()
+	d, e := ui.doc, ui.body
+	d.place(0, false)
+	if n := ui.book.List("All notes", "First")[0]; n.Text != original || n.Revision != saved.Revision {
+		t.Fatal("merely displaying a CRLF note rewrote it")
+	}
+	for _, key := range []fyne.KeyName{fyne.KeyEnd, fyne.KeyReturn, fyne.KeyEnter} {
+		e.TypedKey(&fyne.KeyEvent{Name: key})
+	}
+	test.Type(e, "Middle")
+	if ui.selected.Text != "**First**\n\nMiddle\n_Second_" || ui.selected.ID != saved.ID || ui.selected.HasConflict {
+		t.Fatalf("split line ending or false conflict: %+v", ui.selected)
+	}
+
+	ui.create()
+	ui.focusBody()
+	clip := fyne.CurrentApp().Clipboard()
+	clip.SetContent(original)
+	e.paste(clip, "")
+	if ui.selected.Text != "**First**\n_Second_" {
+		t.Fatalf("paste kept a split line ending: %q", ui.selected.Text)
+	}
+}

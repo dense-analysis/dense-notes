@@ -178,7 +178,7 @@ func (ui *notesWindow) refresh(reset bool) {
 			idx = 0
 			ui.showNote(ui.notes[0])
 		}
-	} else if idx >= 0 && ui.notes[idx].Updated != ui.selected.Updated {
+	} else if idx >= 0 && (ui.notes[idx].Updated != ui.selected.Updated || ui.notes[idx].Revision != ui.selected.Revision) {
 		ui.showNote(ui.notes[idx])
 	} else if idx >= 0 {
 		// A second version can arrive without changing the open note.

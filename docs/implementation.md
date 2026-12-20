@@ -183,8 +183,10 @@ we build a visual diagram editor in the future.
 
 [The notebook](../packages/notebook/book.go) indexes notes by UUID in
 memory after a successful unlock. A new notebook starts with the
-[welcome note](../packages/notebook/welcome.md). Its fixed ID and timestamps
-let new clients recognize identical guides on first sync.
+[welcome note](../packages/notebook/welcome.md). On first sync with an
+existing notebook, the original guide is a known common version. This
+keeps a fresh installation from restoring a deleted guide or creating a
+conflict with an edited guide.
 
 [The vault](../packages/notebook/vault.go) derives a 256-bit AES key with
 Argon2id using the second [RFC 9106 profile][argon]. Version 1 fixes the
@@ -197,7 +199,9 @@ ciphertext and includes a 16-byte authentication tag.
 Each note has a binary version prefix. The prefix and filename serve as
 authenticated data. The encrypted payload contains the previous UTF-8
 format, a JSON metadata line between two `---` lines followed by Markdown.
-The reader checks that the UUID matches the filename and normalizes CRLF.
+The reader checks that the UUID matches the filename. It preserves the
+body's line endings across restart, Git and export. Editors treat CRLF
+as one newline and use LF when saving edits.
 The files in `notes/` contain neither the password nor a key. While unlocked,
 the app retains the password in memory to derive a key for another device's
 branch salt. Closing clears the session password buffer and releases the
@@ -214,8 +218,9 @@ See [password setup and upgrade](sync.md#protect-your-notes).
 A save encrypts in memory and writes a temporary file alongside the
 destination, flushes and closes it, then renames it into place. Only a
 successful write updates the in-memory note and schedules the workers.
-If a fetch changed the note since the editor loaded it, saving the stale
-draft creates a conflict copy.
+Editors receive a revision derived from the note body and metadata. This
+value stays out of storage and exports. A stale save creates a conflict
+copy even if the incoming change has the same timestamp as the open note.
 Permanent deletion requires the current version of a trashed note.
 
 A trashed note records when it entered Trash. Expiry uses the later of
@@ -295,6 +300,13 @@ branch and key. See [first connection precautions](sync.md#set-up-git-sync).
    Never force a push. A competing push can cause a rejection. The next
    run fetches again and reconciles the new changes.
 
+Before pushing, the client writes the outgoing commit ID to a local
+`.pending` file next to the branch's `.base` file. If the connection drops
+after the server accepts the push, the next fetch can confirm it. The
+candidate must appear in the fetched history and directly follow the
+recorded baseline, or be the initial commit for an empty branch. Once
+the shared commit ID is saved, the client removes the pending marker.
+
 The [conflict picker](../packages/notebook/conflicts.go) follows the
 selection and default Trash behavior of `NoteConflictResolutionModal`
 in [Standard Notes][source]. Users can keep one or several versions.
@@ -303,8 +315,9 @@ lock. It saves the selected versions first and moves other versions to
 Trash. Permanent deletion is a separate action in Trash.
 
 Resolution is a normal synced change. If another device edited a selected
-copy while offline, the two edits form a new comparison. Previously
-discarded versions stay in Trash.
+copy while offline, the two edits form a new comparison. If two users
+only disagreed on which versions to keep, the next comparison includes
+each chosen version once. Versions both discarded stay in Trash.
 
 The worker takes a snapshot before pushing. A user can continue editing
 during the transfer. Edits made after the snapshot schedule another pass.
@@ -364,7 +377,8 @@ ZIP directly to the selected destination. Each entry gets the usual front
 matter and a Markdown body copied in chunks of at most 32 KiB. ZIP entry
 metadata and the list of notes grow with the note count. The app never
 stages an extracted folder or a second ZIP. Edits made during the export
-belong to the next snapshot.
+belong to the next snapshot. The writer retains the vault needed to
+finish reading images even if the editor closes during the export.
 
 Desktop creates a new file exclusively and requests mode `0600` on Unix.
 Android writes through the document provider in bounded chunks and keeps

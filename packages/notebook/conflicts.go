@@ -92,3 +92,71 @@ func (b *Book) Resolve(versions []Note, keep []string) error {
 	b.Run()
 	return nil
 }
+
+// Two devices can resolve the same comparison differently while offline.
+// If their only disagreement is which versions to keep, compare the union
+// of their choices once. Merging those as independent edits would duplicate
+// each version, pairing it with its own trashed copy.
+func competingSelections(base, local, remote map[string]Note) map[string]Note {
+	groups := make(map[string][]string)
+	for id, old := range base {
+		if old.ConflictOf != "" {
+			groups[old.ConflictOf] = append(groups[old.ConflictOf], id)
+		}
+	}
+	result := make(map[string]Note)
+groups:
+	for group, ids := range groups {
+		if original, ok := base[group]; ok && original.ConflictOf == "" {
+			ids = append(ids, group)
+		}
+		var keep []string
+		different := false
+		for _, id := range ids {
+			l, r := local[id], remote[id]
+			// Resolve detaches every copy and updates every stamp.
+			// Missing versions and divergent content use the usual merge.
+			if r.ConflictOf != "" || min(l.Updated, r.Updated) <= base[id].Updated {
+				continue groups
+			}
+			// A previous merge may already have restored a link before
+			// the baseline write failed. Only those new links can retry.
+			if l.ConflictOf != "" && (l.Trashed || l.Updated <= r.Updated) {
+				continue groups
+			}
+			different = different || l.Trashed != r.Trashed || l.ConflictOf != ""
+			if !l.Trashed || !r.Trashed {
+				keep = append(keep, id)
+			}
+			l.Trashed, l.ConflictOf = r.Trashed, ""
+			if !sameEdit(l, r) {
+				continue groups
+			}
+		}
+		if !different || len(keep) < 2 {
+			continue
+		}
+		// Never relink a version both devices discarded.
+		root := group
+		if !slices.Contains(keep, root) {
+			root = slices.Min(keep)
+		}
+		for _, id := range keep {
+			if link := local[id].ConflictOf; link != "" && link != root {
+				continue groups
+			}
+		}
+		for _, id := range keep {
+			n := local[id]
+			n.Trashed, n.TrashedAt = false, 0
+			if id != root {
+				n.ConflictOf = root
+			}
+			if !sameEdit(n, local[id]) {
+				n.Updated = max(n.Updated, remote[id].Updated) + 1
+			}
+			result[id] = n
+		}
+	}
+	return result
+}

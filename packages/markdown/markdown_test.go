@@ -310,3 +310,43 @@ func TestCaretInsideUnfinishedFence(t *testing.T) {
 		}
 	}
 }
+
+func TestImageOnAdjacentLine(t *testing.T) {
+	const path = "images/4978f372-65ec-4cc4-8823-f87c7ebacd20.png"
+	const image = "![Lake](" + path + " \"width=65%\")"
+	for _, tc := range []struct {
+		before, kind, after string
+	}{
+		{"**Caption**\n", "paragraph", "More"},
+		{"- [x] **Check**\r\n", "task", ""},
+		{"- [ ] \n", "task", ""},
+		{"- Item\n", "item", "After"},
+		{"", "", "Caption"},
+	} {
+		src := tc.before + image
+		if tc.after != "" {
+			src += "\n" + tc.after
+		}
+		blocks := Parse(src)
+		if tc.before != "" {
+			if len(blocks) < 2 || blocks[0].Kind != tc.kind || blocks[0].End != len(strings.TrimRight(tc.before, "\r\n")) || strings.HasSuffix(joined(blocks[0].Runs), "\n") {
+				t.Fatalf("previous line changed: %q %+v", src, blocks)
+			}
+			blocks = blocks[1:]
+		}
+		if len(blocks) == 0 || blocks[0].Kind != "image" || blocks[0].Image != path || blocks[0].Width != 65 || src[blocks[0].Start:blocks[0].End] != image {
+			t.Fatalf("lost standalone image: %q %+v", src, blocks)
+		}
+		if tc.after != "" && (len(blocks) != 2 || blocks[1].Kind != "paragraph" || joined(blocks[1].Runs) != tc.after || src[blocks[1].Start:blocks[1].End] != tc.after) {
+			t.Fatalf("following line changed: %q %+v", src, blocks)
+		}
+	}
+	if b := Parse(image + "\n" + image); len(b) != 2 || b[0].Kind != "image" || b[1].Kind != "image" {
+		t.Fatal("adjacent images", b)
+	}
+	for _, src := range []string{"- [ ] " + image, "Caption " + image, image + " text\nmore"} {
+		if b := Parse(src); len(b) != 1 || b[0].Kind == "image" {
+			t.Fatalf("split inline text %q: %+v", src, b)
+		}
+	}
+}

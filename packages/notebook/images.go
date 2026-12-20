@@ -165,15 +165,11 @@ func imagePaths(notes []Note) []string {
 	return slices.Sorted(maps.Keys(paths))
 }
 
-func (b *Book) writeImages(w *zip.Writer, notes []Note, plaintext bool) error {
+func (b *Book) writeImages(w *zip.Writer, notes []Note, v *vault, plaintext bool) error {
 	for _, path := range imagePaths(notes) {
 		data, err := b.readImage(path)
 		if err != nil {
 			return fmt.Errorf("read %s: %w", path, err)
-		}
-		v, err := b.sessionVault()
-		if err != nil {
-			return err
 		}
 		raw, err := v.openImage(path, data)
 		if err != nil {

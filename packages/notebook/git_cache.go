@@ -4,12 +4,15 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 
 	git "github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing"
+	"github.com/go-git/go-git/v5/plumbing/object"
 )
 
 // The Git worker owns the cache and its most recent authenticated snapshot.
@@ -60,6 +63,57 @@ func readBase(path string) (plumbing.Hash, error) {
 		return plumbing.ZeroHash, errors.New("invalid local Git baseline")
 	}
 	return hash, nil
+}
+
+func (c *gitCache) pendingPath() string {
+	return strings.TrimSuffix(c.path, ".base") + ".pending"
+}
+
+// A push can complete on the server moments before a crash or disconnect.
+// Only accept our exact outgoing commit as shared if it follows the saved
+// baseline directly and the fetched branch includes it. A rejected push,
+// another branch or an old marker must never advance the baseline.
+func (c *gitCache) confirmedPush(base, tip plumbing.Hash) (plumbing.Hash, error) {
+	if tip == base {
+		return base, nil
+	}
+	pending, err := readBase(c.pendingPath())
+	if err != nil || pending.IsZero() || pending == base {
+		return base, err
+	}
+	head, err := c.repo.CommitObject(tip)
+	if err != nil {
+		return base, err
+	}
+	history := object.NewCommitPreorderIter(head, nil, []plumbing.Hash{base})
+	defer history.Close()
+	for {
+		commit, err := history.Next()
+		if errors.Is(err, io.EOF) {
+			return base, nil
+		}
+		if err != nil {
+			return base, err
+		}
+		if commit.Hash != pending {
+			continue
+		}
+		if (base.IsZero() && commit.NumParents() == 0) ||
+			(commit.NumParents() == 1 && commit.ParentHashes[0] == base) {
+			return pending, nil
+		}
+		return base, nil
+	}
+}
+
+func (c *gitCache) recordBase(hash plumbing.Hash) error {
+	if err := atomicWrite(c.path, []byte(hash.String())); err != nil {
+		return err
+	}
+	if err := os.Remove(c.pendingPath()); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 var cacheName = regexp.MustCompile("^[0-9a-f]{64}$")

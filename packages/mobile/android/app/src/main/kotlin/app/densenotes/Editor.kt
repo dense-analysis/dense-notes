@@ -20,9 +20,17 @@ import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.concurrent.thread
 
+// Use one line separator in the editor and in its image insertion snapshots.
+// Retain the stored revision. Opening a Windows note alone must not save it.
+internal fun JSONObject.forEditing() = apply {
+    val source = getString("Text")
+    if ("\r\n" in source) put("Text", source.replace("\r\n", "\n"))
+}
+
 internal class Editor(
-    private val host: MainActivity, private var note: JSONObject, state: Bundle? = null
+    private val host: MainActivity, initial: JSONObject, state: Bundle? = null
 ) : LinearLayout(host) {
+    private var note = initial.forEditing()
     private val client = host.client
     private val status = host.label("", 13, neutral).lines()
     private val progress = host.label("", 13, blue, true).lines()
@@ -285,9 +293,10 @@ internal class Editor(
         }
         val latest = JSONObject(data)
         conflict.visibility = if (latest.optBoolean("HasConflict")) VISIBLE else GONE
-        if (latest.getLong("Updated") != note.getLong("Updated")) {
+        if (latest.getLong("Updated") != note.getLong("Updated") ||
+            latest.optString("Revision") != note.optString("Revision")) {
             if (editing) return
-            note = latest
+            note = latest.forEditing()
             updateTitle()
             tags.showTags(note.optJSONArray("Tags").values())
             body.replace(note.getString("Text"))

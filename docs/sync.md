@@ -146,6 +146,11 @@ concurrent permanent deletion. You can keep writing offline.
    Dense Notes saves the choice locally and schedules sync. If a version
    changed during review, reopen the comparison before choosing again.
 
+If two devices choose different versions offline, the next sync brings
+their choices back for review. Versions both devices discarded stay in
+Trash. If a push was interrupted, sync again. Dense Notes checks which
+changes the server already accepted before applying later edits.
+
 Copies made by older clients with **(conflict copy)** in their titles lack
 a link to the original. Compare and move those copies to Trash manually.
 
@@ -319,7 +324,8 @@ Start-Process .\out\dense-notes.exe -Wait
   if the original is missing. A broken link can prevent a complete export.
 - **Cached Git object damaged.** On desktop, close Dense Notes. Move the
   affected `git/<hash>.cache` directory outside the notebook and reopen.
-  Keep the corresponding `.base` file for detecting offline changes.
+  Keep the corresponding `.base` and any `.pending` file for detecting
+  offline changes and confirming the last push.
   A new fetch rebuilds the encrypted cache.
 - **Offline or push rejected.** Edits survive a restart. Reconnect and run
   sync again. If the push still fails, check the branch and write access.

@@ -112,7 +112,8 @@ internal class MarkdownInput(context: Context) : EditText(context) {
         return true
     }
 
-    fun insertMarkdown(content: String) {
+    fun insertMarkdown(markdown: String) {
+        val content = markdown.replace("\r\n", "\n")
         if (content.isEmpty()) return
         val a = selectionStart.coerceAtLeast(0)
         val b = selectionEnd.coerceAtLeast(0)

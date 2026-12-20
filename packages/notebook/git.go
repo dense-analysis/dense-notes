@@ -242,7 +242,11 @@ func (c *gitCache) commitNotes(parent revision, notes map[string]Note, images pl
 	return putObject(c.repo, &commit)
 }
 
-func same(a, b Note) bool { return reflect.DeepEqual(a, b) }
+func same(a, b Note) bool {
+	// Revision identifies stale editor drafts, not synchronized content.
+	a.Revision, b.Revision = "", ""
+	return reflect.DeepEqual(a, b)
+}
 
 // Stamping legacy Trash independently on two devices isn't a user edit.
 // Prefer a shared timestamp over a local migration of the same note.
@@ -274,7 +278,16 @@ func (b *Book) hasConflictCopy(copy Note) bool {
 // Merge by immutable ID, never by clock. An edit wins over deletion. If both sides
 // changed the same note, preserve the local edit and save the other one separately.
 func (b *Book) merge(base, remote map[string]Note) error {
+	review := competingSelections(base, b.notes, remote)
 	for id, r := range remote {
+		if selected, ok := review[id]; ok {
+			if !same(b.notes[id], selected) {
+				if err := b.write(selected); err != nil {
+					return err
+				}
+			}
+			continue
+		}
 		l, old := b.notes[id], base[id]
 		if same(l, r) || same(r, old) || (unchanged(r, old) && !unchanged(l, old)) {
 			continue
@@ -318,7 +331,7 @@ func sameGit(a, b Settings) bool {
 	return a == b
 }
 
-func (b *Book) integrate(s Settings, cache *gitCache, base, remote revision) (map[string]Note, error) {
+func (b *Book) integrate(s Settings, cache *gitCache, stored plumbing.Hash, base, remote revision) (map[string]Note, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.closed || !sameGit(b.settings, s) {
@@ -326,6 +339,7 @@ func (b *Book) integrate(s Settings, cache *gitCache, base, remote revision) (ma
 	}
 	version := b.version
 	if base.hash != remote.hash {
+		base.notes = b.firstSyncBase(base, remote)
 		if err := b.merge(base.notes, remote.notes); err != nil {
 			return nil, err
 		}
@@ -337,8 +351,8 @@ func (b *Book) integrate(s Settings, cache *gitCache, base, remote revision) (ma
 		b.drive.notify(false)
 	}
 	// Edits made while pushing will differ from the snapshot and go into the next commit.
-	if remote.hash != base.hash {
-		if err := atomicWrite(cache.path, []byte(remote.hash.String())); err != nil {
+	if remote.hash != stored {
+		if err := cache.recordBase(remote.hash); err != nil {
 			return nil, err
 		}
 	}
@@ -417,6 +431,16 @@ func (b *Book) syncRepository(ctx context.Context, s Settings, key identity, lfs
 	if err != nil {
 		return err
 	}
+	confirmed, err := cache.confirmedPush(baseHash, tipHash)
+	if err != nil {
+		return err
+	}
+	if confirmed != baseHash {
+		base, err = b.readRevision(repo, confirmed, base)
+		if err != nil {
+			return err
+		}
+	}
 	tip, err := b.readRevision(repo, tipHash, base)
 	if err != nil {
 		return err
@@ -424,7 +448,7 @@ func (b *Book) syncRepository(ctx context.Context, s Settings, key identity, lfs
 	if err := b.receiveImages(ctx, cache, base, tip, lfs); err != nil {
 		return err
 	}
-	notes, err := b.integrate(s, cache, base, tip)
+	notes, err := b.integrate(s, cache, baseHash, base, tip)
 	if err != nil {
 		return err
 	}
@@ -451,10 +475,16 @@ func (b *Book) syncRepository(ctx context.Context, s Settings, key identity, lfs
 		return ctx.Err()
 	}
 	b.mu.Lock()
-	current := !b.closed && sameGit(b.settings, s)
-	b.mu.Unlock()
-	if !current {
+	if b.closed || !sameGit(b.settings, s) {
+		b.mu.Unlock()
 		return errors.New("settings changed")
+	}
+	// Sync only the commit ID to disk before sending the push. Retain it
+	// until a durable baseline establishes the outcome of the attempt.
+	err = atomicWrite(cache.pendingPath(), []byte(commit.String()))
+	b.mu.Unlock()
+	if err != nil {
+		return err
 	}
 	err = remote.PushContext(ctx, &git.PushOptions{
 		Auth: key, RefSpecs: []config.RefSpec{config.RefSpec(outgoing.String() + ":" + branch.String())},
@@ -467,7 +497,7 @@ func (b *Book) syncRepository(ctx context.Context, s Settings, key identity, lfs
 	if b.closed {
 		return errClosed
 	}
-	if err := atomicWrite(cache.path, []byte(commit.String())); err != nil {
+	if err := cache.recordBase(commit); err != nil {
 		return err
 	}
 	clear(cache.uploaded)

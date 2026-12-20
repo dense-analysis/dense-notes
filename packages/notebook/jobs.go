@@ -194,7 +194,7 @@ func (b *Book) backup(s Settings, upload Upload) error {
 			return err
 		}
 	}
-	if err = b.writeImages(w, slices.Collect(maps.Values(notes)), false); err != nil {
+	if err = b.writeImages(w, slices.Collect(maps.Values(notes)), v, false); err != nil {
 		return err
 	}
 	if err = w.Close(); err != nil {
@@ -224,14 +224,7 @@ func openApp(dir string, password []byte, setup bool, upload Upload) (*Book, err
 		return nil, err
 	}
 	if first {
-		n := New("Guide")
-		n.ID = welcomeID
-		n.Title = "Welcome to Dense Notes"
-		n.Text = welcome
-		// Same initial content on each device avoids duplicate welcome notes.
-		n.Created = 0
-		n.Updated = 1
-		if err = b.write(n); err != nil {
+		if err = b.write(initialWelcome()); err != nil {
 			b.Close()
 			return nil, err
 		}
@@ -244,3 +237,18 @@ const welcomeID = "2e965580-4b54-4c25-97d6-bb7c12dd36ba"
 
 //go:embed welcome.md
 var welcome string
+
+// Every installation starts with this exact note, including its timestamp.
+func initialWelcome() Note {
+	return Note{ID: welcomeID, Tags: []string{"Guide"}, Title: "Welcome to Dense Notes", Text: welcome, Updated: 1}
+}
+
+// A fresh device has not fetched the branch yet, but both sides already
+// know the original built-in guide. Use that one common ancestor to avoid
+// reviving a deleted guide or treating the default text as a new edit.
+func (b *Book) firstSyncBase(base, remote revision) map[string]Note {
+	if base.hash.IsZero() && b.notes[welcomeID].ID != "" && (remote.vault != nil || len(remote.notes) != 0) {
+		return map[string]Note{welcomeID: initialWelcome()}
+	}
+	return base.notes
+}

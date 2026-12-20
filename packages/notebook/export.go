@@ -22,6 +22,7 @@ func (b *Book) ExportPlaintext(dst io.Writer, progress func(done, total int)) er
 	// immutable strings and slices captures a consistent point in time
 	// without copying bodies or blocking edits during compression.
 	notes := slices.Collect(maps.Values(b.notes))
+	v := b.vault
 	b.mu.Unlock()
 	if len(notes) == 0 {
 		return errors.New("no notes to export")
@@ -56,7 +57,7 @@ func (b *Book) ExportPlaintext(dst io.Writer, progress func(done, total int)) er
 			text = text[count:]
 		}
 	}
-	if err := b.writeImages(archive, notes, true); err != nil {
+	if err := b.writeImages(archive, notes, v, true); err != nil {
 		return err
 	}
 	if err := archive.Close(); err != nil {

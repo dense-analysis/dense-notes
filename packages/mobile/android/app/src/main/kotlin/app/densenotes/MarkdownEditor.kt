@@ -29,6 +29,7 @@ internal class MarkdownEditor(
     private var remembered = 0
     private var activeStart = 0
     private var activeEnd = 0
+    private var deferredBlockBreak = false
     private val keyboard = context.getSystemService(InputMethodManager::class.java)
     private val formatting = Formatting(context, ::format)
     val toolbar get() = formatting.view
@@ -170,6 +171,7 @@ internal class MarkdownEditor(
 
     private fun display(cursor: Int? = null, append: Boolean = false, target: Cell? = null) {
         active = null
+        deferredBlockBreak = false
         tableCell = null
         formatting.normal()
         dropPoints.clear()
@@ -326,6 +328,7 @@ internal class MarkdownEditor(
                       block: JSONObject? = null, literal: Boolean = false, beforeBlock: Boolean = false) {
         val after = source.substring(end)
         val kind = block?.getString("Kind")
+        deferredBlockBreak = beforeBlock
         activeStart = start + separator.length
         activeEnd = end
         val field = MarkdownInput(context).apply {
@@ -346,7 +349,8 @@ internal class MarkdownEditor(
                 headings = block == null) { raw ->
                 if (active === this) {
                     val left = if (raw.isEmpty()) "" else separator
-                    val right = if (beforeBlock && raw.isNotBlank()) "\n\n" else ""
+                    deferredBlockBreak = beforeBlock && raw.isBlank()
+                    val right = if (beforeBlock && !deferredBlockBreak) "\n\n" else ""
                     update(source.take(start) + left + raw + right + after)
                 }
             }
@@ -396,7 +400,13 @@ internal class MarkdownEditor(
     private fun applyFormat(action: String): Boolean {
         val field = active ?: return false
         // A new paragraph's separator is deferred until the first edit.
-        val value = source.padEnd(activeStart, '\n')
+        var value = source.padEnd(activeStart, '\n')
+        // Like typing into an empty paragraph above a grid or picture,
+        // give a toolbar insertion room before the next block.
+        if (deferredBlockBreak && action != "enter") {
+            val at = activeStart + field.sourceOffset(field.length())
+            value = value.replaceRange(at, at, "\n\n")
+        }
         val left = activeStart + field.sourceOffset(field.selectionStart)
         val right = activeStart + field.sourceOffset(field.selectionEnd)
         val result = JSONObject(Mobile.format(value, left.toLong(), right.toLong(), action))

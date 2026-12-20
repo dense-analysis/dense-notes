@@ -136,3 +136,50 @@ func TestReplaceEntireNoteKeepsRichEditing(t *testing.T) {
 		t.Fatal("undo lost original note", ui.selected.Text)
 	}
 }
+
+func TestSameTimestampRefresh(t *testing.T) {
+	ui, _ := testWindow(t)
+	ui.create()
+	ui.title.SetText("Newest version")
+	current := ui.selected
+	previous := current
+	previous.Title, previous.Revision = "Previous", "old-revision"
+	ui.showNote(previous)
+	ui.refresh(false)
+	if ui.title.Text != current.Title || ui.selected.Revision != current.Revision {
+		t.Fatal("editor retained a different version with the same timestamp")
+	}
+	row := newRow().(*noteRow)
+	row.update(previous, true)
+	row.update(current, true)
+	if row.title.Text != current.Title {
+		t.Fatal("list retained a different version with the same timestamp")
+	}
+}
+
+func TestChecklistBeforePicture(t *testing.T) {
+	ui, _ := testWindow(t)
+	ui.create()
+	ui.focusBody()
+	d := ui.doc
+	d.background = func(f func()) { f() }
+	uri, _ := testPicture(t)
+	test.Type(ui.body, "Before")
+	d.addImages(d.cursor(), []fyne.URI{uri})
+	image := pictureInNote(t, ui).block.Image
+	d.place(len("Before\n"), false)
+	tapTool(t, ui, "Checklist")
+	test.Type(ui.body, "**Pack**")
+	ui.body.TypedKey(&fyne.KeyEvent{Name: fyne.KeyReturn})
+	test.Type(ui.body, "_Leave_")
+	ui.body.TypedKey(&fyne.KeyEvent{Name: fyne.KeyEscape})
+	p := pictureInNote(t, ui)
+	if p.block.Image != image || !strings.HasPrefix(ui.selected.Text, "Before\n- [ ] **Pack**\n- [ ] _Leave_\n![") {
+		t.Fatalf("task absorbed the adjacent picture: %q", ui.selected.Text)
+	}
+	test.Tap(p)
+	tapViewerButton(t, ui, "Remove from note")
+	if ui.selected.Text != "Before\n- [ ] **Pack**\n- [ ] _Leave_\n" {
+		t.Fatalf("removing the picture changed the task: %q", ui.selected.Text)
+	}
+}

@@ -128,3 +128,35 @@ func FuzzReadTable(f *testing.F) {
 		}
 	})
 }
+
+func TestInsertTableKeepsStructuredBlocksIntact(t *testing.T) {
+	for _, tc := range []struct {
+		source, kind string
+		before       bool
+	}{
+		{"| A | B |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |", "table", false},
+		{"~~~mermaid\nflowchart LR\nA-->B\n~~~", "mermaid", false},
+		{"```go\r\ncode\r\n```", "code", false},
+		{"~~~mermaid\nflowchart LR\nA-->B", "mermaid", true},
+		{"~~~~\ncode\n~~~\n", "code", true},
+		{"```\n", "code", true},
+	} {
+		const prefix = "Intro\n\n"
+		src := prefix + tc.source
+		for _, pos := range []int{len(prefix) + 1, len(prefix) + len(tc.source)/2, len(src)} {
+			got := Format(src, pos, pos, "table")
+			blocks := Parse(got.Text)
+			if len(blocks) != 3 {
+				t.Fatalf("insertion at %d broke the block: %q", pos, got.Text)
+			}
+			original, added := blocks[1], blocks[2]
+			if tc.before {
+				added, original = original, added
+			}
+			if original.Kind != tc.kind || !strings.HasPrefix(got.Text[original.Start:], tc.source) ||
+				added.Kind != "table" || got.Start != added.Start+2 {
+				t.Fatalf("insertion at %d changed the block or caret: %#v", pos, got)
+			}
+		}
+	}
+}

@@ -58,6 +58,14 @@ func TestSaveDuringRemoteChange(t *testing.T) {
 func TestFailedWritePreservesState(t *testing.T) {
 	b := testBook(t, Settings{})
 	n := save(t, b, New())
+	n.Text = "incomplete character \xe2"
+	if _, err := b.Save(n); err == nil {
+		t.Fatal("wrote unreadable note text")
+	}
+	b = reopen(t, b)
+	if b.notes[n.ID].Text != "" {
+		t.Fatal("invalid text replaced a readable note")
+	}
 	if err := os.Rename(b.Folder(), filepath.Join(b.dir, "unavailable")); err != nil {
 		t.Fatal(err)
 	}
@@ -136,5 +144,84 @@ func TestPreserveOtherFilesAndRejectBadRemote(t *testing.T) {
 	commit()
 	if err := b.syncGit(t.Context(), s); err == nil || !same(b.notes[n.ID], n) {
 		t.Fatal("bad remote note changed local state")
+	}
+}
+
+func TestSameTimestampDoesNotDiscardChanges(t *testing.T) {
+	b := testBook(t, Settings{})
+	for _, trash := range []bool{false, true} {
+		n := New("tag")
+		n.Trashed = trash
+		stale := save(t, b, n)
+		// An imported edit can keep the timestamp from its old front matter.
+		peer := stale
+		peer.Text = "incoming"
+		if err := b.write(peer); err != nil {
+			t.Fatal(err)
+		}
+		if trash {
+			if err := b.Delete(stale); err == nil {
+				t.Error("deleted a newer version behind an open Trash view")
+			}
+			continue
+		}
+		stale.Text = "still typing"
+		copy := save(t, b, stale)
+		if copy.ID == stale.ID || b.notes[stale.ID].Text != peer.Text || len(b.Conflicts(copy.ID)) != 2 {
+			t.Error("overwrote an incoming edit with the same timestamp")
+		}
+	}
+}
+
+func TestWindowsTextStableAcrossGitAndRestart(t *testing.T) {
+	s, dir := sshRepository(t)
+	a, b := testBook(t, s), testBook(t, s)
+	n := New()
+	n.Text = "Opening\r\n\r\n- [x] First\r\n- [ ] Next\r\n"
+	n = save(t, a, n)
+	syncNow(t, a)
+	first := gitCommand(t, dir, "rev-parse", "main")
+	syncNow(t, a)
+	syncNow(t, b)
+	a = reopen(t, a)
+	if a.notes[n.ID].Text != n.Text || b.notes[n.ID].Text != n.Text || gitCommand(t, dir, "rev-parse", "main") != first {
+		t.Fatal("line endings changed or produced a redundant commit")
+	}
+}
+
+// Creating a new notebook on a second device should not bring back a
+// discarded welcome note or conflict with a personalized one.
+func TestFreshInstallJoinsExistingGuide(t *testing.T) {
+	s, repo := sshRepository(t)
+	desktop := testBook(t, s)
+	n := initialWelcome()
+	if err := desktop.write(n); err != nil {
+		t.Fatal(err)
+	}
+	n = desktop.notes[welcomeID]
+	for _, action := range []string{"edited", "trashed", "deleted"} {
+		switch action {
+		case "edited":
+			n.Text = "My own guide"
+			n = save(t, desktop, n)
+		case "trashed":
+			n.Trashed = true
+			n = save(t, desktop, n)
+		case "deleted":
+			if err := desktop.Delete(n); err != nil {
+				t.Fatal(err)
+			}
+		}
+		syncNow(t, desktop)
+		before := gitCommand(t, repo, "rev-parse", "main")
+		device := testBook(t, s)
+		if err := device.write(initialWelcome()); err != nil {
+			t.Fatal(err)
+		}
+		syncNow(t, device)
+		if len(device.notes) != len(desktop.notes) || !same(device.notes[welcomeID], desktop.notes[welcomeID]) ||
+			before != gitCommand(t, repo, "rev-parse", "main") {
+			t.Errorf("new installation changed the %s guide", action)
+		}
 	}
 }

@@ -95,7 +95,11 @@ func unlockVault(password, header []byte) (*vault, error) {
 }
 
 func (v *vault) seal(n Note) []byte {
-	return v.aead.Seal([]byte(noteMagic), nil, encode(n), []byte(noteMagic+n.ID+".md"))
+	return v.sealNote(n.ID, encode(n))
+}
+
+func (v *vault) sealNote(id string, plain []byte) []byte {
+	return v.aead.Seal([]byte(noteMagic), nil, plain, []byte(noteMagic+id+".md"))
 }
 
 func (v *vault) matches(n Note, data []byte) bool {

@@ -234,8 +234,61 @@ func renderBlocks(out *[]Block, data []byte, parent ast.Node, depth int, marker 
 			continue
 		}
 		block.Start, block.End = blockRange(data, node)
+		if block.Kind == "paragraph" || block.Kind == "task" || block.Kind == "item" {
+			block = separateImages(out, data, block)
+			if block.Start >= block.End {
+				continue
+			}
+		}
 		*out = append(*out, block)
 	}
+}
+
+// Typing on the blank line above or below a picture can turn its line
+// into part of a paragraph or list item. Keep a managed image on its own
+// line independently editable. Inline links still belong to the text.
+func separateImages(out *[]Block, data []byte, block Block) Block {
+	for i := 0; i < len(block.Runs); i++ {
+		run := block.Runs[i]
+		if run.Image == "" {
+			continue
+		}
+		start := bytes.LastIndexByte(data[:run.Start], '\n') + 1
+		end := lineEnd(data, run.Start)
+		line := bytes.TrimSpace(data[start:end])
+		if !bytes.Equal(imageLink.Find(line), line) {
+			continue
+		}
+		if start > block.Start {
+			before := block
+			before.End = start - 1
+			if before.End > block.Start && data[before.End-1] == '\r' {
+				before.End--
+			}
+			before.Runs = block.Runs[:i]
+			if i > 0 {
+				last := &before.Runs[i-1]
+				last.Text = strings.TrimSuffix(last.Text, "\n")
+				if last.Text == "" {
+					before.Runs = before.Runs[:i-1]
+				}
+			}
+			*out = append(*out, before)
+		}
+		*out = append(*out, Block{Kind: "image", Start: start, End: end, Image: run.Image,
+			Width: run.Width, Runs: []Run{run}})
+		next := end
+		if end < block.End {
+			next = end + bytes.IndexByte(data[end:], '\n') + 1
+		}
+		rest := block.Runs[i+1:]
+		for len(rest) > 0 && rest[0].Start < next {
+			rest = rest[1:]
+		}
+		block = Block{Kind: "paragraph", Start: next, End: block.End, Runs: rest, Depth: block.Depth}
+		i = -1
+	}
+	return block
 }
 
 func unescape(v []byte) string {

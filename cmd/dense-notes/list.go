@@ -146,7 +146,7 @@ func (ui *notesWindow) popup(menu *fyne.Menu, button fyne.CanvasObject) {
 type noteRow struct {
 	widget.BaseWidget
 	index                int
-	id                   string
+	id, revision         string
 	updated              int64
 	conflicted           bool
 	ui                   *notesWindow
@@ -200,10 +200,10 @@ func (r *noteRow) update(n notebook.Note, active bool) {
 	}
 	r.stripe.Refresh()
 	r.background.Refresh()
-	if r.id == n.ID && r.updated == n.Updated && r.conflicted == n.HasConflict {
+	if r.id == n.ID && r.updated == n.Updated && r.revision == n.Revision && r.conflicted == n.HasConflict {
 		return
 	}
-	r.id, r.updated, r.conflicted = n.ID, n.Updated, n.HasConflict
+	r.id, r.updated, r.revision, r.conflicted = n.ID, n.Updated, n.Revision, n.HasConflict
 	name := "notes"
 	if n.HasConflict {
 		name = "warning"

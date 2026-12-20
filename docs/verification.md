@@ -4,6 +4,50 @@ This page records which checks ran for each Dense Notes build and how
 to repeat the checks. See [Build Dense Notes](build.md) for the required
 tools and [How Dense Notes works](implementation.md) for the source history.
 
+## Follow-up review
+
+We reproduced these edge cases and added regression tests.
+
+- [Sync retries](../packages/notebook/git_convergence_test.go) used
+  disposable SSH repositories. We interrupted local bookkeeping after
+  the server accepted a push. After restart and another device's push,
+  the original client kept its newer edit and permanent deletion.
+  A rejected push and an unrelated pending marker also preserved edits.
+- Two clients made different selections for the same conflict offline.
+  The choices appeared together once. Repeating the merge preserved
+  the result and left jointly rejected copies in Trash. An archived
+  version kept its archive flag. A fresh device respected changes to
+  the welcome note, including deletion.
+- A stale editor could previously overwrite a note with an identical
+  timestamp. We checked stale saves and permanent deletion, including
+  the desktop editor and list refresh. An invalid UTF-8 edit left the
+  previous file readable. Windows line endings survived sync and restart
+  without extra commits. The desktop editor handled End and repeated
+  Enter without splitting a CRLF pair.
+- [Image insertion](../packages/markdown/images_test.go) preserved grids,
+  code and Mermaid blocks, even with a missing closing fence. Adjacent
+  text and task labels left standalone pictures visible. Extra checks
+  covered 50,000 generated image positions and 549,366 formatting fuzz
+  cases. An export that outlived the open editor still included the
+  original image bytes.
+- After a saved-key restart we exported 16 notes, including archived
+  and trashed notes. Each held a CRLF table, Mermaid source and a
+  generated picture. The ZIP received 50,377,948 bytes in 1,555 writes
+  of at most 32 KiB. We checked every entry and compared all 16 original
+  image hashes. The tables and diagrams retained their line endings.
+- We reopened an encrypted notebook on X11 after terminating the process.
+  GNOME Keyring restored access without typing the password. The test
+  home contained no literal copy of the fixture password, title or body.
+  The Wayland AppImage check and the Linux and Wine desktop SSH checks
+  passed again. Intel and Apple silicon builds cross-compiled.
+- The rebuilt Android 9 emulator suite passed the SSH round trip, saved
+  unlock and fallback, stale drafts with matching timestamps, Windows
+  line breaks on paste and Enter, a checklist before a table, picture
+  zoom and ZIP metadata. Lint reported nine warnings and no errors.
+- The combined Go tests, race detector, vet, release metadata check and
+  documentation checks passed. We also tested a clean source tree
+  reconstructed from all seven proposed patches.
+
 ## Inline editing, Enter and window resizing
 
 The [writing guide](writing.md) describes the two toolbar actions and

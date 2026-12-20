@@ -87,9 +87,11 @@ Drop image files on the note or open the note menu **…** and choose
 **Insert image**. On Android, drag from an app that supports sharing files
 across windows or use the system picker. Dense Notes saves an encrypted
 copy before adding the link. The original file stays where it was.
+If the cursor is in a table or a fenced block, the picture goes after
+that block. With an unfinished fence, it goes before the opening line.
 
 - Click or tap an image to enlarge it. Zoom in and drag to look around.
-  On Android you can pinch or double-tap.
+  On Android you can pinch or tap to change the zoom.
 - Adjust the width slider to set a percentage of the note's width. The
   height follows automatically, even when the window changes size.
 - Remove an image to take its link out of this note. Other references,
