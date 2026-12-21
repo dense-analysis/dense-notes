@@ -4,6 +4,14 @@ This page records which checks ran for each Dense Notes build and how
 to repeat the checks. See [Build Dense Notes](build.md) for the required
 tools and [How Dense Notes works](implementation.md) for the source history.
 
+## Desktop archive and Trash navigation
+
+On December 21, 2026 the desktop tests for Archive and Move to trash
+passed. They checked a filtered tag view, next and previous selection,
+the empty list and undo after reopening the moved note.
+The desktop Go suite and Linux AppImage Wayland checks passed. We did
+not exercise the menu on macOS or Windows.
+
 ## Desktop appearance, file selection and version history
 
 On December 21, 2026 we tested with disposable notebooks and keys.

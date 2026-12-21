@@ -197,9 +197,11 @@ func (ui *notesWindow) poll() {
 func (ui *notesWindow) refresh(reset bool) {
 	ui.version = ui.book.Status().Version
 	ui.navigation()
+	previous := ui.notes
 	ui.notes = ui.book.List(ui.view, ui.search.Text)
 	sortNotes(ui.notes, ui.sortBy)
-	idx := slices.IndexFunc(ui.notes, func(n notebook.Note) bool { return n.ID == ui.selected.ID })
+	selected := func(n notebook.Note) bool { return n.ID == ui.selected.ID }
+	idx := slices.IndexFunc(ui.notes, selected)
 	// Do not switch notes underneath someone removing the active tag or
 	// editing away the last occurrence of their search text.
 	focus := ui.w.Canvas().Focused()
@@ -209,7 +211,11 @@ func (ui *notesWindow) refresh(reset bool) {
 			ui.showNote(notebook.Note{})
 		} else {
 			idx = 0
-			ui.showNote(ui.notes[0])
+			if !reset {
+				// Keep the same row, or the previous one at the end of the list.
+				idx = min(max(0, slices.IndexFunc(previous, selected)), len(ui.notes)-1)
+			}
+			ui.showNote(ui.notes[idx])
 		}
 	} else if idx >= 0 && (ui.notes[idx].Updated != ui.selected.Updated || ui.notes[idx].Revision != ui.selected.Revision) {
 		ui.showNote(ui.notes[idx])

@@ -339,15 +339,31 @@ func (ui *notesWindow) actions() *fyne.Menu {
 			label, symbol = "Unarchive", "unarchive"
 		}
 		menu.Items = append(menu.Items,
-			menuItem(label, symbol, func() { ui.selected.Archived = !n.Archived; ui.save(); ui.refreshAfterEdit() }),
-			menuItem("Move to trash", "trash", func() { ui.selected.Trashed = true; ui.save(); ui.refreshAfterEdit() }),
+			menuItem(label, symbol, func() {
+				ui.selected.Archived = !n.Archived
+				if ui.selected.Archived {
+					ui.saveMove()
+				} else {
+					ui.save()
+					ui.refreshAfterEdit()
+				}
+			}),
+			menuItem("Move to trash", "trash", func() { ui.selected.Trashed = true; ui.saveMove() }),
 		)
 	}
 	return menu
 }
 
-// Follow a note across Trash and Archive to keep Undo and Redo available
-// immediately, including after restoring a version with different metadata.
+// Keep the source list active when archiving or trashing a note.
+func (ui *notesWindow) saveMove() {
+	ui.save()
+	if ui.saveErr == nil {
+		ui.w.Canvas().Focus(ui.list)
+		ui.refresh(false)
+	}
+}
+
+// Follow the note when undoing, redoing or restoring a version.
 func (ui *notesWindow) refreshAfterEdit() {
 	if ui.saveErr != nil {
 		return

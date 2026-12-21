@@ -237,7 +237,11 @@ func TestUndoAfterArchiveAndTrash(t *testing.T) {
 				break
 			}
 		}
-		if ui.selected.ID != id || ui.view != action.view || ui.undoButton.Disabled() {
+		if ui.view != "All notes" || ui.selected.ID != "" || len(ui.notes) != 0 {
+			t.Fatalf("%s should leave the empty source list open", action.label)
+		}
+		ui.changeView(action.view)
+		if ui.selected.ID != id || ui.undoButton.Disabled() {
 			t.Fatalf("%s made Undo unreachable", action.label)
 		}
 		test.Tap(ui.undoButton)
@@ -249,6 +253,29 @@ func TestUndoAfterArchiveAndTrash(t *testing.T) {
 			t.Fatalf("redo lost the note after %s", action.label)
 		}
 		test.Tap(ui.undoButton)
+	}
+}
+
+func TestMoveKeepsFilteredList(t *testing.T) {
+	ui, _ := testWindow(t)
+	ui.changeView("#Work")
+	ui.sortBy = "Title"
+	for _, title := range []string{"Task A", "Task B", "Task C"} {
+		ui.create()
+		ui.title.SetText(title)
+	}
+	ui.search.SetText("Task")
+	ui.list.Select(1)
+	for _, step := range []struct{ action, next string }{{"Archive", "Task C"}, {"Move to trash", "Task A"}} {
+		for _, item := range ui.actions().Items {
+			if item.Label == step.action {
+				item.Action()
+				break
+			}
+		}
+		if ui.view != "#Work" || ui.search.Text != "Task" || ui.selected.Title != step.next {
+			t.Fatalf("%s left %q, search %q, selected %q", step.action, ui.view, ui.search.Text, ui.selected.Title)
+		}
 	}
 }
 

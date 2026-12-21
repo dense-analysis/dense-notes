@@ -319,6 +319,10 @@ is missing from **All notes**, check **Archived** and **Trash** separately.
   returns it to **Archived**. Permanent deletion leaves earlier Git commits
   and existing copies intact.
 
+On desktop, **Archive** and **Move to trash** keep your current view
+and search. The next note opens, or the previous one if you moved the
+last note in the list. If no notes remain, the editor clears.
+
 Trash keeps notes for **30 days** by default. Change **Settings** to keep
 them for at least **1 day**. Shortening the period can delete old notes
 as soon as you save. Editing a trashed note restarts its timer. Cleanup
