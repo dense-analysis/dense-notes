@@ -96,6 +96,7 @@ class SmokeTest : Instrumentation() {
         val failure = runCatching {
             editorInputChecks()
             pictureViewerChecks()
+            conflictPickerChecks()
             offlineMarkdown()
             if (params.getString("ssh") == "on") roundTrip()
         }.exceptionOrNull()
@@ -703,7 +704,7 @@ class SmokeTest : Instrumentation() {
                 val boxes = picker.descendants().filterIsInstance<CheckBox>().toList()
                 boxes.single { !it.isChecked }.performClick()
                 check(picker.selected == setOf(id, other))
-                boxes[if (versions.getJSONObject(0).getString("ID") == id) 0 else 1].performClick()
+                boxes.first().performClick()
                 chosen = picker.selected
             }.exceptionOrNull()
         }

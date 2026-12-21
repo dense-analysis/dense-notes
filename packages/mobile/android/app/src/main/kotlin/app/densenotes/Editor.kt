@@ -1,6 +1,7 @@
 package app.densenotes
 
 import android.app.AlertDialog
+import android.app.Dialog
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.Rect
@@ -70,7 +71,7 @@ internal class Editor(
         setTextColor(danger)
         visibility = if (note.optBoolean("HasConflict")) VISIBLE else GONE
     }
-    private var picker: AlertDialog? = null
+    private var picker: Dialog? = null
     private var version = -1L
     private var applying = false
     private var dirty = note.getLong("Updated") == 0L && note.getString("Text").isNotEmpty()
