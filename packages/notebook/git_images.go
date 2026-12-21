@@ -164,7 +164,7 @@ func (b *Book) receiveImages(ctx context.Context, cache *gitCache, base, tip rev
 			if err != nil {
 				return err
 			}
-			if err := atomicWrite(filepath.Join(dir, filepath.Base(path)), cache.local.sealImage(path, raw)); err != nil {
+			if err := b.installGitImage(dir, path, raw, cache.local.sealImage(path, raw)); err != nil {
 				return err
 			}
 		default:
@@ -173,6 +173,19 @@ func (b *Book) receiveImages(ctx context.Context, cache *gitCache, base, tip rev
 		cache.received[path] = img
 	}
 	return nil
+}
+
+func (b *Book) installGitImage(dir, path string, raw, sealed []byte) error {
+	sum := sha256.Sum256(raw)
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.closed {
+		return errClosed
+	}
+	if exists, err := b.imagePresent(path, sum); err != nil || exists {
+		return err
+	}
+	return atomicWrite(filepath.Join(dir, filepath.Base(path)), sealed)
 }
 
 func (b *Book) imageTree(ctx context.Context, cache *gitCache, parent revision, paths []string, lfs imageLFS) (plumbing.Hash, error) {

@@ -3,6 +3,7 @@ package notebook
 import (
 	"archive/zip"
 	"bytes"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -109,6 +110,26 @@ func (b *Book) Image(path string) ([]byte, error) {
 		return nil, err
 	}
 	return v.openImage(path, data)
+}
+
+// A Git fetch and a ZIP import can both discover the same missing image.
+// Check again under Book.mu just before installing either copy.
+func (b *Book) imagePresent(path string, sum [sha256.Size]byte) (bool, error) {
+	data, err := b.readImage(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	raw, err := b.vault.openImage(path, data)
+	if err != nil {
+		return false, err
+	}
+	if sha256.Sum256(raw) != sum {
+		return false, fmt.Errorf("conflicting image contents: %s", path)
+	}
+	return true, nil
 }
 
 // Snapshot references include archived, conflicting and trashed notes. Images

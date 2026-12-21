@@ -202,6 +202,9 @@ func decode(file string, data []byte) (Note, error) {
 		(n.ConflictOf != "" && (!validID(n.ConflictOf) || n.ConflictOf == n.ID)) {
 		return Note{}, fmt.Errorf("invalid Dense Notes file %q", file)
 	}
+	if n.Text != "" {
+		return Note{}, fmt.Errorf("in %s, put the note body after the second --- line, outside the JSON header", file)
+	}
 	n.HasConflict = false
 	n.Revision = revisionID(data)
 	n.Text = string(lines[3])

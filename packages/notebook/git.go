@@ -275,7 +275,9 @@ func unchanged(a, b Note) bool {
 
 // Devices can make the same edit independently at different times.
 func sameEdit(a, b Note) bool {
-	a.Updated = b.Updated
+	// Independent imports of an undated note can also assign different
+	// creation times. Its immutable ID still identifies the same note.
+	a.Created, a.Updated = b.Created, b.Updated
 	return unchanged(a, b)
 }
 
