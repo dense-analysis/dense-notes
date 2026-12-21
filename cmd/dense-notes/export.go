@@ -11,6 +11,7 @@ import (
 	"dense.notes/packages/notebook"
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/dialog"
+	"fyne.io/fyne/v2/widget"
 )
 
 const exportLabel = "Export plaintext ZIP"
@@ -41,6 +42,18 @@ func (ui *notesWindow) confirmExport() {
 	d.Show()
 }
 
+// Bound the number of queued UI updates when transferring large notebooks.
+func zipProgress(button *widget.Button, action string) func(int, int) {
+	var last time.Time
+	return func(done, total int) {
+		if done != total && time.Since(last) < 100*time.Millisecond {
+			return
+		}
+		last = time.Now()
+		fyne.Do(func() { button.SetText(fmt.Sprintf("%s %d of %d…", action, done, total)) })
+	}
+}
+
 // The button stays disabled across Settings visits. The user can return
 // to editing while the worker streams the snapshot to the chosen folder.
 func (ui *notesWindow) exportNotes(folder string) {
@@ -48,15 +61,7 @@ func (ui *notesWindow) exportNotes(folder string) {
 	button.Disable()
 	button.SetText("Exporting…")
 	go func() {
-		var last time.Time
-		path, err := exportZIP(ui.book, folder, func(done, total int) {
-			// Bound the number of queued UI updates for large collections.
-			if done != total && time.Since(last) < 100*time.Millisecond {
-				return
-			}
-			last = time.Now()
-			fyne.Do(func() { button.SetText(fmt.Sprintf("Exporting %d of %d…", done, total)) })
-		})
+		path, err := exportZIP(ui.book, folder, zipProgress(button, "Exporting"))
 		fyne.Do(func() {
 			button.SetText(exportLabel)
 			button.Enable()

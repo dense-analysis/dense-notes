@@ -63,6 +63,10 @@ func showNotebook(w fyne.Window, b *notebook.Book, unlockStatus string) {
 			dialog.ShowInformation("Export in progress", "Wait for the ZIP to finish before closing Dense Notes.", w)
 			return
 		}
+		if ui.importButton.Disabled() {
+			dialog.ShowInformation("Import in progress", "Wait for your notes to finish importing before closing Dense Notes.", w)
+			return
+		}
 		if ui.retrySave() {
 			w.Close()
 		}
@@ -122,7 +126,7 @@ type notesWindow struct {
 
 	pin, modeButton, more, resolve *widget.Button
 	undoButton, redoButton         *widget.Button
-	exportButton                   *widget.Button
+	importButton, exportButton     *widget.Button
 	unlockWarning                  string
 	doc                            *document
 	chips, tagBar                  *fyne.Container
@@ -132,6 +136,7 @@ type notesWindow struct {
 
 func newWindow(w fyne.Window, b *notebook.Book) *notesWindow {
 	ui := &notesWindow{w: w, book: b, view: "All notes", sortBy: "Modified"}
+	ui.importButton = widget.NewButtonWithIcon(importLabel, theme.UploadIcon(), ui.confirmImport)
 	ui.exportButton = widget.NewButtonWithIcon(exportLabel, icon("download"), ui.confirmExport)
 	w.SetPadded(false)
 	ui.side = container.NewStack()

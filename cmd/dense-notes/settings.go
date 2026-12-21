@@ -152,7 +152,8 @@ func (ui *notesWindow) settings() {
 		trash,
 		hint(fmt.Sprintf("Minimum %d days. Older notes in Trash are permanently deleted when you save.", notebook.MinTrashDays)),
 		inset(10, 8, 0, 0, widget.NewSeparator()),
-		container.NewBorder(nil, nil, heading("Local notes", 15, ink), ui.exportButton),
+		heading("Local notes", 15, ink),
+		container.New(layout.NewRowWrapLayoutWithCustomPadding(buttonGap, buttonGap), ui.importButton, ui.exportButton),
 	)
 	path := hint(ui.book.Folder())
 	path.Selectable = true
@@ -178,6 +179,7 @@ func (ui *notesWindow) settings() {
 	scroll := container.NewVScroll(content)
 	scroll.SetMinSize(fyne.NewSize(420, 130))
 	d := newPanel(ui.w, "Settings", scroll)
+	d.closed = ui.poll
 	save := widget.NewButton("Save settings", func() {
 		n, err := strconv.Atoi(strings.TrimSpace(days.Text))
 		if err != nil || n < notebook.MinTrashDays {
@@ -194,7 +196,6 @@ func (ui *notesWindow) settings() {
 			return
 		}
 		d.Hide()
-		ui.poll()
 	})
 	save.Importance = widget.HighImportance
 	credits := widget.NewButton("Credits and license", ui.showLicense)
