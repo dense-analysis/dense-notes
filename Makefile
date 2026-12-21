@@ -101,6 +101,6 @@ ci-macos: ci-go-tests macos
 	DENSE_TEST_DESKTOP="$(CURDIR)/out/ci-tests/dense-notes.test" \
 		out/ci-tests/notebook.test -test.v -test.run "^TestDesktopRoundTrip$$"
 
-ci-windows: private export DENSE_TEST_DESKTOP := $(abspath out/dense-notes.exe)
 ci-windows: ci-go-tests windows
-	out/ci-tests/notebook.test.exe -test.v -test.run "^TestDesktopRoundTrip$$"
+	env DENSE_TEST_DESKTOP="$(CURDIR)/out/dense-notes.exe" \
+		out/ci-tests/notebook.test.exe -test.v -test.run "^TestDesktopRoundTrip$$"

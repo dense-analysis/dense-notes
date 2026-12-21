@@ -4,6 +4,19 @@ This page records which checks ran for each Dense Notes build and how
 to repeat the checks. See [Build Dense Notes](build.md) for the required
 tools and [How Dense Notes works](implementation.md) for the source history.
 
+## macOS Makefile compatibility
+
+On December 21, 2026 GNU Make 3.81 on Linux reproduced the macOS
+`multiple target patterns` error. Make parses the Windows rule even
+when building macOS. The Windows SSH command now sets its executable
+path with `env` so the rule needs no `private` modifier and the parallel
+Go tests do not inherit that path.
+
+All four [native CI targets](#native-ci) passed dry runs with GNU Make
+3.81 and 4.4.1. The Windows test command and the macOS headless SSH
+command passed with Linux test binaries in a path containing a space.
+The native macOS and Windows jobs still need hosted verification.
+
 ## Native CI timings
 
 On December 21, 2026 we tested the [parallel jobs](#native-ci) locally.
