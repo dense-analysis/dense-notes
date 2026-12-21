@@ -12,13 +12,13 @@ if [[ ! $version =~ $pattern ]]; then
     echo 'Expected a version tag such as v1.2.3 or 1.2.3-rc.1' >&2
     exit 1
 fi
-if [[ ! $run =~ ^[1-9][0-9]{0,9}$ ]] || (( run > 2099999998 )); then
+if [[ ! $run =~ ^[1-9][0-9]{0,9}$ ]] || (( run > 2099999997 )); then
     echo 'Invalid workflow run number' >&2
     exit 1
 fi
 
-# Local builds already use build 2. A rerun of the same release keeps its ID.
-build=$((run + 2))
+# Local builds already use build 3. A rerun of the same release keeps its ID.
+build=$((run + 3))
 # The short version in a Mac bundle must contain only three numeric parts.
 short=${version%%-*}
 gradle=packages/mobile/android/app/build.gradle

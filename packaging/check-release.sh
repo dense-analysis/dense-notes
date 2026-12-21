@@ -15,13 +15,21 @@ stamp() {
     bash "$root/packaging/stamp-release.sh" "$@"
 }
 
+# The first tagged release must upgrade an existing development install.
+test "$(stamp v1.0.0 1)" = 1.0.0
+grep -Fxq 'Dense Notes 1.0.0' NOTICE
+grep -Fq 'versionName "1.0.0"' "$gradle"
+grep -Eq 'versionCode 4[[:space:]]*$' "$gradle"
+grep -Fq 'CFBundleVersion</key><string>4</string>' packaging/Info.plist
+grep -Fq 'CFBundleShortVersionString</key><string>1.0.0</string>' packaging/Info.plist
+
 for tag in v12.3.4 12.3.4 v12.3.4-rc.5; do
     version=${tag#v}
     test "$(stamp "$tag" 95)" = "$version"
     grep -Fxq "Dense Notes $version" NOTICE
     grep -Fq "versionName \"$version\"" "$gradle"
-    grep -Eq 'versionCode 97[[:space:]]*$' "$gradle"
-    grep -Fq 'CFBundleVersion</key><string>97</string>' packaging/Info.plist
+    grep -Eq 'versionCode 98[[:space:]]*$' "$gradle"
+    grep -Fq 'CFBundleVersion</key><string>98</string>' packaging/Info.plist
     grep -Fq 'CFBundleShortVersionString</key><string>12.3.4</string>' packaging/Info.plist
 done
 for tag in v1.2 v01.2.3 1.2.3-rc.01 v1.2.3- 'v1.2.3&bad' v1.2.3/path; do
@@ -30,7 +38,7 @@ for tag in v1.2 v01.2.3 1.2.3-rc.01 v1.2.3- 'v1.2.3&bad' v1.2.3/path; do
         exit 1
     fi
 done
-if stamp v1.2.3 2099999999 2>/dev/null; then
+if stamp v1.2.3 2099999998 2>/dev/null; then
     echo "Accepted a build number above Android's limit" >&2
     exit 1
 fi

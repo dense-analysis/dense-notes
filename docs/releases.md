@@ -1,6 +1,14 @@
 # Versioned releases
 
-Pushing a new tag such as `v1.2.3` or `1.2.3` starts the
+**1.0.0** is the first official Dense Notes version. Local Android and
+macOS packages use build 3. Install the Android update over build 2 with
+the same application ID and signing key to keep the existing notebook.
+We verified the debug APK signing certificates and upgraded from build
+2 to build 3 on an Android 9 emulator. App data survived the update.
+`bash packaging/check-release.sh` verified version 1.0.0 and build 4
+for the first possible workflow run in a temporary directory.
+
+Pushing a new tag such as `v1.0.0` or `1.0.0` starts the
 [Release workflow](../.github/workflows/release.yml) on GitHub. A tag
 such as `v1.2.3-rc.1` produces a prerelease. Use three numeric components
 with no leading zeros and an optional prerelease suffix. Build metadata
@@ -92,8 +100,8 @@ Those tests run independently of publication.
 
 Five parallel jobs build in temporary checkouts. The tag sets the offline
 notice, Android version name and numeric Mac version. The Android version
-code and Mac build number start at 3 and use the workflow run number
-plus two. Rerunning the same workflow run keeps the number. Preserve this
+code and Mac build number start at 4 and use the workflow run number
+plus three. Rerunning the same workflow run keeps the number. Preserve this
 sequence when migrating the workflow or repository.
 
 The publishing job alone has write access to repository contents. It checks
