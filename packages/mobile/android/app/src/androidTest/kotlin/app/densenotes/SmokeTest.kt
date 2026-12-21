@@ -131,7 +131,14 @@ class SmokeTest : Instrumentation() {
             val notes = JSONArray(client.list("All notes", "Cross device"))
             val note = (0 until notes.length()).map(notes::getJSONObject).single { it.getString("Title") == "Cross device" }
             check(note.getString("Text") == "- [ ] From desktop")
-            client.save(note.put("Text", "- [x] From desktop").toString())
+            val id = note.getString("ID")
+            val checked = client.save(note.put("Text", "- [x] From desktop").toString())
+            val prior = JSONArray(client.versions(id)).getJSONObject(0)
+            check(prior.getString("Text") == "- [ ] From desktop")
+            val restored = client.restoreVersion(checked, prior.getString("Revision"))
+            check(JSONObject(restored).getString("Text") == prior.getString("Text"))
+            check(runCatching { client.restoreVersion(checked, prior.getString("Revision")) }.isFailure)
+            client.restoreVersion(restored, JSONObject(checked).getString("Revision"))
             client.runNow()
             awaitSync(client, previousSuccess = true)
         } finally {
@@ -1071,7 +1078,9 @@ class SmokeTest : Instrumentation() {
         var failure: Throwable? = null
         runOnMainSync {
             failure = runCatching {
-                val page = MarkdownEditor(ContextThemeWrapper(targetContext, R.style.AppTheme), source, client) {}
+                val themed = ContextThemeWrapper(targetContext, R.style.AppTheme)
+                editorUi(themed, client)
+                val page = MarkdownEditor(themed, source, client) {}
                 for (action in listOf("View image", "View Mermaid diagram")) {
                     check(page.descendants().any { it.contentDescription == action && it.isClickable })
                 }

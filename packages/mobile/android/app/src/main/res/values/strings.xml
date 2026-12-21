@@ -8,4 +8,6 @@
     <string name="not_saved">Not saved</string>
     <string name="note_width">Note width %1$d%%</string>
     <string name="preview_unavailable">Preview unavailable</string>
+    <string name="no_versions">No previous versions yet.</string>
+    <string name="restoring_version">Restoring version…</string>
 </resources>

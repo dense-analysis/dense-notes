@@ -125,6 +125,20 @@ internal fun Context.button(title: String, click: () -> Unit) = label(title, 16,
     setOnClickListener { click() }
 }
 
+internal fun TextView.symbol(image: Int, color: Int, size: Int = 20) {
+    val icon = context.getDrawable(image)!!.mutate()
+    icon.setTint(color)
+    icon.setBounds(0, 0, context.dp(size), context.dp(size))
+    // Android 9 can leave relative drawables unresolved for a dynamically
+    // sized toolbar. Choose the leading edge before the first measurement.
+    if (resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL) {
+        setCompoundDrawables(null, null, icon, null)
+    } else {
+        setCompoundDrawables(icon, null, null, null)
+    }
+    compoundDrawablePadding = if (text.isEmpty()) 0 else context.dp(6)
+}
+
 internal fun Context.message(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
 
 // Dialogs showing notes or tags have their own windows, separate from the activity.

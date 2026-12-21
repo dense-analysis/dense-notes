@@ -35,6 +35,7 @@ internal class TagEditor(
     }
 
     fun showTags(values: List<String>) {
+        if (tags == values) return
         tags = values
         chips.removeAllViews()
         for (value in tags) {

@@ -6,12 +6,17 @@ import android.content.Intent
 import android.graphics.Rect
 import android.graphics.Typeface
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.text.InputType
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ImageSpan
 import android.view.DragAndDropPermissions
 import android.view.DragEvent
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.PopupMenu
 import android.widget.ScrollView
@@ -56,9 +61,12 @@ internal class Editor(
 ) : LinearLayout(host) {
     private var note = initial.forEditing()
     private val client = host.client
-    private val status = host.label("", 13, neutral).lines()
-    private val progress = host.label("", 13, blue, true).lines()
+    private var edits = host.edits.open(note)
+    private val bar: EditorBar
+    private val status get() = bar.status
+    private val progress get() = bar.progress
     private val conflict = host.button("Resolve conflict", ::resolve).apply {
+        symbol(R.drawable.ic_warning, danger)
         setTextColor(danger)
         visibility = if (note.optBoolean("HasConflict")) VISIBLE else GONE
     }
@@ -87,7 +95,14 @@ internal class Editor(
         }
     }
     private val tags = TagEditor(host, { JSONArray(client.tags()).values() }) { change("Tags", it) }
-    private val title = host.field(note.getString("Title"), "Title").apply {
+    private val title = object : EditText(host, null, 0, R.style.NoteField) {
+        override fun onTextContextMenuItem(id: Int): Boolean = when (id) {
+            android.R.id.undo -> move(false)
+            android.R.id.redo -> move(true)
+            else -> super.onTextContextMenuItem(id)
+        }
+    }.apply {
+        styleField(note.getString("Title"), "Title")
         background = null
         pad(0, 4)
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
@@ -106,24 +121,15 @@ internal class Editor(
 
     init {
         orientation = VERTICAL
-        val menu = host.icon(R.drawable.ic_more, "Note actions") {}
-        menu.setOnClickListener { if (flush()) actions(PopupMenu(host, menu)) }
+        body.onHistory = ::move
         if (state != null) {
             body.restore(state.getBoolean("markdown"), state.getInt("caret"), state.getBoolean("bodyFocus"))
         }
-        fun modeLabel() = if (body.markdown) "Formatted" else "Markdown"
-        val mode = host.button(modeLabel()) {}
-        mode.setOnClickListener {
-            body.switchMode()
-            mode.text = modeLabel()
+        bar = EditorBar(host, body, host::goBack, { toggle("Pinned") }, { move(it) }) { anchor ->
+            if (flush()) actions(PopupMenu(host, anchor))
         }
-        addView(host.actionRow().apply {
-            pad(4, 4)
-            addView(host.icon(R.drawable.ic_arrow_left, "Back to notes", host::goBack))
-            fill(host.column().apply { addView(status); addView(progress) })
-            addView(mode)
-            addView(menu)
-        })
+        bar.update(note.getBoolean("Pinned"), edits)
+        addView(bar)
         divider()
         addView(conflict)
         tags.showTags(note.optJSONArray("Tags").values())
@@ -136,8 +142,6 @@ internal class Editor(
         }
         scroll.addView(content)
         fill(scroll)
-        divider()
-        addView(body.toolbar)
         if (state != null) scroll.post { scroll.scrollTo(0, state.getInt("scroll")) }
         status.setText(if (isNew()) R.string.new_note else R.string.saved_locally)
         updateProgress()
@@ -165,7 +169,7 @@ internal class Editor(
         else -> "All notes"
     }
 
-    fun keyboardHidden() = body.finishBlock()
+    fun keyboardHidden() = body.keyboardHidden()
 
     @Suppress("DEPRECATION")
     private fun pickImage() {
@@ -268,18 +272,44 @@ internal class Editor(
     }
 
     private fun change(key: String, value: Any) {
-        note.put(key, value)
+        if (!edits.change(note, key, value)) return
+        bar.update(note.getBoolean("Pinned"), edits)
         dirty = true
         status.setText(R.string.saving)
         removeCallbacks(saveLater)
         postDelayed(saveLater, 250)
     }
 
+    private fun toggle(key: String) {
+        change(key, !note.getBoolean(key))
+        if (flush() && key != "Pinned") host.goBack()
+    }
+
+    fun move(redo: Boolean): Boolean {
+        if (!edits.available(redo)) return false
+        val cursor = edits.move(note, redo)
+        dirty = true
+        displayNote(cursor != null, cursor?.takeIf { body.hasFocus() })
+        flush()
+        return true
+    }
+
+    private fun displayNote(replaceBody: Boolean = true, cursor: Int? = null) {
+        updateTitle()
+        tags.showTags(note.optJSONArray("Tags").values())
+        if (replaceBody) body.replace(note.getString("Text"), cursor)
+        bar.update(note.getBoolean("Pinned"), edits)
+        conflict.visibility = if (note.optBoolean("HasConflict")) VISIBLE else GONE
+        if (!dirty) updateProgress()
+    }
+
     private fun updateTitle() {
-        if (note.getString("Title") != title.text.toString()) {
+        val before = title.text.toString()
+        val after = note.getString("Title")
+        if (before != after) {
             applying = true
-            title.setText(note.getString("Title"))
-            title.setSelection(title.length())
+            title.setText(after)
+            title.setSelection(titleCaret(before, after))
             applying = false
         }
     }
@@ -289,11 +319,14 @@ internal class Editor(
         if (!dirty) return true
         updateProgress()
         return try {
-            val original = note.getString("ID")
+            val previous = note
             note = JSONObject(client.save(note.toString()))
+            edits = host.edits.saved(previous, note)
+            bar.update(note.getBoolean("Pinned"), edits)
             updateTitle()
             conflict.visibility = if (note.optBoolean("HasConflict")) VISIBLE else GONE
-            status.setText(if (original == note.getString("ID")) R.string.saved_locally else R.string.saved_conflict_copy)
+            status.setText(if (previous.getString("ID") == note.getString("ID")) R.string.saved_locally
+                else R.string.saved_conflict_copy)
             dirty = false
             true
         } catch (e: Exception) {
@@ -318,12 +351,86 @@ internal class Editor(
             latest.optString("Revision") != note.optString("Revision")) {
             if (editing) return
             note = latest.forEditing()
-            updateTitle()
-            tags.showTags(note.optJSONArray("Tags").values())
-            body.replace(note.getString("Text"))
-            updateProgress()
+            edits = host.edits.open(note)
+            displayNote()
         }
         version = current
+    }
+
+    private fun history() {
+        if (importing || isNew()) {
+            host.message(if (importing) "Wait for the image import to finish." else host.getString(R.string.no_versions))
+            return
+        }
+        if (!flush()) return
+        edits.finishTyping()
+        val current = JSONObject(note.toString())
+        val id = current.getString("ID")
+        val content = host.column()
+        val hint = host.label("Loading versions…", 15, neutral).apply { pad(20, 12) }
+        content.addView(hint)
+        val dialog = AlertDialog.Builder(host).setTitle("Version history")
+            .setView(content).setNegativeButton("Close", null).setPositiveButton("Restore", null).privateDialog()
+        picker = dialog
+        dialog.setOnDismissListener { if (picker === dialog) picker = null }
+        dialog.show()
+        val restore = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+        restore.isEnabled = false
+        thread(name = "Read note versions") {
+            val result = runCatching { JSONArray(client.versions(id)) }
+            host.runOnUiThread {
+                if (!isAttachedToWindow || picker !== dialog) return@runOnUiThread
+                val versions = result.getOrElse {
+                    hint.text = it.message ?: "Could not load version history."
+                    return@runOnUiThread
+                }
+                if (versions.length() == 0) {
+                    hint.setText(R.string.no_versions)
+                    return@runOnUiThread
+                }
+                var selected: String? = null
+                content.removeAllViews()
+                content.addView(VersionPicker(host, current, versions) {
+                    selected = it
+                    restore.isEnabled = it != null
+                })
+                restore.setOnClickListener {
+                    val revision = selected ?: return@setOnClickListener
+                    if (dirty || note.optString("Revision") != current.getString("Revision")) {
+                        dialog.dismiss()
+                        host.message("The note changed. Review its versions again.")
+                        return@setOnClickListener
+                    }
+                    content.removeAllViews()
+                    hint.setText(R.string.restoring_version)
+                    content.addView(hint)
+                    restore.isEnabled = false
+                    dialog.getButton(AlertDialog.BUTTON_NEGATIVE).isEnabled = false
+                    dialog.setCancelable(false)
+                    restoreVersion(current, revision, dialog)
+                }
+            }
+        }
+    }
+
+    private fun restoreVersion(current: JSONObject, revision: String, dialog: AlertDialog) {
+        val snapshot = current.toString()
+        thread(name = "Restore note version") {
+            val result = runCatching { JSONObject(client.restoreVersion(snapshot, revision)).forEditing() }
+            host.runOnUiThread {
+                if (!isAttachedToWindow || picker !== dialog) return@runOnUiThread
+                dialog.dismiss()
+                val saved = result.getOrElse {
+                    host.message(it.message ?: "Could not restore version.")
+                    return@runOnUiThread
+                }
+                edits.restored(current, saved)
+                note = saved
+                displayNote()
+                status.setText(R.string.saved_locally)
+                scroll.scrollTo(0, 0)
+            }
+        }
     }
 
     private fun resolve() {
@@ -347,7 +454,7 @@ internal class Editor(
             }
         }
         picker = dialog
-        dialog.setOnDismissListener { picker = null }
+        dialog.setOnDismissListener { if (picker === dialog) picker = null }
         dialog.show()
     }
 
@@ -357,27 +464,26 @@ internal class Editor(
     }
 
     private fun actions(popup: PopupMenu) {
-        fun action(name: String, block: () -> Unit) {
-            popup.menu.add(name).setOnMenuItemClickListener { block(); true }
+        if (Build.VERSION.SDK_INT >= 29) popup.setForceShowIcon(true)
+        fun action(name: String, icon: Int, block: () -> Unit) {
+            // Android 9 hides native popup icons and has no force-show API.
+            val item = if (Build.VERSION.SDK_INT >= 29) popup.menu.add(name).setIcon(icon)
+            else popup.menu.add(SpannableString("   $name").apply {
+                setSpan(ImageSpan(host, icon), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            })
+            item.setOnMenuItemClickListener { block(); true }
         }
-        fun toggle(key: String) {
-            val prior = note.getBoolean(key)
-            note.put(key, !prior)
-            dirty = true
-            if (flush()) host.goBack() else {
-                note.put(key, prior)
-                dirty = false
-            }
-        }
-        if (conflict.visibility == VISIBLE) action("Resolve conflict", ::resolve)
+        action("Version history", R.drawable.ic_history, ::history)
+        if (conflict.visibility == VISIBLE) action("Resolve conflict", R.drawable.ic_warning, ::resolve)
         if (note.getBoolean("Trashed")) {
-            action("Restore") { toggle("Trashed") }
-            action("Delete permanently") {
+            action("Restore", R.drawable.ic_restore) { toggle("Trashed") }
+            action("Delete permanently", R.drawable.ic_trash) {
                 AlertDialog.Builder(host).setTitle("Delete this note permanently?")
                     .setMessage(note.name()).setNegativeButton("Cancel", null)
                     .setPositiveButton("Delete") { _, _ ->
                         try {
                             client.deleteNote(note.toString())
+                            host.edits.forget(note.getString("ID"))
                             host.goBack()
                         } catch (e: Exception) {
                             host.message(e.message ?: "Could not delete note")
@@ -385,12 +491,13 @@ internal class Editor(
                     }.privateDialog().show()
             }
         } else {
-            action(if (note.getBoolean("Pinned")) "Unpin" else "Pin") { toggle("Pinned") }
-            action(if (note.getBoolean("Archived")) "Unarchive" else "Archive") { toggle("Archived") }
-            action("Move to trash") { toggle("Trashed") }
+            val archived = note.getBoolean("Archived")
+            action(if (archived) "Unarchive" else "Archive",
+                if (archived) R.drawable.ic_unarchive else R.drawable.ic_archive) { toggle("Archived") }
+            action("Move to trash", R.drawable.ic_trash) { toggle("Trashed") }
         }
-        action("Insert image", ::pickImage)
-        action("Share Markdown") {
+        action("Insert image", R.drawable.ic_photo, ::pickImage)
+        action("Share Markdown", R.drawable.ic_share) {
             val share = Intent(Intent.ACTION_SEND).setType("text/plain")
                 .putExtra(Intent.EXTRA_SUBJECT, note.name()).putExtra(Intent.EXTRA_TEXT, note.getString("Text"))
             host.startActivity(Intent.createChooser(share, "Share Markdown"))

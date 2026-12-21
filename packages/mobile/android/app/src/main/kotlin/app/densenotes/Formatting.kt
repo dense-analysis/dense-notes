@@ -58,7 +58,7 @@ internal class Grid(val source: String, data: JSONObject) {
     }
 }
 
-// Keep the primary actions reachable above the keyboard even on small screens.
+// Cell actions may scroll on narrow screens. The editor keeps undo and redo fixed.
 internal class Formatting(private val context: Context, private val apply: (String) -> Unit) {
     private val row = context.actionRow()
     val view = HorizontalScrollView(context).apply {
@@ -70,7 +70,8 @@ internal class Formatting(private val context: Context, private val apply: (Stri
         val button = context.button(label) { apply(action) }
         button.contentDescription = description
         button.tooltipText = description
-        button.pad(8, 0)
+        button.pad(6, 0)
+        button.textSize = 14f
         row.addView(button)
         return button
     }
@@ -78,8 +79,14 @@ internal class Formatting(private val context: Context, private val apply: (Stri
     fun normal() {
         row.removeAllViews()
         view.scrollTo(0, 0)
-        tool("Checklist", "Checklist", "checklist")
-        tool("Table", "Insert table", "table")
+        tool("Checklist", "Checklist", "checklist").apply {
+            symbol(R.drawable.ic_list_check, neutral)
+            setTextColor(ink)
+        }
+        tool("Table", "Insert table", "table").apply {
+            symbol(R.drawable.ic_table, neutral)
+            setTextColor(ink)
+        }
     }
 
     fun table(cell: Cell, columns: Int) {

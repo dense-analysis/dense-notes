@@ -1,6 +1,5 @@
 package app.densenotes
 
-import android.app.AlertDialog
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
@@ -13,6 +12,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.widget.BaseAdapter
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -125,6 +125,8 @@ internal class NoteList(private val host: MainActivity) : FrameLayout(host) {
     private val plus = host.icon(R.drawable.ic_add, host.getString(R.string.new_note), ::addNote)
     private var rows = JSONArray()
 
+    private val pane = host.column()
+    private var navigation: Navigation? = null
     private val adapter = object : BaseAdapter() {
         override fun getCount() = rows.length()
         override fun getItem(position: Int) = rows.getJSONObject(position)
@@ -153,15 +155,7 @@ internal class NoteList(private val host: MainActivity) : FrameLayout(host) {
             pad(4, 8)
             addView(host.icon(R.drawable.ic_menu_open, "Views and tags", ::chooseView))
             fill(heading)
-            addView(host.icon(R.drawable.ic_sync, "Sync now") {
-                val settings = JSONObject(client.settings())
-                if (settings.optString("Repository").isEmpty() && settings.optString("Drive").isEmpty()) {
-                    preferences()
-                } else {
-                    client.runNow()
-                    host.message("Checking for updates")
-                }
-            })
+            addView(host.icon(R.drawable.ic_sync, "Sync now", ::syncNow))
             addView(host.icon(R.drawable.ic_settings, "Settings", ::preferences))
         }
         val clear = host.icon(R.drawable.ic_close, "Clear search") { search.text.clear() }
@@ -186,7 +180,7 @@ internal class NoteList(private val host: MainActivity) : FrameLayout(host) {
             fill(search)
             addView(clear)
         }
-        addView(host.column().apply {
+        addView(pane.apply {
             addView(bar)
             addView(searchBar, LinearLayout.LayoutParams(-1, host.dp(48)).apply {
                 setMargins(host.dp(16), 0, host.dp(16), host.dp(12))
@@ -207,32 +201,63 @@ internal class NoteList(private val host: MainActivity) : FrameLayout(host) {
 
     private fun preferences() = host.show(Preferences(host, JSONObject(client.settings())))
 
+    private fun syncNow() {
+        val settings = JSONObject(client.settings())
+        if (settings.optString("Repository").isEmpty() && settings.optString("Drive").isEmpty()) {
+            preferences()
+        } else {
+            client.runNow()
+            host.message("Checking for updates")
+        }
+    }
+
     private fun chooseView() {
-        val tags = JSONArray(client.tags().takeUnless { it == "null" } ?: "[]")
-        val choices = mutableListOf("All notes", "Pinned", "Untagged", "Archived", "Trash")
-        for (i in 0 until tags.length()) choices.add("#" + tags.getString(i))
-        AlertDialog.Builder(host).setTitle("Views and tags")
-            .setSingleChoiceItems(choices.toTypedArray(), choices.indexOf(filter)) { dialog, index ->
-                select(choices[index])
-                dialog.dismiss()
-            }.privateDialog().show()
+        if (navigation != null) return
+        host.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(windowToken, 0)
+        search.clearFocus()
+        val panel = Navigation(host, filter, JSONObject(client.counts()), ::select,
+            ::closeNavigation, ::preferences, ::syncNow)
+        pane.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        pane.descendantFocusability = FOCUS_BLOCK_DESCENDANTS
+        plus.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        plus.isEnabled = false
+        addView(panel)
+        navigation = panel
+    }
+
+    private fun closeNavigation() {
+        val panel = navigation ?: return
+        removeView(panel)
+        navigation = null
+        pane.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_AUTO
+        pane.descendantFocusability = FOCUS_BEFORE_DESCENDANTS
+        plus.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_AUTO
+        plus.isEnabled = true
+    }
+
+    override fun onDetachedFromWindow() {
+        closeNavigation()
+        super.onDetachedFromWindow()
     }
 
     private fun select(view: String) {
         filter = view
         title.text = view
         plus.visibility = if (view == "Trash" || view == "Archived") GONE else VISIBLE
-        search.text.clear()
         search.clearFocus()
-        reload()
-        list.setSelection(0)
+        if (search.text.isEmpty()) {
+            reload()
+            list.setSelection(0)
+        } else search.text.clear()
     }
 
-    fun clearFilter(): Boolean {
-        if (search.text.isNotEmpty()) search.text.clear()
-        else if (filter != "All notes") select("All notes")
-        else return false
-        return true
+    // Back stops at All notes. Home remains the explicit way to leave the app.
+    fun goBack() {
+        when {
+            navigation != null -> closeNavigation()
+            search.text.isNotEmpty() -> search.text.clear()
+            filter != "All notes" -> select("All notes")
+        }
     }
 
     private fun addNote() {
@@ -254,6 +279,7 @@ internal class NoteList(private val host: MainActivity) : FrameLayout(host) {
         if (current != version) {
             version = current
             reload()
+            navigation?.refresh(JSONObject(client.counts()))
         }
     }
 }

@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.KeyEvent
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
@@ -47,6 +48,7 @@ internal fun documentBackup(resolver: ContentResolver) = Uploader { target, path
 }
 
 class MainActivity : Activity() {
+    internal val edits = SessionEdits()
     internal val export = PlaintextExport(this)
     internal lateinit var client: Client
         private set
@@ -182,20 +184,19 @@ class MainActivity : Activity() {
         when (val current = page) {
             is Editor -> if (current.flush()) show(list)
             is Preferences -> show(list)
-            is NoteList -> if (!current.clearFilter()) {
-                if (export.status != null) message("Please wait for the plaintext ZIP to finish.")
-                else finish()
-            }
-            else -> {
-                if (current is Unlock && current.creating) {
-                    message("Please wait while your notebook is created.")
-                    return
-                }
-                getSystemService(AutofillManager::class.java)?.cancel()
-                (current as? Unlock)?.clearSecrets()
-                finish()
-            }
+            is NoteList -> current.goBack()
+            is Unlock -> if (current.creating) message("Please wait while your notebook is created.")
         }
+    }
+
+    // Include a note rendered with no focused EditText. Selection and the
+    // keyboard should not determine which edits are available to undo.
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val editor = page as? Editor
+        val redo = event.historyShortcut()
+        if (editor == null || redo == null) return super.dispatchKeyEvent(event)
+        if (event.action == KeyEvent.ACTION_DOWN) editor.move(redo)
+        return true
     }
 
     // Android 13 and later invoke the predictive back callback installed in onCreate.
