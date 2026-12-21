@@ -65,7 +65,7 @@ func inspectExport(src io.ReaderAt, size int64) (importArchive, error) {
 		}
 		seen[f.Name] = true
 		if f.Name == "notes/"+vaultFile {
-			return files, errors.New("this is an encrypted backup, choose a plaintext export instead")
+			return files, errors.New("this ZIP contains an encrypted notebook, choose a plaintext export instead")
 		}
 		if f.Mode().IsDir() && f.UncompressedSize64 == 0 && (f.Name == "notes/" || f.Name == "notes/images/") {
 			continue

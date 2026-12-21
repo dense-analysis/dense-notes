@@ -18,8 +18,8 @@ func openTest(dir, password string, setup bool) (*Book, error) {
 	return Open(dir, s, setup)
 }
 
-func openTestApp(dir, password string, setup bool, upload Upload) (*Book, error) {
+func openTestApp(dir, password string, setup bool) (*Book, error) {
 	s := secret.FromString(password)
 	defer s.Destroy()
-	return OpenApp(dir, s, setup, upload)
+	return OpenApp(dir, s, setup)
 }

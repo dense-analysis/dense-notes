@@ -7,7 +7,7 @@ Each third-party component remains the work of its respective authors.
 This independent fork of Standard Notes was modified on 20 December 2026.
 It retains icon artwork and adapts the Android project, navigation and
 sharing workflow. Dense Notes replaces the application runtime, editor,
-storage, synchronization and backup with native Go and Kotlin code.
+storage and synchronization with native Go and Kotlin code.
 
 Offline diagrams use go-mermaid by Zac Krebbekx under the MIT license.
 See licenses/THIRD-PARTY.txt for third-party licenses and notices.

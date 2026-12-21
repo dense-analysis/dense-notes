@@ -11,6 +11,4 @@
     <string name="preview_unavailable">Preview unavailable</string>
     <string name="no_versions">No previous versions yet.</string>
     <string name="restoring_version">Restoring version…</string>
-    <string name="drive_summary">%1$s\nEncrypted backups update automatically. Only Git syncs changes between devices.</string>
-    <string name="drive_connecting">Connecting…</string>
 </resources>

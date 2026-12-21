@@ -48,7 +48,6 @@ type Settings struct {
 	Branch      string
 	KeyPath     string
 	Fingerprint string `json:",omitempty"` // Trusted host pin from earlier versions.
-	Drive       string
 	TrashDays   int
 }
 
@@ -62,7 +61,7 @@ type Book struct {
 	notes         map[string]Note
 	history       map[string]*timeline
 	version       int64
-	git, drive    *job
+	git           *job
 	unlock        func() error
 	closed        bool
 }
@@ -70,7 +69,7 @@ type Book struct {
 // The caller owns password. The book keeps a separate session buffer that
 // is cleared on close. Automatic unlock never needs an immutable string.
 func Open(dir string, password *secret.SecretString, setup bool) (*Book, error) {
-	b := &Book{dir: dir, notes: make(map[string]Note), settings: Settings{Branch: "main"}, git: newJob(), drive: newJob()}
+	b := &Book{dir: dir, notes: make(map[string]Note), settings: Settings{Branch: "main"}, git: newJob()}
 	data, err := os.ReadFile(filepath.Join(dir, "settings.json"))
 	if err == nil {
 		if err = json.Unmarshal(data, &b.settings); err != nil {
@@ -109,7 +108,6 @@ func (b *Book) Settings() Settings {
 func (b *Book) Configure(s Settings) error {
 	s.Repository = strings.TrimSpace(s.Repository)
 	s.Fingerprint = strings.TrimSpace(s.Fingerprint)
-	s.Drive = strings.TrimSpace(s.Drive)
 	s.Branch = strings.TrimSpace(s.Branch)
 	if s.Branch == "" {
 		s.Branch = "main"
@@ -119,9 +117,6 @@ func (b *Book) Configure(s Settings) error {
 	}
 	if s.TrashDays < MinTrashDays {
 		return errors.New("keep notes in Trash for at least one day")
-	}
-	if s.Drive != "" && !validDrive(s.Drive) {
-		return errors.New("select a Google Drive backup destination")
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -154,27 +149,7 @@ func (b *Book) Configure(s Settings) error {
 	if !sameGit(old, s) || b.version != version {
 		b.git.notify(true)
 	}
-	if old.Drive != s.Drive || b.version != version {
-		b.drive.notify(true)
-	}
 	return err
-}
-
-func validDrive(target string) bool {
-	kind, value, _ := strings.Cut(target, ":")
-	switch kind {
-	case "content":
-		return strings.HasPrefix(value, "//") && len(value) > 2
-	case "folder":
-		return filepath.IsAbs(value)
-	case "android-drive":
-		return len(value) == 2*sha256.Size && strings.Trim(value, "0123456789abcdef") == ""
-	case "google-oauth":
-		return validID(value)
-	case "google-drive":
-		return strings.TrimSpace(value) != ""
-	}
-	return false
 }
 
 // Files contain one JSON mapping (valid YAML) as front matter, then the original Markdown.
@@ -320,7 +295,6 @@ func (b *Book) save(n Note, restore bool) (Note, error) {
 		return n, err
 	}
 	b.git.notify(false)
-	b.drive.notify(false)
 	n.Revision = b.notes[n.ID].Revision
 	if t := b.history[n.ID]; t != nil {
 		t.head = n.Revision
@@ -387,7 +361,6 @@ func (b *Book) Delete(n Note) error {
 		return err
 	}
 	b.git.notify(false)
-	b.drive.notify(false)
 	return nil
 }
 

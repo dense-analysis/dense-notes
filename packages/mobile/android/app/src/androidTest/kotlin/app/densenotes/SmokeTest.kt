@@ -1,24 +1,16 @@
 package app.densenotes
 
-import android.Manifest
 import android.app.Activity
 import android.app.Instrumentation
-import android.content.ContentResolver
 import android.content.ContextWrapper
-import android.content.pm.ProviderInfo
-import android.database.Cursor
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
-import android.os.Build
 import android.os.Bundle
-import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
-import android.provider.DocumentsContract
-import android.provider.DocumentsProvider
 import android.security.keystore.KeyInfo
 import android.text.InputType
 import android.text.Spanned
@@ -42,7 +34,6 @@ import android.widget.TableLayout
 import android.widget.TextView
 import mobile.Client
 import mobile.Mobile
-import mobile.Uploader
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -56,25 +47,8 @@ import java.util.zip.ZipFile
 import javax.crypto.SecretKey
 import javax.crypto.SecretKeyFactory
 
-// In-process only. No test documents provider is registered on the device.
-private const val AUTHORITY = "app.densenotes.test.documents"
 private const val PASSWORD = "dense-fixture-42"
 private const val WELCOME_IMAGE = "images/9551c555-9ed6-4dec-a0f6-9c994ca4b672.png"
-
-private class BackupProvider(private val destination: File) : DocumentsProvider() {
-    override fun onCreate() = true
-    override fun queryRoots(projection: Array<out String>?): Cursor = error("Unexpected read")
-    override fun queryDocument(documentId: String, projection: Array<out String>?): Cursor = error("Unexpected read")
-    override fun queryChildDocuments(parentDocumentId: String, projection: Array<out String>?, sortOrder: String?): Cursor =
-        error("Unexpected read")
-
-    override fun openDocument(documentId: String, mode: String, signal: CancellationSignal?): ParcelFileDescriptor {
-        check(mode == "wt")
-        if (documentId == "unavailable") throw FileNotFoundException("Simulated provider failure")
-        check(documentId == "backup.zip")
-        return ParcelFileDescriptor.open(destination, ParcelFileDescriptor.parseMode(mode))
-    }
-}
 
 // Platform instrumentation with its own notebook. Existing notes and configuration stay untouched.
 class SmokeTest : Instrumentation() {
@@ -98,7 +72,6 @@ class SmokeTest : Instrumentation() {
             selectAllChecks()
             pictureViewerChecks()
             conflictPickerChecks()
-            driveBackupChecks()
             offlineMarkdown()
             if (params.getString("ssh") == "on") roundTrip()
         }.exceptionOrNull()
@@ -116,7 +89,7 @@ class SmokeTest : Instrumentation() {
     // The host integration test provides an ephemeral key and forwarded SSH port.
     private fun roundTrip() {
         val folder = Files.createTempDirectory(targetContext.cacheDir.toPath(), "roundtrip-").toFile()
-        val client = Mobile.open(folder.absolutePath, PASSWORD.toByteArray(), true, Uploader { _, _ -> error("Unexpected backup") })
+        val client = Mobile.open(folder.absolutePath, PASSWORD.toByteArray(), true)
         try {
             val file = File(targetContext.filesDir, "smoke-key")
             val key = try {
@@ -242,7 +215,7 @@ class SmokeTest : Instrumentation() {
         }
     }
 
-    private fun encryptedSetup(folder: File, uploader: Uploader) {
+    private fun encryptedSetup(folder: File) {
         val dir = folder.absolutePath
         check(Mobile.needsSetup(dir))
         val notes = File(folder, "notes")
@@ -252,14 +225,14 @@ class SmokeTest : Instrumentation() {
         check(runCatching { Mobile.needsSetup(dir) }.isFailure)
         for (setup in listOf(true, false)) {
             val input = PASSWORD.toByteArray()
-            check(runCatching { Mobile.open(dir, input, setup, uploader).close() }.isFailure)
+            check(runCatching { Mobile.open(dir, input, setup).close() }.isFailure)
             check(input.all { it == 0.toByte() })
             check(notes.listFiles()?.single() == file && file.readBytes().contentEquals(original))
         }
         check(file.delete() && Mobile.needsSetup(dir))
     }
 
-    private fun savedUnlock(folder: File, uploader: Uploader) {
+    private fun savedUnlock(folder: File) {
         val dir = folder.absolutePath
         val alias = "test-unlock-" + UUID.randomUUID()
         val local = DeviceUnlock(targetContext, alias)
@@ -267,7 +240,7 @@ class SmokeTest : Instrumentation() {
         val record = File(folder, "device.unlock")
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         fun withPassword(block: (Client) -> Unit) {
-            val client = Mobile.open(dir, PASSWORD.toByteArray(), false, uploader)
+            val client = Mobile.open(dir, PASSWORD.toByteArray(), false)
             try {
                 block(client)
             } finally {
@@ -275,7 +248,7 @@ class SmokeTest : Instrumentation() {
             }
         }
         try {
-            check(Mobile.deviceID(dir).isNotBlank() && local.openIfSaved(dir, uploader) == null)
+            check(Mobile.deviceID(dir).isNotBlank() && local.openIfSaved(dir) == null)
             withPassword { client ->
                 // A failed private file write must leave the notebook usable,
                 // with neither the Keystore alias nor the Go record remaining.
@@ -296,23 +269,23 @@ class SmokeTest : Instrumentation() {
             val saved = wrapped.readBytes()
             // Reject a stray plaintext note without discarding a working device key.
             val stray = unencryptedNote(folder)
-            check(local.openIfSaved(dir, uploader) == null)
+            check(local.openIfSaved(dir) == null)
             check(stray.readText().endsWith("Private fixture") && stray.delete())
-            val reopened = checkNotNull(DeviceUnlock(targetContext, alias).openIfSaved(dir, uploader))
+            val reopened = checkNotNull(DeviceUnlock(targetContext, alias).openIfSaved(dir))
             try {
                 check("Simple text" in reopened.list("#test", "Offline check"))
             } finally {
                 reopened.close()
             }
             wrapped.writeBytes(saved.clone().apply { this[lastIndex] = (last().toInt() xor 1).toByte() })
-            check(local.openIfSaved(dir, uploader) == null)
+            check(local.openIfSaved(dir) == null)
             withPassword { client ->
                 check(local.remember(dir, client))
                 local.forget(client)
                 check(!wrapped.exists() && !record.exists() && !store.containsAlias(alias))
                 check("Simple text" in client.list("#test", "Offline check"))
             }
-            check(local.openIfSaved(dir, uploader) == null)
+            check(local.openIfSaved(dir) == null)
         } finally {
             if (store.containsAlias(alias)) store.deleteEntry(alias)
             wrapped.delete()
@@ -1076,7 +1049,7 @@ class SmokeTest : Instrumentation() {
     private fun plaintextImport(archive: File, saved: JSONObject, path: String) {
         check("notes/<id>.md" in Mobile.importPrompt())
         val folder = Files.createTempDirectory(archive.parentFile!!.toPath(), "import-").toFile()
-        val client = Mobile.open(folder.absolutePath, PASSWORD.toByteArray(), true, Uploader { _, _ -> error("Unexpected backup") })
+        val client = Mobile.open(folder.absolutePath, PASSWORD.toByteArray(), true)
         try {
             val settings = client.settings()
             val id = saved.getString("ID")
@@ -1130,18 +1103,6 @@ class SmokeTest : Instrumentation() {
         targetContext.assets.open("THIRD-PARTY.txt").use { check(it.read() >= 0) }
         val folder = Files.createTempDirectory(targetContext.cacheDir.toPath(), "offline-").toFile()
         try {
-            val output = File(folder, "backup.zip")
-            val uploader = if (Build.VERSION.SDK_INT >= 29) {
-                val provider = BackupProvider(output)
-                provider.attachInfo(targetContext, ProviderInfo().apply {
-                    authority = AUTHORITY
-                    exported = true
-                    grantUriPermissions = true
-                    readPermission = Manifest.permission.MANAGE_DOCUMENTS
-                    writePermission = Manifest.permission.MANAGE_DOCUMENTS
-                })
-                documentBackup(ContentResolver.wrap(provider))
-            } else Uploader { _, _ -> throw FileNotFoundException("Simulated provider failure") }
             val html = """<h2>Test</h2><table><tr><th>Field</th></tr>
                 <tr><td><font color="red">Plain text</font></td></tr></table>"""
             val source = "👋 café\n\n" + Mobile.paste("", html) + "\n\n- [ ] Done"
@@ -1195,9 +1156,9 @@ class SmokeTest : Instrumentation() {
             }
             renderFailure?.let { throw it }
             check("- [x] Done" in edited)
-            encryptedSetup(folder, uploader)
+            encryptedSetup(folder)
             val input = PASSWORD.toByteArray()
-            val client = Mobile.open(folder.absolutePath, input, true, uploader)
+            val client = Mobile.open(folder.absolutePath, input, true)
             try {
                 check(input.all { it == 0.toByte() })
                 welcome(client)
@@ -1206,41 +1167,19 @@ class SmokeTest : Instrumentation() {
                 val path = "notes/" + JSONObject(saved).getString("ID") + ".md"
                 val disk = File(folder, path).readText()
                 check("Offline check" !in disk && "Simple text" !in disk && PASSWORD !in disk)
-                check(!output.exists())
                 val settings = JSONObject(client.settings())
                 check(settings.getInt("TrashDays") == 30)
                 check(runCatching { client.configure(settings.put("TrashDays", -1).toString()) }.isFailure)
-                settings.put("TrashDays", 1)
-                if (Build.VERSION.SDK_INT >= 29) {
-                    output.writeBytes(ByteArray(65536))
-                    val uri = DocumentsContract.buildDocumentUri(AUTHORITY, "backup.zip")
-                    client.configure(settings.put("Drive", uri.toString()).toString())
-                    awaitBackup(client, "Updated ")
-                    ZipFile(output).use { zip ->
-                        val entries = zip.entries().asSequence().toList()
-                        check(entries.size == 4 && zip.getEntry("notes/vault") != null)
-                        check(entries.count { it.name.startsWith("notes/") && it.name.endsWith(".md") } == 2)
-                        val image = requireNotNull(zip.getEntry("notes/$WELCOME_IMAGE"))
-                        check(zip.getInputStream(image).use { it.readBytes() }.contentEquals(File(folder, image.name).readBytes()))
-                        val entry = requireNotNull(zip.getEntry(path))
-                        val backup = zip.getInputStream(entry).bufferedReader().use { it.readText() }
-                        check("Offline check" !in backup && "Simple text" !in backup && PASSWORD !in backup)
-                    }
-                }
-                val unavailable = DocumentsContract.buildDocumentUri(AUTHORITY, "unavailable")
-                client.configure(settings.put("Drive", unavailable.toString()).toString())
-                awaitBackup(client, "backup failed")
-                if (Build.VERSION.SDK_INT >= 29) check("Simulated provider failure" !in client.status())
-                client.configure(settings.put("Drive", "").toString())
+                client.configure(settings.put("TrashDays", 1).toString())
                 client.save(saved)
             } finally {
                 client.close()
             }
             check(!Mobile.needsSetup(folder.absolutePath))
             val wrong = "incorrect password".toByteArray()
-            check(runCatching { Mobile.open(folder.absolutePath, wrong, false, uploader).close() }.isFailure)
+            check(runCatching { Mobile.open(folder.absolutePath, wrong, false).close() }.isFailure)
             check(wrong.all { it == 0.toByte() })
-            val reopened = Mobile.open(folder.absolutePath, PASSWORD.toByteArray(), false, uploader)
+            val reopened = Mobile.open(folder.absolutePath, PASSWORD.toByteArray(), false)
             try {
                 check(JSONObject(reopened.settings()).getInt("TrashDays") == 1)
                 val found = JSONArray(reopened.list("#test", "Offline check"))
@@ -1252,19 +1191,9 @@ class SmokeTest : Instrumentation() {
             } finally {
                 reopened.close()
             }
-            savedUnlock(folder, uploader)
+            savedUnlock(folder)
         } finally {
             folder.deleteRecursively()
-        }
-    }
-
-    private fun awaitBackup(client: Client, expected: String) {
-        val start = SystemClock.elapsedRealtime()
-        while (true) {
-            val status = JSONObject(client.status()).getString("Drive")
-            if (status.startsWith(expected)) return
-            check(SystemClock.elapsedRealtime() - start < 30000) { "Backup timed out. $status" }
-            Thread.sleep(100)
         }
     }
 

@@ -144,18 +144,15 @@ func imagePaths(notes []Note) []string {
 	return slices.Sorted(maps.Keys(paths))
 }
 
-func (b *Book) writeImages(w *zip.Writer, notes []Note, v *vault, plaintext bool) error {
+func (b *Book) writeImages(w *zip.Writer, notes []Note, v *vault) error {
 	for _, path := range imagePaths(notes) {
 		data, err := b.readImage(path)
 		if err != nil {
 			return fmt.Errorf("read %s: %w", path, err)
 		}
-		raw, err := v.openImage(path, data)
+		data, err = v.openImage(path, data)
 		if err != nil {
 			return err
-		}
-		if plaintext {
-			data = raw
 		}
 		h := &zip.FileHeader{Name: "notes/" + path, Method: zip.Store}
 		h.SetMode(0600)

@@ -151,7 +151,7 @@ func TestDeviceUnlockFailures(t *testing.T) {
 	record := readBytes(t, path)
 	putBytes(t, filepath.Join(other, header), b.vault.header)
 	putBytes(t, filepath.Join(other, unlockRecord), record)
-	if _, err := OpenRemembered(other, key, nil); !errors.Is(err, errDevice) {
+	if _, err := OpenRemembered(other, key); !errors.Is(err, errDevice) {
 		t.Fatal("saved unlock was portable to a copy")
 	}
 	if b, err := trySavedDesktop(func(string) ([]byte, error) { return nil, locked }); b != nil || !errors.Is(err, locked) {
@@ -161,13 +161,13 @@ func TestDeviceUnlockFailures(t *testing.T) {
 		t.Fatal("missing credential did not explain the password prompt")
 	}
 	for _, invalid := range []*secret.SecretString{nil, testSecret(t, strings.Repeat("x", 16)), testSecret(t, strings.Repeat("x", 32))} {
-		if _, err := OpenRemembered(b.dir, invalid, nil); !errors.Is(err, errDevice) {
+		if _, err := OpenRemembered(b.dir, invalid); !errors.Is(err, errDevice) {
 			t.Fatal("accepted a wrong key")
 		}
 	}
 	record[len(record)-1] ^= 1
 	putBytes(t, path, record)
-	if _, err := OpenRemembered(b.dir, key, nil); !errors.Is(err, errDevice) {
+	if _, err := OpenRemembered(b.dir, key); !errors.Is(err, errDevice) {
 		t.Fatal("accepted a modified record")
 	}
 	record[len(record)-1] ^= 1
@@ -181,7 +181,7 @@ func TestDeviceUnlockFailures(t *testing.T) {
 	unsupported[reservedIndex] = 1
 	for _, stale := range [][]byte{otherVault.header, unsupported, nil} {
 		putBytes(t, vaultPath, stale)
-		if _, err := OpenRemembered(b.dir, key, nil); !errors.Is(err, errDevice) {
+		if _, err := OpenRemembered(b.dir, key); !errors.Is(err, errDevice) {
 			t.Fatal("accepted a stale or unsupported notebook")
 		}
 	}
@@ -206,7 +206,7 @@ func TestRememberedDeviceJoinsExistingGitBranch(t *testing.T) {
 		t.Fatal(err)
 	}
 	local.Close()
-	b, err := OpenRemembered(local.dir, key, nil)
+	b, err := OpenRemembered(local.dir, key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -232,8 +232,8 @@ func TestRememberedDeviceJoinsExistingGitBranch(t *testing.T) {
 	}
 }
 
-func TestDeviceUnlockExcludedFromArchives(t *testing.T) {
-	b := testBook(t, Settings{Drive: "google-drive:fixture"})
+func TestDeviceUnlockExcludedFromExport(t *testing.T) {
+	b := testBook(t, Settings{})
 	n := save(t, b, New())
 	key, err := b.DeviceKey()
 	defer key.Destroy()
@@ -242,29 +242,16 @@ func TestDeviceUnlockExcludedFromArchives(t *testing.T) {
 	}
 	record := readBytes(t, filepath.Join(b.dir, unlockRecord))
 	putBytes(t, desktopCredentialStore(b.dir).path, []byte("private device credential"))
-	check := func(data []byte, count int) {
-		t.Helper()
-		r, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
-		if err != nil || len(r.File) != count || containsSecret(t, data, key) || bytes.Contains(data, record) {
-			t.Fatal("unexpected archive content", err)
-		}
-		for _, f := range r.File {
-			if f.Name != "notes/"+n.ID+".md" && f.Name != "notes/"+vaultFile {
-				t.Fatal("unexpected file", f.Name)
-			}
-		}
-	}
-	if err := b.backup(b.Settings(), func(_, path string) error {
-		check(readBytes(t, path), 2)
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
 	var dst bytes.Buffer
 	if err := b.ExportPlaintext(&dst, nil); err != nil {
 		t.Fatal(err)
 	}
-	check(dst.Bytes(), 1)
+	data := dst.Bytes()
+	r, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil || len(r.File) != 1 || r.File[0].Name != "notes/"+n.ID+".md" ||
+		containsSecret(t, data, key) || bytes.Contains(data, record) {
+		t.Fatal("unexpected archive content", err)
+	}
 }
 
 func containsSecret(t *testing.T, data []byte, key *secret.SecretString) bool {

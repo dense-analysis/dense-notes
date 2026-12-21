@@ -19,7 +19,7 @@ import (
 func TestWelcomeEditingAndDrop(t *testing.T) {
 	ui, _ := testWindow(t)
 	dir := t.TempDir()
-	book, err := notebook.OpenApp(dir, fixturePassword(t), true, nil)
+	book, err := notebook.OpenApp(dir, fixturePassword(t), true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +80,7 @@ func TestWelcomeEditingAndDrop(t *testing.T) {
 		t.Fatalf("dropped image not after the table: %s", text)
 	}
 	book.Close()
-	reopened, err := notebook.OpenApp(dir, fixturePassword(t), false, nil)
+	reopened, err := notebook.OpenApp(dir, fixturePassword(t), false)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -203,7 +203,7 @@ internal class NoteList(private val host: MainActivity) : FrameLayout(host) {
 
     private fun syncNow() {
         val settings = JSONObject(client.settings())
-        if (settings.optString("Repository").isEmpty() && settings.optString("Drive").isEmpty()) {
+        if (settings.optString("Repository").isEmpty()) {
             preferences()
         } else {
             client.runNow()

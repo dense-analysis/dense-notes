@@ -30,7 +30,7 @@ func (ui *notesWindow) confirmImport() {
 	}
 	d := ui.importPanel("Import notes from a ZIP?",
 		"Choose a Dense Notes plaintext ZIP. Anyone with a copy can still read it. "+
-			"Imported notes follow your saved sync and backup settings.\n\n"+
+			"Imported notes will sync if Git is configured.\n\n"+
 			"Identical notes are skipped. If a note has changed, both versions are kept for review.\n\n"+
 			"Moving from another app? Copy a conversion prompt for your agent.")
 	copyPrompt := widget.NewButton("Copy prompt", nil)

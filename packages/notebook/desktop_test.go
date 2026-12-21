@@ -17,7 +17,7 @@ import (
 )
 
 // The packaged desktop process must pull the other client's note, publish
-// its own offline change, and persist the result even if Drive is unavailable.
+// its own offline change, and persist the result locally.
 func TestDesktopRoundTrip(t *testing.T) {
 	binary := os.Getenv("DENSE_TEST_DESKTOP")
 	if binary == "" {
@@ -31,7 +31,6 @@ func TestDesktopRoundTrip(t *testing.T) {
 	remote = save(t, peer, remote)
 	syncNow(t, peer)
 
-	s.Drive = "google-drive:unavailable-fixture"
 	home := t.TempDir()
 	local, err := openTest(home, testPassword, true)
 	if err != nil {

@@ -23,31 +23,11 @@ import android.window.OnBackInvokedDispatcher
 import mobile.Client
 import mobile.ImportProgress
 import mobile.Mobile
-import mobile.Uploader
 import org.json.JSONObject
-import java.io.File
-import java.io.IOException
 import java.util.concurrent.Executors
 
 // Serialize unlock, device key saving, import and close across recreation.
 private val opener = Executors.newSingleThreadExecutor()
-
-// Invoked by Go's independent backup worker. Open the completed archive before
-// truncating the chosen document, and never request read access to that document.
-internal fun documentBackup(resolver: ContentResolver) = Uploader { target, path ->
-    val uri = Uri.parse(target)
-    require(uri.scheme == ContentResolver.SCHEME_CONTENT) { "Choose a backup document" }
-    try {
-        File(path).inputStream().use { input ->
-            val output = resolver.openOutputStream(uri, "wt") ?: error("Cannot open backup file")
-            output.use { input.copyTo(it) }
-        }
-    } catch (_: Exception) {
-        // Provider diagnostics may contain private URLs. Only a fixed message
-        // should cross JNI into the long-lived backup status.
-        throw IOException("Cannot write the backup. Check access to the chosen document.")
-    }
-}
 
 // Keep the provider's descriptor open while Go borrows it. No ZIP contents
 // need to cross the binding or be copied to a plaintext file.
@@ -113,7 +93,7 @@ class MainActivity : Activity() {
         opener.execute {
             val setup = runCatching { Mobile.needsSetup(filesDir.absolutePath) }
             val remembered = if (error == null && setup.getOrNull() == false) {
-                savedUnlock.openIfSaved(filesDir.absolutePath, deviceBackup(applicationContext))
+                savedUnlock.openIfSaved(filesDir.absolutePath)
             } else null
             handler.post {
                 if (isDestroyed || isFinishing) {
@@ -142,7 +122,7 @@ class MainActivity : Activity() {
         opener.execute {
             val result = runCatching {
                 password.consume {
-                    Mobile.open(filesDir.absolutePath, it, setup, deviceBackup(applicationContext))
+                    Mobile.open(filesDir.absolutePath, it, setup)
                 }
             }
             val saved = result.getOrNull()?.let { savedUnlock.remember(filesDir.absolutePath, it) } == true
@@ -285,8 +265,6 @@ class MainActivity : Activity() {
             val uris = if (clip == null) listOfNotNull(data.data)
                 else (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }
             (page as? Editor)?.pickedImages(uris) ?: message("Open the note and choose the image again.")
-        } else if (requestCode == GOOGLE_ACCOUNT) {
-            (page as? Preferences)?.googleAccountChosen(data)
         } else data.data?.let { (page as? Preferences)?.picked(requestCode, it) }
     }
 

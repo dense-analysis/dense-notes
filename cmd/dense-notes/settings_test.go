@@ -1,8 +1,6 @@
 package main
 
 import (
-	"os"
-	"path/filepath"
 	"strconv"
 	"testing"
 
@@ -92,56 +90,33 @@ func TestOfflineSyncPanel(t *testing.T) {
 	}
 }
 
-func TestDriveSettingsSelectsBrowserBeforeFolders(t *testing.T) {
-	t.Setenv("DENSE_NOTES_GOOGLE_CLIENT_ID", "fixture.apps.googleusercontent.com")
+func TestGitSyncPanel(t *testing.T) {
 	ui, _ := testWindow(t)
-	ui.w.Resize(fyne.NewSize(808, 510))
-	ui.settings()
-	tapViewerButton(t, ui, "Connect Google Drive")
-	c := ui.w.Canvas()
-	var connect *widget.Button
-	for _, o := range test.LaidOutObjects(c.Overlays().Top()) {
-		if b, ok := o.(*widget.Button); ok {
-			switch b.Text {
-			case "Sign in with Google":
-				connect = b
-			case "Choose Drive folder":
-				t.Error("direct connection requires no folder")
-			}
+	s := ui.book.Settings()
+	s.Repository = "git@host:owner/notes.git"
+	s.KeyPath = "~/.ssh/id_ed25519"
+	if err := ui.book.Configure(s); err != nil {
+		t.Fatal(err)
+	}
+	ui.syncStatus()
+	for _, state := range []struct {
+		text       string
+		importance widget.Importance
+	}{
+		{"Working…", widget.LowImportance},
+		{"SSH host key mismatch", widget.DangerImportance},
+		{"Updated 14:50", widget.LowImportance},
+	} {
+		ui.setSyncStatus(state.text)
+		if ui.details == nil || !ui.details.Selectable || ui.details.Text != state.text {
+			t.Fatal("Git status must be current and selectable")
+		}
+		if ui.git.Text != "Git   "+state.text || ui.git.Importance != state.importance {
+			t.Fatal("incorrect sidebar sync status")
 		}
 	}
-	if connect == nil || connect.Disabled() || connect.Importance != widget.HighImportance {
-		t.Fatal("missing Google browser sign-in")
-	}
-	tapViewerButton(t, ui, "Cancel")
-	tapViewerButton(t, ui, "Cancel")
-	if c.Overlays().Top() != nil || ui.book.Settings().Drive != "" {
-		t.Fatal("cancel changed Drive or left a dialog open")
-	}
-}
-
-func TestDisconnectRequiresSavingSettings(t *testing.T) {
-	ui, home := testWindow(t)
-	id := notebook.NewID()
-	path := filepath.Join(home, "drive-"+id+".oauth")
-	if err := os.WriteFile(path, []byte("test only"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	settings := ui.book.Settings()
-	settings.Drive = "google-oauth:" + id
-	if err := ui.book.Configure(settings); err != nil {
-		t.Fatal(err)
-	}
-	ui.settings()
-	tapViewerButton(t, ui, "Turn off")
-	tapViewerButton(t, ui, "Cancel")
-	if _, err := os.Stat(path); err != nil || ui.book.Settings().Drive != settings.Drive {
-		t.Fatal("cancel discarded an active connection")
-	}
-	ui.settings()
-	tapViewerButton(t, ui, "Turn off")
-	tapViewerButton(t, ui, "Save settings")
-	if _, err := os.Stat(path); !os.IsNotExist(err) || ui.book.Settings().Drive != "" {
-		t.Fatal("disconnect kept a local grant")
+	tapViewerButton(t, ui, "Close")
+	if ui.details != nil || ui.w.Canvas().Overlays().Top() != nil {
+		t.Fatal("closing sync status left an active panel")
 	}
 }

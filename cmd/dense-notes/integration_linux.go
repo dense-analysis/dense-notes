@@ -4,12 +4,9 @@ package main
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 
 	"dense.notes/packages/icons"
-	"fyne.io/fyne/v2/dialog"
-	"fyne.io/fyne/v2/widget"
 )
 
 // Wayland resolves the app ID through the icon theme and desktop database.
@@ -69,26 +66,4 @@ func addIconFile(path string, data []byte) error {
 		_ = os.Remove(path)
 	}
 	return err
-}
-
-// Let the desktop handle consent and token renewal. Some distributions
-// disable Google file access even when Online Accounts is installed.
-func (ui *notesWindow) driveHelp() (string, *widget.Button) {
-	for _, args := range [][]string{{"gnome-control-center", "online-accounts", "add", "google"}, {"gnome-online-accounts-gtk"}} {
-		path, err := exec.LookPath(args[0])
-		if err != nil {
-			continue
-		}
-		return "Sign in to Google in Online Accounts, enable Files and select Refresh here. If Files is missing, use a Drive folder instead.", widget.NewButton("Sign in to Google", func() {
-			cmd := exec.Command(path, args[1:]...)
-			if err := cmd.Start(); err != nil {
-				dialog.ShowError(err, ui.w)
-				return
-			}
-			go cmd.Wait()
-		})
-	}
-	absent := widget.NewButton("", nil)
-	absent.Hide()
-	return "To use a Google account directly, enable Files in GNOME Online Accounts and select Refresh.", absent
 }

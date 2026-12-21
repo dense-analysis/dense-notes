@@ -78,7 +78,7 @@ func TestLegacyTrashGetsFullGracePeriod(t *testing.T) {
 	if err := b.write(legacy); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(b.dir, "settings.json"), []byte(`{"Drive":"old-remote","Branch":"main"}`), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(b.dir, "settings.json"), []byte(`{"Branch":"main"}`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	before := time.Now().UnixMilli()
@@ -86,9 +86,6 @@ func TestLegacyTrashGetsFullGracePeriod(t *testing.T) {
 	stamp := b.notes[legacy.ID].TrashedAt
 	if stamp < before || b.Settings().TrashDays != 30 {
 		t.Fatal("legacy Trash was not protected")
-	}
-	if err := b.backup(b.Settings(), func(string, string) error { t.Fatal("used a legacy destination"); return nil }); err == nil {
-		t.Fatal("missing migration message")
 	}
 	b = reopen(t, b)
 	if b.notes[legacy.ID].TrashedAt != stamp {
@@ -110,7 +107,7 @@ func TestTrashExpiryWithoutNetwork(t *testing.T) {
 	if len(b.notes) != 0 {
 		t.Fatal("cold start did not purge")
 	}
-	b.Start(nil)
+	b.Start()
 	// Simulate an expired note discovered while the app is already open.
 	b.mu.Lock()
 	err := b.write(expired)
@@ -197,19 +194,5 @@ func TestLegacyTrashMerge(t *testing.T) {
 	}
 	if err := b.pruneTrash(time.Now()); err != nil || b.notes[old.ID].Text != remote.Text {
 		t.Fatal("lost remote edit with old metadata", err)
-	}
-}
-
-func TestDriveSettings(t *testing.T) {
-	b := testBook(t, Settings{})
-	for _, value := range []string{"", "google-drive:account1", "folder:" + t.TempDir(), "content://provider/document"} {
-		if err := b.Configure(Settings{Drive: value}); err != nil {
-			t.Fatalf("rejected %q: %v", value, err)
-		}
-	}
-	for _, value := range []string{"legacyremote", "google-drive", "google-drive:", "content://", "folder:relative", "http://host"} {
-		if err := b.Configure(Settings{Drive: value}); err == nil {
-			t.Fatalf("accepted %q", value)
-		}
 	}
 }

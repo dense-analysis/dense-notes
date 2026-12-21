@@ -37,7 +37,7 @@ func TestPlaintextImportPrompt(t *testing.T) {
 			switch v := obj.(type) {
 			case *widget.Label:
 				if strings.Contains(v.Text, "plaintext ZIP") && strings.Contains(v.Text, "both versions") &&
-					strings.Contains(v.Text, "sync and backup") {
+					strings.Contains(v.Text, "sync if Git is configured") {
 					warning = true
 				}
 			case *widget.Button:

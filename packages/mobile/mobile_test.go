@@ -23,10 +23,6 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-type offline struct{}
-
-func (offline) Upload(string, string) error { panic("unexpected upload") }
-
 func checkWiped(t *testing.T, data []byte) {
 	t.Helper()
 	if len(data) == 0 || !bytes.Equal(data, make([]byte, len(data))) {
@@ -80,7 +76,7 @@ func TestConflictAcrossUnlock(t *testing.T) {
 			t.Fatalf("need setup = %v, error %v", need, err)
 		}
 		input := []byte(password)
-		c, err := Open(dir, input, setup, offline{})
+		c, err := Open(dir, input, setup)
 		checkWiped(t, input)
 		if err != nil {
 			t.Fatal(err)
@@ -107,7 +103,7 @@ func TestConflictAcrossUnlock(t *testing.T) {
 	c.Close()
 
 	wrong := []byte("Passphrase with 🍃")
-	if other, err := Open(dir, wrong, false, offline{}); err == nil {
+	if other, err := Open(dir, wrong, false); err == nil {
 		other.Close()
 		t.Fatal("accepted a different password")
 	}
@@ -153,7 +149,7 @@ func (s *zipSink) Progress(done, total int64) {
 }
 
 func TestExportStream(t *testing.T) {
-	c, err := Open(t.TempDir(), []byte("mobile export test"), true, offline{})
+	c, err := Open(t.TempDir(), []byte("mobile export test"), true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -251,7 +247,7 @@ func TestTableUTF16(t *testing.T) {
 func TestEditedMarkdownRoundTrip(t *testing.T) {
 	const password = "offline trip checklist"
 	dir := t.TempDir()
-	c, err := Open(dir, []byte(password), true, offline{})
+	c, err := Open(dir, []byte(password), true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -310,7 +306,7 @@ func (w *wrappedKey) Wrap(key []byte) error {
 func TestDeviceKeyRestart(t *testing.T) {
 	dir := t.TempDir()
 	const password = "  密碼 device unlock 🔐 "
-	c, err := Open(dir, []byte(password), true, offline{})
+	c, err := Open(dir, []byte(password), true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -328,7 +324,7 @@ func TestDeviceKeyRestart(t *testing.T) {
 	}
 	c.Close()
 	key := bytes.Clone(saved.key)
-	c, err = OpenRemembered(dir, key, offline{})
+	c, err = OpenRemembered(dir, key)
 	checkWiped(t, key)
 	if err != nil {
 		t.Fatal(err)
@@ -341,7 +337,7 @@ func TestDeviceKeyRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.Close()
-	if _, err := OpenRemembered(dir, saved.key, offline{}); err == nil {
+	if _, err := OpenRemembered(dir, saved.key); err == nil {
 		t.Fatal("saved key still opened forgotten notebook")
 	}
 	checkWiped(t, saved.key)

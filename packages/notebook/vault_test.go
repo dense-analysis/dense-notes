@@ -134,7 +134,7 @@ func TestSetupRequiresEmptyNotes(t *testing.T) {
 	if needs, err := NeedsSetup(dir); err != nil || !needs {
 		t.Fatal("expected setup for empty directory", err)
 	}
-	b, err := openTestApp(dir, testPassword, true, nil)
+	b, err := openTestApp(dir, testPassword, true)
 	if err != nil {
 		t.Fatal(err)
 	}

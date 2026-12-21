@@ -101,11 +101,6 @@ func (v *vault) sealNote(id string, plain []byte) []byte {
 	return v.aead.Seal([]byte(noteMagic), nil, plain, []byte(noteMagic+id+".md"))
 }
 
-func (v *vault) matches(n Note, data []byte) bool {
-	stored, err := v.open(n.ID+".md", data)
-	return err == nil && same(stored, n)
-}
-
 func (v *vault) open(file string, data []byte) (Note, error) {
 	ciphertext, ok := bytes.CutPrefix(data, []byte(noteMagic))
 	if !ok {
@@ -161,7 +156,7 @@ func NeedsSetup(dir string) (bool, error) {
 		if err != nil {
 			return false, err
 		}
-		return false, errors.New("missing notebook header, restore the matching notes/vault from an encrypted backup")
+		return false, errors.New("missing notebook header, restore the matching notes/vault from a copy of the encrypted notebook")
 	}
 	if err != nil {
 		return false, err

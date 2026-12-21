@@ -262,7 +262,7 @@ func same(a, b Note) bool {
 // Prefer a shared timestamp over a local migration of the same note.
 func unchanged(a, b Note) bool {
 	// A device updating its untouched guide has made no user edit.
-	// Keep strict equality for Git blobs and backup file verification.
+	// Keep strict equality for Git blobs.
 	if isPreviousWelcome(a) {
 		a = initialWelcome()
 	}
@@ -396,7 +396,7 @@ func (b *Book) merge(base, remote map[string]Note) error {
 }
 
 func sameGit(a, b Settings) bool {
-	a.Drive, a.TrashDays = b.Drive, b.TrashDays
+	a.TrashDays = b.TrashDays
 	return a == b
 }
 
@@ -406,7 +406,6 @@ func (b *Book) integrate(s Settings, cache *gitCache, stored plumbing.Hash, base
 	if b.closed || !sameGit(b.settings, s) {
 		return nil, nil, errors.New("settings changed")
 	}
-	version := b.version
 	if base.hash != remote.hash {
 		base.notes = b.firstSyncBase(base, remote)
 		if err := b.merge(base.notes, remote.notes); err != nil {
@@ -419,9 +418,6 @@ func (b *Book) integrate(s Settings, cache *gitCache, stored plumbing.Hash, base
 	history, err := b.mergeHistory(cache.repo, remote)
 	if err != nil {
 		return nil, nil, err
-	}
-	if version != b.version {
-		b.drive.notify(false)
 	}
 	// Edits made while pushing will differ from the snapshot and go into the next commit.
 	if remote.hash != stored {

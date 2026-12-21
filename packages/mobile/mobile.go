@@ -20,10 +20,6 @@ import (
 
 func Credits() string { return densenotes.Notice + "\n" + densenotes.License }
 
-type Uploader interface {
-	Upload(target, path string) error
-}
-
 // ExportSink receives an explicitly requested plaintext ZIP on the caller's
 // worker thread. The document provider owns and closes the output stream.
 type ExportSink interface {
@@ -55,10 +51,10 @@ type Client struct {
 func NeedsSetup(dir string) (bool, error) { return notebook.NeedsSetup(dir) }
 
 // Open consumes and wipes the caller's UTF-8 password, including on failure.
-func Open(dir string, password []byte, setup bool, uploader Uploader) (*Client, error) {
+func Open(dir string, password []byte, setup bool) (*Client, error) {
 	p := secret.Take(password)
 	defer p.Destroy()
-	b, err := notebook.OpenApp(dir, p, setup, uploader.Upload)
+	b, err := notebook.OpenApp(dir, p, setup)
 	if err != nil {
 		return nil, err
 	}
@@ -327,10 +323,10 @@ func (c *Client) DeviceKey(sink DeviceKeySink) error {
 func (c *Client) ForgetDevice() error { return c.book.ClearDeviceKey() }
 
 // OpenRemembered consumes and wipes the unwrapped device key.
-func OpenRemembered(dir string, key []byte, uploader Uploader) (*Client, error) {
+func OpenRemembered(dir string, key []byte) (*Client, error) {
 	k := secret.Take(key)
 	defer k.Destroy()
-	b, err := notebook.OpenRemembered(dir, k, uploader.Upload)
+	b, err := notebook.OpenRemembered(dir, k)
 	if err != nil {
 		return nil, err
 	}

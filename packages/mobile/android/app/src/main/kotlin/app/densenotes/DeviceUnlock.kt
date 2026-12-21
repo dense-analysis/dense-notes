@@ -6,7 +6,6 @@ import android.security.keystore.KeyProperties
 import android.util.AtomicFile
 import mobile.Client
 import mobile.Mobile
-import mobile.Uploader
 import java.io.File
 import java.security.KeyStore
 import javax.crypto.Cipher
@@ -39,14 +38,14 @@ internal class DeviceUnlock(context: Context, private val alias: String = "dense
     }
 
     // Any missing, stale, or unreadable saved key falls back to the password.
-    fun openIfSaved(dir: String, uploader: Uploader): Client? = runCatching {
+    fun openIfSaved(dir: String): Client? = runCatching {
         val data = read()
         val key = store().getKey(alias, null) as? SecretKey ?: return null
         val cipher = Cipher.getInstance(CIPHER)
         cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, data, 0, IV_BYTES))
         cipher.updateAAD(identity(dir))
         SecretString(cipher.doFinal(data, IV_BYTES, data.size - IV_BYTES)).consume {
-            Mobile.openRemembered(dir, it, uploader)
+            Mobile.openRemembered(dir, it)
         }
     }.getOrNull()
 

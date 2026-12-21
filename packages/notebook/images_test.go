@@ -7,7 +7,6 @@ import (
 	"image/color"
 	"image/png"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"testing"
 
@@ -79,9 +78,8 @@ func TestLocalImageEncryption(t *testing.T) {
 	}
 }
 
-func TestArchivesWithImagesAndMermaid(t *testing.T) {
-	s := Settings{Drive: "folder:" + t.TempDir()}
-	b := testBook(t, s)
+func TestExportWithImagesAndMermaid(t *testing.T) {
+	b := testBook(t, Settings{})
 	n := New()
 	n.Text = markdown.Format("Travel", 0, 0, "mermaid").Text
 	n, path := attach(t, b, n)
@@ -92,52 +90,20 @@ func TestArchivesWithImagesAndMermaid(t *testing.T) {
 	if _, err := b.AddImage(sampleImage(t)); err != nil {
 		t.Fatal(err)
 	}
-	for _, plain := range []bool{true, false} {
-		var buf bytes.Buffer
-		if plain {
-			if err := b.ExportPlaintext(&buf, nil); err != nil {
-				t.Fatal(err)
-			}
-		} else if err := b.backup(s, func(_, file string) error { buf.Write(readBytes(t, file)); return nil }); err != nil {
-			t.Fatal(err)
-		}
-		z, err := zip.NewReader(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
-		if err != nil {
-			t.Fatal(err)
-		}
-		original := sampleImage(t)
-		img, err := fs.ReadFile(z, "notes/"+path)
-		if err != nil || bytes.Equal(img, original) != plain {
-			t.Fatal("wrong archive image", err)
-		}
-		md, err := fs.ReadFile(z, "notes/"+n.ID+".md")
-		if err != nil || bytes.Contains(md, []byte("flowchart LR")) != plain {
-			t.Fatal("wrong diagram format", err)
-		}
-		if plain {
-			if len(z.File) != 3 || !bytes.Equal(md, encode(n)) {
-				t.Fatal("unexpected plaintext export")
-			}
-			continue
-		}
-		if len(z.File) != 4 {
-			t.Fatal("unexpected backup entries", len(z.File))
-		}
-		dir := t.TempDir()
-		if err := os.CopyFS(dir, z); err != nil {
-			t.Fatal(err)
-		}
-		restored, err := openTest(dir, testPassword, false)
-		if err != nil {
-			t.Fatal(err)
-		}
-		data, err := restored.Image(path)
-		if err != nil || !bytes.Equal(data, original) || restored.notes[n.ID].Text != n.Text {
-			t.Fatal("restore failed", err)
-		}
-		if bytes.Contains(readBytes(t, filepath.Join(restored.Folder(), path)), original) {
-			t.Fatal("plaintext image after restore")
-		}
-		restored.Close()
+	var buf bytes.Buffer
+	if err := b.ExportPlaintext(&buf, nil); err != nil {
+		t.Fatal(err)
+	}
+	z, err := zip.NewReader(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+	if err != nil || len(z.File) != 3 {
+		t.Fatal("expected two notes and one shared image", err)
+	}
+	img, err := fs.ReadFile(z, "notes/"+path)
+	if err != nil || !bytes.Equal(img, sampleImage(t)) {
+		t.Fatal("wrong exported image", err)
+	}
+	md, err := fs.ReadFile(z, "notes/"+n.ID+".md")
+	if err != nil || !bytes.Contains(md, []byte("flowchart LR")) || !bytes.Equal(md, encode(n)) {
+		t.Fatal("wrong diagram format", err)
 	}
 }

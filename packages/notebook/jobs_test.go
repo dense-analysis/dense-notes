@@ -9,13 +9,12 @@ import (
 )
 
 // Keep the temporary SSH server and storage alive until the workers exit.
-func startTestJobs(t *testing.T, b *Book, upload Upload) {
+func startTestJobs(t *testing.T, b *Book) {
 	t.Helper()
-	b.start(upload, schedule{quiet: 10 * time.Millisecond, maxWait: time.Second, poll: 250 * time.Millisecond})
+	b.start(schedule{quiet: 10 * time.Millisecond, maxWait: time.Second, poll: 250 * time.Millisecond})
 	t.Cleanup(func() {
 		b.Close()
 		<-b.git.done
-		<-b.drive.done
 	})
 }
 
@@ -110,28 +109,20 @@ func TestSyncRetryAndInFlightEdits(t *testing.T) {
 	})
 }
 
-func TestConfigureSchedulesOnlyChangedJobs(t *testing.T) {
+func TestConfigureSchedulesGitWhenNeeded(t *testing.T) {
 	b := testBook(t, Settings{TrashDays: DefaultTrashDays, Branch: "main"})
 	s := b.Settings()
 	s.TrashDays = 1
 	if err := b.Configure(s); err != nil {
 		t.Fatal(err)
 	}
-	if len(b.git.manual)+len(b.drive.manual) != 0 {
+	if len(b.git.manual) != 0 {
 		t.Fatal("retention change scheduled network activity")
 	}
-	s.Drive = "google-drive:fixture"
 	if err := b.Configure(s); err != nil {
 		t.Fatal(err)
 	}
-	if len(b.git.manual) != 0 || len(b.drive.manual) != 1 {
-		t.Fatal("backup settings scheduled Git")
-	}
-	<-b.drive.manual
-	if err := b.Configure(s); err != nil {
-		t.Fatal(err)
-	}
-	if len(b.git.manual)+len(b.drive.manual) != 0 {
+	if len(b.git.manual) != 0 {
 		t.Fatal("unchanged settings restarted sync")
 	}
 	n := New()
@@ -142,7 +133,7 @@ func TestConfigureSchedulesOnlyChangedJobs(t *testing.T) {
 	if err := b.Configure(s); err != nil {
 		t.Fatal(err)
 	}
-	if len(b.git.manual) != 1 || len(b.drive.manual) != 1 {
-		t.Fatal("trash expiry must schedule both destinations")
+	if len(b.git.manual) != 1 {
+		t.Fatal("trash expiry must schedule Git")
 	}
 }

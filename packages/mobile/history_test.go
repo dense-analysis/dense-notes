@@ -10,7 +10,7 @@ import (
 func TestHistoryAcrossMobileBridge(t *testing.T) {
 	dir := t.TempDir()
 	open := func(setup bool) *Client {
-		c, err := Open(dir, []byte("Mobile test password"), setup, offline{})
+		c, err := Open(dir, []byte("Mobile test password"), setup)
 		if err != nil {
 			t.Fatal(err)
 		}

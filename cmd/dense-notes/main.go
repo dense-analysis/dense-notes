@@ -117,12 +117,11 @@ type notesWindow struct {
 	navView  string
 	counts   map[string]int
 
-	side, middle, editor, empty            *fyne.Container
-	list                                   *widget.List
-	search, title, tags, body              *input
-	group, count, saved, stats, git, drive *lineLabel
-	noMatches                              *widget.Label
-	details                                *syncDetails
+	side, middle, editor, empty     *fyne.Container
+	list                            *widget.List
+	search, title, tags, body       *input
+	group, count, saved, stats, git *lineLabel
+	noMatches, details              *widget.Label
 
 	pin, modeButton, more, resolve *widget.Button
 	undoButton, redoButton         *widget.Button
@@ -167,8 +166,7 @@ func (ui *notesWindow) bindShortcuts() {
 	bind(fyne.KeyComma, ui.settings)
 	bind(fyne.KeyS, func() {
 		if ui.retrySave() {
-			cfg := ui.book.Settings()
-			if cfg.Repository == "" && cfg.Drive == "" {
+			if ui.book.Settings().Repository == "" {
 				ui.syncStatus()
 				return
 			}
@@ -192,11 +190,7 @@ func (ui *notesWindow) bindShortcuts() {
 
 func (ui *notesWindow) poll() {
 	s := ui.book.Status()
-	setJobLabel(ui.git, "Git", s.Git)
-	setJobLabel(ui.drive, "Drive", s.Drive)
-	if ui.details != nil {
-		ui.details.update(s)
-	}
+	ui.setSyncStatus(s.Git)
 	if s.Version != ui.version && ui.saveErr == nil && ui.w.Canvas().Overlays().Top() == nil {
 		ui.refresh(false)
 	}

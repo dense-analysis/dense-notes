@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Only the explicit, note-only Drive archive may leave the device as a backup. -->
+<!-- Keep private notebook data and credentials on the device. -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="file" path="." />

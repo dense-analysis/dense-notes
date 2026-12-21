@@ -1,14 +1,7 @@
 package notebook
 
 import (
-	"archive/zip"
 	"context"
-	"errors"
-	"fmt"
-	"maps"
-	"os"
-	"path/filepath"
-	"slices"
 	"sync"
 	"time"
 
@@ -16,8 +9,8 @@ import (
 )
 
 type Status struct {
-	Version    int64
-	Git, Drive string
+	Version int64
+	Git     string
 }
 
 type job struct {
@@ -56,9 +49,6 @@ type schedule struct {
 var gitSchedule = schedule{
 	quiet: 12 * time.Second, minimum: 30 * time.Second,
 	maxWait: time.Minute, poll: 5 * time.Minute,
-}
-var driveSchedule = schedule{
-	quiet: 15 * time.Second, maxWait: 10 * time.Minute, poll: 10 * time.Minute,
 }
 
 // Measure the next poll from completion. Edits can bring it forward, but
@@ -138,16 +128,14 @@ func (j *job) loop(s schedule, run func() (bool, error)) {
 func (b *Book) Status() Status {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return Status{b.version, b.git.get(), b.drive.get()}
+	return Status{b.version, b.git.get()}
 }
 
-type Upload func(target, path string) error
-
-func (b *Book) Start(upload Upload) {
-	b.start(upload, gitSchedule)
+func (b *Book) Start() {
+	b.start(gitSchedule)
 }
 
-func (b *Book) start(upload Upload, gitTiming schedule) {
+func (b *Book) start(gitTiming schedule) {
 	go b.git.loop(gitTiming, func() (bool, error) {
 		// The timer keeps running even without a repository or network.
 		b.mu.Lock()
@@ -155,11 +143,7 @@ func (b *Book) start(upload Upload, gitTiming schedule) {
 			b.mu.Unlock()
 			return false, nil
 		}
-		version := b.version
 		err := b.pruneTrash(time.Now())
-		if b.version != version {
-			b.drive.notify(false)
-		}
 		s := b.settings
 		b.mu.Unlock()
 		if err != nil {
@@ -172,18 +156,10 @@ func (b *Book) start(upload Upload, gitTiming schedule) {
 		defer cancel()
 		return true, b.syncGit(ctx, s)
 	})
-	go b.drive.loop(driveSchedule, func() (bool, error) {
-		s := b.Settings()
-		if s.Drive == "" {
-			return false, nil
-		}
-		return true, b.backup(s, upload)
-	})
 }
 
 func (b *Book) Run() {
 	b.git.notify(true)
-	b.drive.notify(true)
 }
 
 func (b *Book) Close() {
@@ -197,88 +173,12 @@ func (b *Book) Close() {
 	b.password, b.notes, b.history = nil, nil, nil
 	b.vault, b.remote, b.gitCache = nil, nil, nil
 	close(b.git.stop)
-	close(b.drive.stop)
 	if b.unlock != nil {
 		_ = b.unlock()
 	}
 }
 
-// Snapshot only note contents. Keys, Git metadata and settings stay out of the archive.
-func (b *Book) backup(s Settings, upload Upload) error {
-	if !validDrive(s.Drive) {
-		return errors.New("choose a new Google Drive destination in Settings")
-	}
-	if upload == nil {
-		return errors.New("Google Drive backup is unavailable on this device")
-	}
-	b.mu.Lock()
-	v := b.vault
-	b.mu.Unlock()
-	if v == nil {
-		return errClosed
-	}
-	notes := b.snapshot()
-	if len(notes) == 0 {
-		return errors.New("no notes to back up")
-	}
-	f, err := os.CreateTemp(b.dir, ".backup-*.zip")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(f.Name())
-	defer f.Close()
-	w := zip.NewWriter(f)
-	header, err := w.Create("notes/" + vaultFile)
-	if err != nil {
-		return err
-	}
-	if _, err = header.Write(v.header); err != nil {
-		return err
-	}
-	for _, n := range notes {
-		name := n.ID + ".md"
-		entry, err := w.CreateHeader(&zip.FileHeader{Name: "notes/" + name, Method: zip.Store})
-		if err != nil {
-			return err
-		}
-		// Reuse authenticated ciphertext instead of spending another
-		// random nonce on every note every ten minutes. A concurrent edit
-		// or removal must not change the snapshot or leak arbitrary files.
-		data, err := os.ReadFile(filepath.Join(b.Folder(), name))
-		if err != nil || !v.matches(n, data) {
-			data = v.seal(n)
-		}
-		if _, err = entry.Write(data); err != nil {
-			return err
-		}
-	}
-	if err = b.writeImages(w, slices.Collect(maps.Values(notes)), v, false); err != nil {
-		return err
-	}
-	if err = w.Close(); err != nil {
-		return err
-	}
-	if err = f.Close(); err != nil {
-		return err
-	}
-	if b.Settings().Drive != s.Drive {
-		return errors.New("backup destination changed")
-	}
-	if err = upload(s.Drive, f.Name()); err != nil {
-		return fmt.Errorf("backup failed: %w", err)
-	}
-	return nil
-}
-
-func OpenApp(dir string, password *secret.SecretString, setup bool, upload Upload) (*Book, error) {
-	b, err := openAppBook(dir, password, setup)
-	if err == nil {
-		b.Start(upload)
-	}
-	return b, err
-}
-
-func openAppBook(dir string, password *secret.SecretString, setup bool) (*Book, error) {
+func OpenApp(dir string, password *secret.SecretString, setup bool) (*Book, error) {
 	b, err := Open(dir, password, setup)
 	if err != nil {
 		return nil, err
@@ -291,6 +191,7 @@ func openAppBook(dir string, password *secret.SecretString, setup bool) (*Book, 
 			return nil, err
 		}
 	}
+	b.Start()
 	return b, nil
 }
 

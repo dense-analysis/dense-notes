@@ -11,7 +11,7 @@ import (
 
 func TestImportDocument(t *testing.T) {
 	open := func() *Client {
-		client, err := Open(t.TempDir(), []byte("phone import test"), true, offline{})
+		client, err := Open(t.TempDir(), []byte("phone import test"), true)
 		if err != nil {
 			t.Fatal(err)
 		}

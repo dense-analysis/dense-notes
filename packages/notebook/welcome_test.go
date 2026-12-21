@@ -14,7 +14,7 @@ import (
 )
 
 func TestWelcomeShowcase(t *testing.T) {
-	b, err := openTestApp(t.TempDir(), testPassword, true, nil)
+	b, err := openTestApp(t.TempDir(), testPassword, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,16 +81,24 @@ func TestWelcomeShowcase(t *testing.T) {
 	}
 }
 
+// Simulate a prior guide without keeping obsolete help in the repository.
+func priorGuide(t *testing.T) Note {
+	t.Helper()
+	n := initialWelcome()
+	n.Text = "# An earlier getting started guide"
+	id := revisionID([]byte(n.Text))
+	previousGuides[id] = true
+	t.Cleanup(func() { delete(previousGuides, id) })
+	return n
+}
+
 func TestWelcomeUpgrade(t *testing.T) {
-	old := initialWelcome()
-	old.Text = previousWelcome
-	for _, action := range []string{"untouched", "slider", "edited", "pinned", "deleted", "collision"} {
+	old := priorGuide(t)
+	for _, action := range []string{"untouched", "edited", "pinned", "deleted", "collision"} {
 		t.Run(action, func(t *testing.T) {
 			b := testBook(t, Settings{})
 			n := old
 			switch action {
-			case "slider":
-				n.Text = sliderWelcome
 			case "edited":
 				n.Text += "My own tips"
 			case "pinned":
@@ -118,12 +126,12 @@ func TestWelcomeUpgrade(t *testing.T) {
 			}
 			defer key.Destroy()
 			b.Close()
-			app, err := OpenRemembered(b.dir, key, nil)
+			app, err := OpenRemembered(b.dir, key)
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer app.Close()
-			if action == "untouched" || action == "slider" {
+			if action == "untouched" {
 				n = initialWelcome()
 				data, err := app.Image(welcomeImage)
 				if err != nil || !bytes.Equal(data, welcomePicture) {
@@ -147,8 +155,7 @@ func TestWelcomeUpgrade(t *testing.T) {
 func TestWelcomeUpgradeSync(t *testing.T) {
 	s, repo := sshRepository(t)
 	peer, fresh := testBook(t, s), testBook(t, s)
-	old := initialWelcome()
-	old.Text = previousWelcome
+	old := priorGuide(t)
 	if err := peer.write(old); err != nil {
 		t.Fatal(err)
 	}
@@ -168,8 +175,7 @@ func TestWelcomeUpgradeSync(t *testing.T) {
 }
 
 func TestWelcomeUpgradePreservesConcurrentChanges(t *testing.T) {
-	old := initialWelcome()
-	old.Text = previousWelcome
+	old := priorGuide(t)
 	for _, action := range []string{"edited", "deleted"} {
 		for _, remoteUpgrade := range []bool{true, false} {
 			b := testBook(t, Settings{})

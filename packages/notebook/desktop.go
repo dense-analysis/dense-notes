@@ -4,14 +4,10 @@ package notebook
 
 import (
 	"bytes"
-	"context"
 	"errors"
 	"io"
-	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
-	"time"
 
 	"dense.notes/packages/credentials"
 	"dense.notes/packages/secret"
@@ -61,24 +57,13 @@ func openDesktop(dir string, password *secret.SecretString, setup bool) (*Book, 
 		lock.Close()
 		return nil, err
 	}
-	b, err := openAppBook(dir, password, setup)
+	b, err := OpenApp(dir, password, setup)
 	if err != nil {
 		lock.Close()
 		return nil, err
 	}
 	b.unlock = lock.Close
-	b.Start(b.uploadDrive)
 	return b, nil
-}
-
-func (b *Book) uploadDrive(target, archive string) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-	defer cancel()
-	getToken := driveToken
-	if strings.HasPrefix(target, desktopDrivePrefix) {
-		getToken = b.oauthDriveToken
-	}
-	return backupToDrive(ctx, target, archive, getToken, &http.Client{}, googleDriveBase, time.Now())
 }
 
 // TryOpenRememberedDesktop skips the system store without a local
@@ -165,7 +150,7 @@ func (b *Book) forgetDesktop(remove func(string) error) error {
 }
 
 // A secondary OS credential is separate from device.unlock. Both files
-// live outside notes/, so neither participates in Git, backups or exports.
+// live outside notes/, so neither participates in Git or exports.
 type desktopKeys struct {
 	path       string
 	read       func(string) ([]byte, error)

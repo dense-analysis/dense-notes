@@ -74,8 +74,8 @@ or a plain link like https://commonmark.org/.
   before the retention period ends.
 - In **Settings**, connect your own Git repository for automatic sync.
   - If two versions conflict, compare them and choose which ones to keep.
-- Google Drive backups are optional and encrypted. **Export** makes a
-  readable ZIP of all notes and their pictures. Keep that ZIP private.
+- **Export plaintext ZIP** saves a readable copy of all your notes and
+  pictures. Keep it private. Use **Import ZIP** to add them to a notebook.
 
 Use the same notebook password on every device. Save it in a password
 manager. Dense Notes opens the notebook automatically on this device

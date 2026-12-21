@@ -4,9 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
-	"time"
 )
 
 const testPassword = "dense-fixture-42"
@@ -79,9 +77,8 @@ func TestFailedWritePreservesState(t *testing.T) {
 	}
 }
 
-func TestRememberedNotebookWithoutBackupProvider(t *testing.T) {
-	s := Settings{Drive: "google-drive:fixture"}
-	b := testBook(t, s)
+func TestRememberedNotebookOffline(t *testing.T) {
+	b := testBook(t, Settings{})
 	n := save(t, b, New())
 	key, err := b.DeviceKey()
 	if err != nil {
@@ -89,58 +86,16 @@ func TestRememberedNotebookWithoutBackupProvider(t *testing.T) {
 	}
 	defer key.Destroy()
 	b.Close()
-	restarted, err := OpenRemembered(b.dir, key, nil)
+	restarted, err := OpenRemembered(b.dir, key)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer restarted.Close()
-	deadline := time.Now().Add(5 * time.Second)
-	for !strings.Contains(restarted.Status().Drive, "unavailable") {
-		if time.Now().After(deadline) {
-			t.Fatal("missing backup provider did not report an error", restarted.Status())
-		}
-		time.Sleep(10 * time.Millisecond)
+	if !same(restarted.snapshot()[n.ID], n) {
+		t.Fatal("lost offline note on automatic unlock")
 	}
 	n.Text = "still editable"
 	save(t, restarted, n)
-}
-
-func TestAutomaticSyncDuringStalledBackup(t *testing.T) {
-	s, dir := sshRepository(t)
-	s.Drive = "google-drive:fixture"
-	b := testBook(t, s)
-	n := New()
-	n.Title = "Pending"
-	n = save(t, b, n)
-	started, unblock := make(chan struct{}, 1), make(chan struct{})
-	defer close(unblock)
-	startTestJobs(t, b, func(string, string) error {
-		select {
-		case started <- struct{}{}:
-		default:
-		}
-		<-unblock
-		return nil
-	})
-	select {
-	case <-started:
-	case <-time.After(3 * time.Second):
-		t.Fatal("backup didn't start")
-	}
-	n.Text = "Saving while Drive hangs"
-	n = save(t, b, n)
-	deadline := time.Now().Add(10 * time.Second)
-	for {
-		if strings.HasPrefix(b.Status().Git, "Updated ") {
-			if same(readGitNote(t, dir, "main", n.ID), n) {
-				break
-			}
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("stalled backup blocked automatic Git sync", b.Status())
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
 }
 
 func TestPreserveOtherFilesAndRejectBadRemote(t *testing.T) {

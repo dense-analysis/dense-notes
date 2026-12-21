@@ -138,7 +138,7 @@ func TestHistoryLimitsAndAuthentication(t *testing.T) {
 	}
 }
 
-func TestVersionAttachmentsAndCurrentOnlyArchives(t *testing.T) {
+func TestVersionAttachmentsAndCurrentOnlyExport(t *testing.T) {
 	b := testBook(t, Settings{})
 	before := save(t, b, New())
 	photo, path := attach(t, b, before)
@@ -160,23 +160,6 @@ func TestVersionAttachmentsAndCurrentOnlyArchives(t *testing.T) {
 	exported, err := fs.ReadFile(z, "notes/"+n.ID+".md")
 	if err != nil || !bytes.Equal(exported, encode(current)) {
 		t.Fatal("wrong ZIP snapshot")
-	}
-	if err := b.Configure(Settings{Drive: "folder:" + t.TempDir()}); err != nil {
-		t.Fatal(err)
-	}
-	err = b.backup(b.Settings(), func(_, path string) error {
-		z, err := zip.OpenReader(path)
-		if err != nil {
-			return err
-		}
-		defer z.Close()
-		if len(z.File) != 2 {
-			t.Fatal("historical links or images in backup")
-		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
 	}
 	if err = os.Remove(filepath.Join(b.Folder(), path)); err != nil {
 		t.Fatal(err)

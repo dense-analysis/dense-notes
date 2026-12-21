@@ -202,15 +202,8 @@ func TestPlaintextImportFromAnotherTool(t *testing.T) {
 }
 
 func TestPlaintextImportRejectsInvalidArchives(t *testing.T) {
-	b := testBook(t, Settings{Drive: "folder:" + t.TempDir()})
+	b := testBook(t, Settings{})
 	original, path := attach(t, b, New())
-	var backup []byte
-	if err := b.backup(b.Settings(), func(_, file string) error {
-		backup = readBytes(t, file)
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
 	n := New()
 	n.Text, n.Updated = "Expected text", n.Created
 	first := importEntry{"notes/" + n.ID + ".md", encode(n), 0600}
@@ -233,25 +226,25 @@ func TestPlaintextImportRejectsInvalidArchives(t *testing.T) {
 	header := readBytes(t, filepath.Join(b.Folder(), vaultFile))
 	before := b.Status().Version
 	for name, data := range map[string][]byte{
-		"empty":           makeImportZIP(t),
-		"truncated":       with()[:24],
-		"backup":          backup,
-		"traversal":       with(importEntry{"notes/../settings.json", []byte("{}"), 0600}),
-		"backslash":       with(importEntry{"notes\\..\\settings.json", nil, 0600}),
-		"keys":            with(importEntry{"keys/private", nil, 0600}),
-		"duplicate":       with(first),
-		"symlink":         with(link, importEntry{image.name, image.data, os.ModeSymlink | 0600}),
-		"wrong ID":        with(importEntry{link.name, first.data, 0600}),
-		"bad timestamp":   with(importEntry{link.name, encode(invalid), 0600}),
-		"malformed":       with(importEntry{link.name, []byte("no header"), 0600}),
-		"invalid UTF8":    with(importEntry{link.name, append(encode(other), 0xff), 0600}),
-		"bad checksum":    bytes.Replace(with(), []byte("Expected text"), []byte("Modified text"), 1),
-		"missing image":   with(link),
-		"unused image":    with(image),
-		"invalid image":   with(link, importEntry{image.name, []byte("invalid"), 0600}),
-		"wrong extension": with(mismatch, importEntry{"notes/" + jpg, sampleImage(t), 0600}),
-		"duplicate image": with(link, image, image),
-		"image collision": with(collision, importEntry{"notes/" + path, welcomePicture, 0600}),
+		"empty":              makeImportZIP(t),
+		"truncated":          with()[:24],
+		"encrypted notebook": with(importEntry{"notes/" + vaultFile, header, 0600}),
+		"traversal":          with(importEntry{"notes/../settings.json", []byte("{}"), 0600}),
+		"backslash":          with(importEntry{"notes\\..\\settings.json", nil, 0600}),
+		"keys":               with(importEntry{"keys/private", nil, 0600}),
+		"duplicate":          with(first),
+		"symlink":            with(link, importEntry{image.name, image.data, os.ModeSymlink | 0600}),
+		"wrong ID":           with(importEntry{link.name, first.data, 0600}),
+		"bad timestamp":      with(importEntry{link.name, encode(invalid), 0600}),
+		"malformed":          with(importEntry{link.name, []byte("no header"), 0600}),
+		"invalid UTF8":       with(importEntry{link.name, append(encode(other), 0xff), 0600}),
+		"bad checksum":       bytes.Replace(with(), []byte("Expected text"), []byte("Modified text"), 1),
+		"missing image":      with(link),
+		"unused image":       with(image),
+		"invalid image":      with(link, importEntry{image.name, []byte("invalid"), 0600}),
+		"wrong extension":    with(mismatch, importEntry{"notes/" + jpg, sampleImage(t), 0600}),
+		"duplicate image":    with(link, image, image),
+		"image collision":    with(collision, importEntry{"notes/" + path, welcomePicture, 0600}),
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := b.ImportPlaintext(bytes.NewReader(data), int64(len(data)), nil); err == nil {

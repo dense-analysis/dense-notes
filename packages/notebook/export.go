@@ -11,7 +11,6 @@ import (
 
 // ExportPlaintext is a one-time, user-requested export. The caller owns
 // the destination, including close errors and cleanup of incomplete files.
-// It is deliberately separate from the automatic encrypted backup worker.
 func (b *Book) ExportPlaintext(dst io.Writer, progress func(done, total int)) error {
 	b.mu.Lock()
 	if b.closed {
@@ -56,7 +55,7 @@ func (b *Book) ExportPlaintext(dst io.Writer, progress func(done, total int)) er
 			text = text[count:]
 		}
 	}
-	if err := b.writeImages(archive, notes, v, true); err != nil {
+	if err := b.writeImages(archive, notes, v); err != nil {
 		return err
 	}
 	if err := archive.Close(); err != nil {

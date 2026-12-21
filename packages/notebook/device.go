@@ -14,7 +14,7 @@ import (
 )
 
 // This record belongs to one device and one exact notebook, never to the
-// notes directory or a backup. New Git branches can have salts not yet known
+// notes directory or an export. New Git branches can have salts not yet known
 // at enrollment, so saving only the current local AES key is insufficient.
 const unlockRecord = "device.unlock"
 const deviceDomain = "Dense Notes saved unlock\x00v1"
@@ -145,12 +145,12 @@ func devicePassword(dir string, key *secret.SecretString) (*secret.SecretString,
 	return password, nil
 }
 
-func OpenRemembered(dir string, key *secret.SecretString, upload Upload) (*Book, error) {
+func OpenRemembered(dir string, key *secret.SecretString) (*Book, error) {
 	password, err := devicePassword(dir, key)
 	if err != nil {
 		return nil, err
 	}
 	defer password.Destroy()
 	// A saved credential can only open an existing, authenticated vault.
-	return OpenApp(dir, password, false, upload)
+	return OpenApp(dir, password, false)
 }

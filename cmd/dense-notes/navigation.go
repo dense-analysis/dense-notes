@@ -106,10 +106,8 @@ func (ui *notesWindow) navigation() {
 	})
 	if ui.git == nil {
 		ui.git = lineCaption("")
-		ui.drive = lineCaption("")
 	}
-	status := container.NewVBox(ui.git, ui.drive)
-	footer := container.New(layout.NewCustomPaddedVBoxLayout(buttonGap), widget.NewSeparator(), container.NewBorder(nil, nil, nil, trailingAction(sync), settings), status)
+	footer := container.New(layout.NewCustomPaddedVBoxLayout(buttonGap), widget.NewSeparator(), container.NewBorder(nil, nil, nil, trailingAction(sync), settings), ui.git)
 	side := container.NewBorder(nil, inset(0, buttonMargin, buttonMargin, buttonMargin, footer), nil, nil, items)
 	ui.side.Objects = []fyne.CanvasObject{canvas.NewRectangle(sidebar), side}
 	ui.side.Refresh()
