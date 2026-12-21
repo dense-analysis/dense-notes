@@ -6,11 +6,9 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -239,7 +237,7 @@ func (b *Book) imageTree(ctx context.Context, cache *gitCache, parent revision, 
 }
 
 func (r revision) checkImages() error {
-	for _, path := range imagePaths(slices.Collect(maps.Values(r.notes))) {
+	for _, path := range r.history.imagePaths(r.notes) {
 		if _, ok := r.images[path]; !ok {
 			return fmt.Errorf("missing Git image %s", path)
 		}

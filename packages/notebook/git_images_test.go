@@ -100,9 +100,7 @@ func TestEncryptedImageSync(t *testing.T) {
 			save(t, b, n)
 			mustSync(b)
 			mustSync(a)
-			if got := gitCommand(t, dir, "diff", "--name-only", "main^", "main"); got != "notes/"+n.ID+".md\n" {
-				t.Fatalf("resize changed unrelated files %q", got)
-			}
+			checkFirstEdit(t, dir, n.ID)
 			if fixture.downloads+fixture.uploads != transfers {
 				t.Fatal("resize moved image bytes")
 			}
@@ -235,13 +233,16 @@ func TestImageReintroducedWhileOffline(t *testing.T) {
 			blob := func() string { return gitCommand(t, dir, "rev-parse", "main:notes/"+path) }
 			first := blob()
 
-			// While the viewer is offline, remove the only reference and undo.
-			link := n.Text
+			// Purge all references, including history, before reintroducing
+			// the same link while the viewer is offline. A normal edit
+			// now deliberately retains and reuses the original blob.
 			reinsert := func() {
-				n.Text = "removed"
-				n = save(t, writer, n)
+				n.Trashed = true
+				if err := writer.Delete(save(t, writer, n)); err != nil {
+					t.Fatal(err)
+				}
 				sync(writer)
-				n.Text = link
+				n.Trashed, n.Updated, n.Revision = false, 0, ""
 				n = save(t, writer, n)
 				sync(writer)
 			}

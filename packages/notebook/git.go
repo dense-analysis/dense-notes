@@ -9,7 +9,6 @@ import (
 	"maps"
 	"reflect"
 	"regexp"
-	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -54,12 +53,14 @@ const (
 )
 
 type revision struct {
-	hash   plumbing.Hash
-	root   []object.TreeEntry
-	notes  map[string]Note
-	blobs  map[string]plumbing.Hash
-	images map[string]gitImage
-	vault  *vault // nil only before the first encrypted commit
+	hash         plumbing.Hash
+	root         []object.TreeEntry
+	notes        map[string]Note
+	blobs        map[string]plumbing.Hash
+	images       map[string]gitImage
+	history      versionIndex
+	historyTrees map[string]plumbing.Hash
+	vault        *vault // nil only before the first encrypted commit
 }
 
 func readBlob(repo storage.Storer, hash plumbing.Hash) ([]byte, error) {
@@ -109,8 +110,13 @@ func (b *Book) readRevision(repo storage.Storer, hash plumbing.Hash, prev revisi
 	if files == nil {
 		files = &object.Tree{}
 	}
+	var history plumbing.Hash
 	// Find and authenticate the header before interpreting any note.
 	for _, e := range files.Entries {
+		if e.Name == "history" && e.Mode == filemode.Dir && history.IsZero() {
+			history = e.Hash
+			continue
+		}
 		if e.Name == "images" && e.Mode == filemode.Dir && rev.images == nil {
 			rev.images, err = readImageTree(repo, e.Hash)
 			if err != nil {
@@ -145,7 +151,7 @@ func (b *Book) readRevision(repo storage.Storer, hash plumbing.Hash, prev revisi
 		return rev, nil // An empty branch or unrelated top-level files.
 	}
 	for _, e := range files.Entries {
-		if e.Name == vaultFile || e.Name == "images" {
+		if e.Name == vaultFile || e.Name == "images" || e.Name == "history" {
 			continue
 		}
 		id := strings.TrimSuffix(e.Name, ".md")
@@ -166,6 +172,11 @@ func (b *Book) readRevision(repo storage.Storer, hash plumbing.Hash, prev revisi
 		}
 		rev.notes[id] = n
 		rev.blobs[id] = e.Hash
+	}
+	if !history.IsZero() {
+		if err := rev.readHistory(repo, history, prev); err != nil {
+			return rev, err
+		}
 	}
 	return rev, rev.checkImages()
 }
@@ -195,7 +206,7 @@ func putBlob(repo storage.Storer, data []byte) (plumbing.Hash, error) {
 	return repo.SetEncodedObject(obj)
 }
 
-func (c *gitCache) commitNotes(parent revision, notes map[string]Note, images plumbing.Hash) (plumbing.Hash, error) {
+func (c *gitCache) commitNotes(parent revision, notes map[string]Note, images, history plumbing.Hash) (plumbing.Hash, error) {
 	// The first writer establishes the branch salt. Subsequent devices
 	// encrypt with that same branch vault, regardless of their local salts.
 	v := parent.vault
@@ -207,6 +218,9 @@ func (c *gitCache) commitNotes(parent revision, notes map[string]Note, images pl
 		return plumbing.ZeroHash, err
 	}
 	entries := []object.TreeEntry{{Name: vaultFile, Mode: filemode.Regular, Hash: header}}
+	if !history.IsZero() {
+		entries = append(entries, object.TreeEntry{Name: "history", Mode: filemode.Dir, Hash: history})
+	}
 	if !images.IsZero() {
 		entries = append(entries, object.TreeEntry{Name: "images", Mode: filemode.Dir, Hash: images})
 	}
@@ -384,21 +398,25 @@ func sameGit(a, b Settings) bool {
 	return a == b
 }
 
-func (b *Book) integrate(s Settings, cache *gitCache, stored plumbing.Hash, base, remote revision) (map[string]Note, error) {
+func (b *Book) integrate(s Settings, cache *gitCache, stored plumbing.Hash, base, remote revision) (map[string]Note, versionIndex, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.closed || !sameGit(b.settings, s) {
-		return nil, errors.New("settings changed")
+		return nil, nil, errors.New("settings changed")
 	}
 	version := b.version
 	if base.hash != remote.hash {
 		base.notes = b.firstSyncBase(base, remote)
 		if err := b.merge(base.notes, remote.notes); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	if err := b.pruneTrash(time.Now()); err != nil {
-		return nil, err
+		return nil, nil, err
+	}
+	history, err := b.mergeHistory(cache.repo, remote)
+	if err != nil {
+		return nil, nil, err
 	}
 	if version != b.version {
 		b.drive.notify(false)
@@ -406,11 +424,11 @@ func (b *Book) integrate(s Settings, cache *gitCache, stored plumbing.Hash, base
 	// Edits made while pushing will differ from the snapshot and go into the next commit.
 	if remote.hash != stored {
 		if err := cache.recordBase(remote.hash); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	cache.shared = remote
-	return maps.Clone(b.notes), nil
+	return maps.Clone(b.notes), history, nil
 }
 
 func (b *Book) syncGit(ctx context.Context, s Settings) error {
@@ -502,23 +520,27 @@ func (b *Book) syncRepository(ctx context.Context, s Settings, key identity, lfs
 	if err := b.receiveImages(ctx, cache, base, tip, lfs); err != nil {
 		return err
 	}
-	notes, err := b.integrate(s, cache, baseHash, base, tip)
+	notes, history, err := b.integrate(s, cache, baseHash, base, tip)
 	if err != nil {
 		return err
 	}
 	clear(cache.received)
-	if tip.vault != nil && maps.EqualFunc(notes, tip.notes, same) {
+	if tip.vault != nil && maps.EqualFunc(notes, tip.notes, same) && sameHistory(history, tip.history) {
 		clear(cache.uploaded)
 		return nil
 	}
 	var images plumbing.Hash
-	if paths := imagePaths(slices.Collect(maps.Values(notes))); len(paths) != 0 {
+	if paths := history.imagePaths(notes); len(paths) != 0 {
 		images, err = b.imageTree(ctx, cache, tip, paths, lfs)
 		if err != nil {
 			return err
 		}
 	}
-	commit, err := cache.commitNotes(tip, notes, images)
+	versions, err := b.historyTree(cache, tip, history)
+	if err != nil {
+		return err
+	}
+	commit, err := cache.commitNotes(tip, notes, images, versions)
 	if err != nil {
 		return err
 	}

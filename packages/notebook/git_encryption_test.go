@@ -9,6 +9,21 @@ import (
 	"time"
 )
 
+// The new version and a reference to the prior encrypted blob should be
+// the only paths changed by the first edit. Never upload a second copy.
+func checkFirstEdit(t *testing.T, dir, id string) {
+	t.Helper()
+	path := "notes/" + id + ".md"
+	old := strings.TrimSpace(gitCommand(t, dir, "rev-parse", "main^:"+path))
+	history := "notes/history/" + id + "/" + old
+	if got := gitCommand(t, dir, "diff", "--name-only", "main^", "main"); got != path+"\n"+history+"\n" {
+		t.Fatalf("unexpected changes %q", got)
+	}
+	if strings.TrimSpace(gitCommand(t, dir, "rev-parse", "main:"+history)) != old {
+		t.Fatal("re-encrypted prior version")
+	}
+}
+
 func TestAutomaticEncryptedGitSync(t *testing.T) {
 	s, dir := sshRepository(t)
 	a, b := testBook(t, s), testBook(t, s)
@@ -36,9 +51,7 @@ func TestAutomaticEncryptedGitSync(t *testing.T) {
 	second.Text = "edited on the second device"
 	second = save(t, b, second)
 	await(a, second)
-	if got := gitCommand(t, dir, "diff", "--name-only", "main^", "main"); got != "notes/"+second.ID+".md\n" {
-		t.Fatal("changed unrelated ciphertext", got)
-	}
+	checkFirstEdit(t, dir, second.ID)
 	if got := gitCommand(t, dir, "rev-list", "--count", "main"); got != "2\n" {
 		t.Fatal("redundant encrypted commits", got)
 	}
