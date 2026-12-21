@@ -7,6 +7,7 @@ import android.content.res.Configuration
 import android.os.Build
 import android.os.SystemClock
 import android.view.ActionMode
+import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
@@ -72,6 +73,9 @@ internal fun Instrumentation.longPress(label: TextView, offset: Int) {
     val down = SystemClock.uptimeMillis()
     fun send(action: Int) {
         val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, y, 0)
+        // Android 15 can select text for a generic pointer without showing
+        // the floating menu or drag handles. Inject both events as touch.
+        event.source = InputDevice.SOURCE_TOUCHSCREEN
         try { sendPointerSync(event) } finally { event.recycle() }
     }
     send(MotionEvent.ACTION_DOWN)

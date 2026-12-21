@@ -45,6 +45,31 @@ silicon. We did not run them on macOS.
 
 [fixture]: ../packages/notebook/git_test.go
 
+## Android 15 selection and autofill
+
+On API 35, the hosted test installed both APKs and selected text, then
+timed out waiting for the Markdown selection handles. The long press
+now sends touchscreen input for both press and release. It still requires
+the floating Copy action, both native handles and the expected clipboard
+text. The formatted selection must also preserve its bold HTML.
+
+On December 21, 2026 the debug and test APKs built, passed signature
+checks and installed on a software Android 15 emulator. System dialogs
+about the launcher and System UI blocked the first window. After clearing
+them on the disposable emulator, the same APKs passed the editor input,
+selection handle and Select all checks with the original timeouts.
+
+That run then stopped because Android included a second password hint.
+The test now ignores the system's `passwordAuto` hint and still requires
+exactly `password` for unlock and `newPassword` for setup.
+
+With both test changes, `TestAndroidRoundTrip` passed in 343.6 seconds
+without KVM, within the original six-minute limit. This covered both
+selection modes, password autofill, offline restart, conflicts, ZIP
+transfers, version restore and Git over SSH. The emulator logged graphics
+warnings during the run and crashed on shutdown after the test passed.
+We have not rerun this on GitHub Actions.
+
 ## Hosted runner checks
 
 On December 21, 2026 we checked the updated workflows locally.

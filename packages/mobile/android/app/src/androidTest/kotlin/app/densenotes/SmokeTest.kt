@@ -149,7 +149,9 @@ class SmokeTest : Instrumentation() {
             for (field in fields) {
                 check(field.inputType and InputType.TYPE_MASK_VARIATION == InputType.TYPE_TEXT_VARIATION_PASSWORD)
                 check(field.transformationMethod is PasswordTransformationMethod)
-                check(field.autofillHints?.single() == if (setup) "newPassword" else "password")
+                // Android 15 adds passwordAuto independently of the app's hint.
+                val hints = field.autofillHints.orEmpty().filterNot { it == "passwordAuto" }
+                check(hints == listOf(if (setup) "newPassword" else "password")) { "Unexpected hints: $hints" }
                 check(!field.isSaveEnabled && field.importantForAutofill == View.IMPORTANT_FOR_AUTOFILL_YES)
             }
             if (setup) {
