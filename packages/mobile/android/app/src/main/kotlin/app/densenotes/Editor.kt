@@ -474,6 +474,7 @@ internal class Editor(
             })
             item.setOnMenuItemClickListener { block(); true }
         }
+        action(host.getString(android.R.string.selectAll), R.drawable.ic_select_all, body::selectAll)
         action("Version history", R.drawable.ic_history, ::history)
         if (conflict.visibility == VISIBLE) action("Resolve conflict", R.drawable.ic_warning, ::resolve)
         if (note.getBoolean("Trashed")) {

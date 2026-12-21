@@ -23,7 +23,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import java.util.concurrent.FutureTask
 
-private fun <T> Instrumentation.ui(block: () -> T): T {
+internal fun <T> Instrumentation.ui(block: () -> T): T {
     val task = FutureTask(block)
     runOnMainSync(task)
     return task.get()
@@ -44,7 +44,7 @@ internal fun Instrumentation.withEditorWindow(block: (Activity) -> Unit) {
     }
 }
 
-private fun Instrumentation.await(description: String, checkView: () -> Boolean) {
+internal fun Instrumentation.await(description: String, checkView: () -> Boolean) {
     val start = SystemClock.uptimeMillis()
     while (!ui(checkView)) {
         check(SystemClock.uptimeMillis() - start < 10_000) { "Timed out waiting for $description" }
@@ -52,12 +52,12 @@ private fun Instrumentation.await(description: String, checkView: () -> Boolean)
     }
 }
 
-private fun View.tree(): Sequence<View> = sequence {
+internal fun View.tree(): Sequence<View> = sequence {
     yield(this@tree)
     if (this@tree is ViewGroup) for (i in 0 until childCount) yieldAll(getChildAt(i).tree())
 }
 
-private fun Instrumentation.longPress(label: TextView, offset: Int) {
+internal fun Instrumentation.longPress(label: TextView, offset: Int) {
     // Allow the previous floating menu to finish closing and the IME to
     // resize the window before choosing a screen coordinate for the word.
     waitForIdleSync()
@@ -82,24 +82,35 @@ private fun Instrumentation.longPress(label: TextView, offset: Int) {
     }
 }
 
+internal fun Activity.observeSelection(changed: (ActionMode?) -> Unit) {
+    var selection: ActionMode? = null
+    // A selected range alone does not mean Android has started its
+    // native handle controller. Watch for a real floating selection menu.
+    val callback = checkNotNull(window.callback)
+    window.callback = object : Window.Callback by callback {
+        override fun onActionModeStarted(mode: ActionMode) {
+            callback.onActionModeStarted(mode)
+            if (mode.type == ActionMode.TYPE_FLOATING) {
+                selection = mode
+                changed(mode)
+            }
+        }
+        override fun onActionModeFinished(mode: ActionMode) {
+            callback.onActionModeFinished(mode)
+            if (selection === mode) {
+                selection = null
+                changed(null)
+            }
+        }
+    }
+}
+
 internal fun Instrumentation.editorInputChecks() = withEditorWindow { host ->
     val initial = "- [x] First\n- [ ] Last"
     var source = initial
     var selection: ActionMode? = null
     val body = ui {
-        // A selected range alone does not mean Android has started its
-        // native handle controller. Watch for a real floating selection menu.
-        val callback = checkNotNull(host.window.callback)
-        host.window.callback = object : Window.Callback by callback {
-            override fun onActionModeStarted(mode: ActionMode) {
-                callback.onActionModeStarted(mode)
-                if (mode.type == ActionMode.TYPE_FLOATING) selection = mode
-            }
-            override fun onActionModeFinished(mode: ActionMode) {
-                callback.onActionModeFinished(mode)
-                if (selection === mode) selection = null
-            }
-        }
+        host.observeSelection { selection = it }
         val page = MarkdownEditor(host, initial) { source = it }
         host.setContentView(ScrollView(host).apply {
             // Leave the status bar clear on edge-to-edge Android versions.

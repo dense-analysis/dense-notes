@@ -105,7 +105,7 @@ internal class MarkdownEditor(
     fun keyboardHidden() {
         // Hiding the keyboard to see more of a selection must not dismiss
         // the platform's handles and copy/cut menu along with it.
-        if (active?.hasSelection() != true) finishBlock()
+        if (active?.hasSelection() != true && active?.selectedNote == null) finishBlock()
     }
 
     override fun onDetachedFromWindow() {
@@ -138,6 +138,24 @@ internal class MarkdownEditor(
     val noteText get() = source
 
     fun selectWord() = active?.selectWord()
+
+    // The note menu also works before any block has been tapped. Let
+    // the popup close and the focused field lay out before showing handles.
+    fun selectAll() {
+        if (source.isEmpty()) return
+        if (active == null) display(caret)
+        val field = active ?: return
+        if (!field.isAttachedToWindow) {
+            field.selectDocument()
+            return
+        }
+        val snapshot = source
+        field.requestFocus()
+        field.afterLayout {
+            if (field === active && field.isAttachedToWindow && field.isFocused && source == snapshot)
+                field.selectDocument(showHandles = true)
+        }
+    }
 
     fun replaceSelectedNote(field: MarkdownInput, snapshot: String, value: String) {
         if (field !== active || snapshot != source) return

@@ -24,9 +24,12 @@ import android.text.style.StrikethroughSpan
 import android.text.style.StyleSpan
 import android.text.style.TypefaceSpan
 import android.text.style.URLSpan
+import android.view.ActionMode
 import android.view.DragEvent
 import android.view.Gravity
 import android.view.KeyEvent
+import android.view.Menu
+import android.view.MenuItem
 import android.view.MotionEvent
 import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
@@ -53,10 +56,12 @@ internal class MarkdownInput(context: Context) : EditText(context, null, 0, R.st
     private var plainChange: ((String) -> Unit)? = null
     var document: MarkdownEditor? = null
     var listPrefix: (() -> String)? = null
+    private var emptySelectionMenu: ActionMode? = null
     var selectedNote: String? = null
         private set(value) {
             if (field === value) return
             field = value
+            if (value == null) emptySelectionMenu?.finish()
             document?.invalidate()
         }
     var pasting = false
@@ -102,6 +107,13 @@ internal class MarkdownInput(context: Context) : EditText(context, null, 0, R.st
     override fun onSelectionChanged(selStart: Int, selEnd: Int) {
         super.onSelectionChanged(selStart, selEnd)
         if (selectedNote != null && (selStart != 0 || selEnd != length())) selectedNote = null
+    }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        // Tapping an empty field leaves both native offsets at zero, so
+        // onSelectionChanged cannot tell that typing should now insert.
+        if (event.actionMasked == MotionEvent.ACTION_DOWN && length() == 0) selectedNote = null
+        return super.dispatchTouchEvent(event)
     }
 
     override fun onKeyShortcut(keyCode: Int, event: KeyEvent): Boolean {
@@ -173,8 +185,46 @@ internal class MarkdownInput(context: Context) : EditText(context, null, 0, R.st
         }
     }
 
+    // Android normally hides Select all when the selected word fills
+    // this EditText, even if it represents only one block of the note.
+    // Give the platform command an early slot without clearing its menu.
+    private val selectionActions = object : ActionMode.Callback {
+        private fun offerSelectAll(menu: Menu): Boolean {
+            if (document?.noteText.isNullOrEmpty() || selectedNote != null) return false
+            val id = android.R.id.selectAll
+            val current = menu.findItem(id)
+            if (current != null && current.order == 1 && current.isVisible && current.isEnabled) return false
+            if (current != null) menu.removeItem(id)
+            menu.add(Menu.NONE, id, 1, android.R.string.selectAll).setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
+            return true
+        }
+
+        override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
+            if (length() == 0 && selectedNote != null) {
+                // An empty paragraph or cell has no characters for native
+                // handles. Still offer the normal whole-note operations.
+                emptySelectionMenu = mode
+                menu.add(Menu.NONE, android.R.id.cut, 0, android.R.string.cut)
+                menu.add(Menu.NONE, android.R.id.copy, 1, android.R.string.copy)
+            } else offerSelectAll(menu)
+            return true
+        }
+        override fun onPrepareActionMode(mode: ActionMode, menu: Menu) = offerSelectAll(menu)
+        override fun onActionItemClicked(mode: ActionMode, item: MenuItem) =
+            (mode === emptySelectionMenu || item.itemId == android.R.id.selectAll) &&
+                onTextContextMenuItem(item.itemId)
+        override fun onDestroyActionMode(mode: ActionMode) {
+            if (mode === emptySelectionMenu) {
+                emptySelectionMenu = null
+                selectedNote = null
+            }
+        }
+    }
+
     init {
         showCaret()
+        customSelectionActionModeCallback = selectionActions
+        customInsertionActionModeCallback = selectionActions
         setOnFocusChangeListener { _, focused ->
             if (!focused) selectedNote = null
         }
@@ -225,12 +275,34 @@ internal class MarkdownInput(context: Context) : EditText(context, null, 0, R.st
         val caret = selectionEnd
         afterLayout {
             if (!isAttachedToWindow || !isFocused || selectionEnd != caret || to > length()) return@afterLayout
-            val args = Bundle().apply {
-                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, from)
-                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, to)
-            }
-            if (!performAccessibilityAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, args)) setSelection(from, to)
+            showSelection(from, to)
         }
+    }
+
+    private fun showSelection(from: Int, to: Int) {
+        val args = Bundle().apply {
+            putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, from)
+            putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, to)
+        }
+        if (!performAccessibilityAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, args)) setSelection(from, to)
+    }
+
+    fun selectDocument(showHandles: Boolean = false): Boolean {
+        val page = document ?: return false
+        if (page.noteText.isEmpty()) return false
+        clearComposingText()
+        if (length() > 0 && isAttachedToWindow && (showHandles || !hasSelection())) {
+            // Android only opens a new floating menu when the range changes.
+            if (selectionStart == 0 && selectionEnd == length()) setSelection(0)
+            showSelection(0, length())
+        } else if (length() > 0) {
+            super.onTextContextMenuItem(android.R.id.selectAll)
+        }
+        if (!page.markdown) selectedNote = page.noteText
+        if (length() == 0 && isAttachedToWindow && emptySelectionMenu == null) {
+            startActionMode(selectionActions, ActionMode.TYPE_FLOATING)
+        }
+        return true
     }
 
     private fun replaceNote(value: String): Boolean {
@@ -283,11 +355,7 @@ internal class MarkdownInput(context: Context) : EditText(context, null, 0, R.st
         if (id == android.R.id.undo || id == android.R.id.redo) {
             return document?.onHistory?.invoke(id == android.R.id.redo) == true
         }
-        if (id == android.R.id.selectAll && document?.markdown == false) {
-            selectAll()
-            selectedNote = document?.noteText
-            return true
-        }
+        if (id == android.R.id.selectAll && document != null) return selectDocument()
         if (id == android.R.id.copy || id == android.R.id.cut) {
             return copySelection(id == android.R.id.cut, context::copyToClipboard)
         }
