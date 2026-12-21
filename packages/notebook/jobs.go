@@ -26,10 +26,14 @@ type job struct {
 	wake   chan struct{}
 	manual chan struct{}
 	stop   chan struct{}
+	done   chan struct{}
 }
 
 func newJob() *job {
-	return &job{wake: make(chan struct{}, 1), manual: make(chan struct{}, 1), stop: make(chan struct{})}
+	return &job{
+		wake: make(chan struct{}, 1), manual: make(chan struct{}, 1),
+		stop: make(chan struct{}), done: make(chan struct{}),
+	}
 }
 func (j *job) set(msg string) { j.mu.Lock(); defer j.mu.Unlock(); j.status = msg }
 func (j *job) get() string    { j.mu.Lock(); defer j.mu.Unlock(); return j.status }
@@ -44,25 +48,69 @@ func (j *job) notify(now bool) {
 	}
 }
 
-// Each destination has its own goroutine. Edits coalesce until idle and any
-// pending change that arrived during an upload schedules another pass.
-func (j *job) loop(delay, period time.Duration, run func() (bool, error)) {
-	timer := time.NewTimer(0)
+type schedule struct {
+	quiet, minimum time.Duration // Wait for a pause and space automatic runs.
+	maxWait, poll  time.Duration // Bound continuous edits and idle polling.
+}
+
+var gitSchedule = schedule{
+	quiet: 12 * time.Second, minimum: 30 * time.Second,
+	maxWait: time.Minute, poll: 5 * time.Minute,
+}
+var driveSchedule = schedule{
+	quiet: 15 * time.Second, maxWait: 10 * time.Minute, poll: 10 * time.Minute,
+}
+
+// Measure the next poll from completion. Edits can bring it forward, but
+// continuous typing cannot postpone the first pending edit indefinitely.
+// Only explicit requests and destination changes bypass a failed retry.
+func (j *job) wait(s schedule, retry time.Duration) bool {
+	finished := time.Now()
+	next := s.poll
+	if retry != 0 {
+		next = retry
+	}
+	timer := time.NewTimer(next)
 	defer timer.Stop()
-	poll := time.NewTicker(period)
-	defer poll.Stop()
+	limit := finished.Add(next)
 	for {
 		select {
 		case <-j.stop:
-			return
-		case <-j.wake:
-			timer.Reset(delay)
-			continue
+			return false
 		case <-j.manual:
+			return true
 		case <-timer.C:
-		case <-poll.C:
+			return true
+		case <-j.wake:
+			if retry != 0 {
+				continue
+			}
+			if deadline := time.Now().Add(s.maxWait); deadline.Before(limit) {
+				limit = deadline
+			}
+			wait := min(time.Until(limit), max(s.quiet, s.minimum-time.Since(finished)))
+			if wait <= 0 {
+				return true
+			}
+			timer.Reset(wait)
 		}
-		timer.Stop()
+	}
+}
+
+func (j *job) loop(s schedule, run func() (bool, error)) {
+	defer close(j.done)
+	var retry time.Duration
+	for {
+		// This run will include all work queued before taking its snapshot.
+		// Leave notifications arriving during the transfer for another pass.
+		select {
+		case <-j.wake:
+		default:
+		}
+		select {
+		case <-j.manual:
+		default:
+		}
 		select {
 		case <-j.stop:
 			return
@@ -70,13 +118,19 @@ func (j *job) loop(delay, period time.Duration, run func() (bool, error)) {
 		}
 		j.set("Working…")
 		enabled, err := run()
-		switch {
-		case err != nil:
+		if err != nil {
 			j.set(err.Error())
-		case !enabled:
-			j.set("Off")
-		default:
-			j.set("Updated " + time.Now().Format("15:04"))
+			retry = min(s.poll, max(time.Minute, 2*retry))
+		} else {
+			retry = 0
+			if enabled {
+				j.set("Updated " + time.Now().Format("15:04"))
+			} else {
+				j.set("Off")
+			}
+		}
+		if !j.wait(s, retry) {
+			return
 		}
 	}
 }
@@ -90,11 +144,11 @@ func (b *Book) Status() Status {
 type Upload func(target, path string) error
 
 func (b *Book) Start(upload Upload) {
-	b.start(upload, 3*time.Second, time.Minute)
+	b.start(upload, gitSchedule)
 }
 
-func (b *Book) start(upload Upload, gitDelay, gitPeriod time.Duration) {
-	go b.git.loop(gitDelay, gitPeriod, func() (bool, error) {
+func (b *Book) start(upload Upload, gitTiming schedule) {
+	go b.git.loop(gitTiming, func() (bool, error) {
 		// The timer keeps running even without a repository or network.
 		b.mu.Lock()
 		if b.closed {
@@ -118,7 +172,7 @@ func (b *Book) start(upload Upload, gitDelay, gitPeriod time.Duration) {
 		defer cancel()
 		return true, b.syncGit(ctx, s)
 	})
-	go b.drive.loop(15*time.Second, 10*time.Minute, func() (bool, error) {
+	go b.drive.loop(driveSchedule, func() (bool, error) {
 		s := b.Settings()
 		if s.Drive == "" {
 			return false, nil

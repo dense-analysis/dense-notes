@@ -396,7 +396,7 @@ func (b *Book) merge(base, remote map[string]Note) error {
 }
 
 func sameGit(a, b Settings) bool {
-	a.Drive, b.Drive = "", ""
+	a.Drive, a.TrashDays = b.Drive, b.TrashDays
 	return a == b
 }
 

@@ -114,7 +114,7 @@ func TestAutomaticSyncDuringStalledBackup(t *testing.T) {
 	n = save(t, b, n)
 	started, unblock := make(chan struct{}, 1), make(chan struct{})
 	defer close(unblock)
-	b.Start(func(string, string) error {
+	startTestJobs(t, b, func(string, string) error {
 		select {
 		case started <- struct{}{}:
 		default:

@@ -148,9 +148,16 @@ func (b *Book) Configure(s Settings) error {
 	if err = atomicWrite(filepath.Join(b.dir, "settings.json"), data); err != nil {
 		return err
 	}
+	old, version := b.settings, b.version
 	b.settings = s
-	b.Run()
-	return b.pruneTrash(time.Now())
+	err = b.pruneTrash(time.Now())
+	if !sameGit(old, s) || b.version != version {
+		b.git.notify(true)
+	}
+	if old.Drive != s.Drive || b.version != version {
+		b.drive.notify(true)
+	}
+	return err
 }
 
 func validDrive(target string) bool {

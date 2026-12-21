@@ -41,9 +41,9 @@ func TestAutomaticEncryptedGitSync(t *testing.T) {
 	}
 	// No explicit sync calls. The first device seeds the branch, the
 	// second edits one note, then the first learns about it by polling.
-	a.start(nil, 10*time.Millisecond, 250*time.Millisecond)
+	startTestJobs(t, a, nil)
 	await(a, first)
-	b.start(nil, 10*time.Millisecond, 250*time.Millisecond)
+	startTestJobs(t, b, nil)
 	await(b, second)
 	if !same(b.snapshot()[first.ID], first) || bytes.Equal(a.vault.header, b.vault.header) {
 		t.Fatal("did not sync across independently salted notebooks")
