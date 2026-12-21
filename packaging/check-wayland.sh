@@ -86,33 +86,9 @@ if ! grep -q 'EGL resize current' "$work/drag.log" ||
     echo "Wayland must keep the EGL surface current during a drag" >&2
     exit 1
 fi
-# In this 1x software session the EGL buffer must match GLFW's current
-# opaque region. Ignore tiny cursor and decoration surfaces.
-awk -F '[(),]' '
-    function size(w, h) {
-        if (w > 300 && h > 300) return sprintf("%dx%d", w, h)
-    }
-    /wl_region.*\.add\(0, 0,/ && size($4, $5) {
-        want = size($4, $5)
-    }
-    /wl_shm_pool.*\.create_buffer\(/ {
-        sub(/^new id /, "", $2)
-        buffer[$2] = size($4, $5)
-    }
-    /\.attach\(wl_buffer/ && buffer[$2] {
-        if (buffer[$2] != want) {
-            print "Stale Wayland buffer", buffer[$2], "expected", want
-            exit 1
-        }
-        seen[want] = 1
-    }
-    END {
-        if (length(seen) < 3) {
-            print "Did not observe a Wayland resize"
-            exit 1
-        }
-    }
-' "$work/client.log"
+# The app surface, its opaque region and reusable buffers can all predate
+# the drag. Read the full trace, counting only sizes presented during it.
+awk -v start="$start" -f packaging/testdata/wayland-resize.awk "$work/client.log"
 echo "Wayland resize passed"
 
 xdotool key ctrl+n

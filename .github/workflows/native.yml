@@ -11,13 +11,16 @@ jobs:
         os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           lfs: true
           persist-credentials: false
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+          cache-dependency-path: |
+            go.mod
+            go.sum
       - name: Install Linux display and packaging tools
         if: runner.os == 'Linux'
         run: |
@@ -36,17 +39,18 @@ jobs:
         run: go mod tidy -diff
       - name: Check native Go code
         run: go test -count=1 ./...
-      - name: Launch Linux application and test SSH
+      - name: Build Linux packages and test desktop SSH
         if: runner.os == 'Linux'
-        run: xvfb-run -a make desktop-check
+        run: |
+          xvfb-run -a make desktop-check install appimage \
+            PREFIX=/usr DESTDIR="$RUNNER_TEMP/linux-install"
       - name: Verify Linux installation and AppImage
         if: runner.os == 'Linux'
         run: |
-          stage=$(mktemp -d)
-          make install PREFIX=/usr DESTDIR="$stage"
+          stage="$RUNNER_TEMP/linux-install"
           cmp out/dense-notes "$stage/usr/bin/dense-notes"
           desktop-file-validate "$stage/usr/share/applications/app.densenotes.desktop"
-          make wayland-check
+          sh packaging/check-wayland.sh
           image="$PWD/out/DenseNotes-$(uname -m).AppImage"
           (cd "$stage" && "$image" --appimage-extract)
           app="$stage/squashfs-root"
@@ -57,11 +61,17 @@ jobs:
           cmp out/dense-notes "$app/AppRun"
           DENSE_TEST_DESKTOP="$app/AppRun" xvfb-run -a \
             go test -count=1 -v -run TestDesktopRoundTrip ./packages/notebook
-      - name: Launch macOS application and test SSH
+      - name: Build and verify the signed macOS bundle
         if: runner.os == 'macOS'
         run: |
           make macos
-          DENSE_TEST_DESKTOP="$PWD/out/Dense Notes.app/Contents/MacOS/dense-notes" go test -count=1 -v -run TestDesktopRoundTrip ./packages/notebook
+          codesign --verify --strict --verbose=2 "out/Dense Notes.app"
+      - name: Test the macOS desktop client over SSH without a GPU
+        if: runner.os == 'macOS'
+        run: |
+          go test -c -tags ci -o out/dense-notes-headless ./cmd/dense-notes
+          DENSE_TEST_DESKTOP="$PWD/out/dense-notes-headless" \
+            go test -count=1 -v -run '^TestDesktopRoundTrip$' ./packages/notebook
       - name: Build Windows application
         if: runner.os == 'Windows'
         shell: pwsh
@@ -81,26 +91,28 @@ jobs:
   android:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           lfs: true
           persist-credentials: false
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: 21
-      - name: Prepare Android native toolchain
+          # gomobile cross-compiles both Android architectures on Linux.
+          cache-dependency-path: |
+            go.mod
+            go.sum
+            .github/actions/setup-android/action.yml
+      - uses: ./.github/actions/setup-android
+      - name: Enable KVM for the Android emulator
         run: |
-          sdkmanager "platforms;android-36" "build-tools;35.0.0" "build-tools;36.0.0" "ndk;28.2.13676358"
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Exercise Android views, local persistence, ZIP transfers and Git interoperability
-        uses: reactivecircus/android-emulator-runner@v2
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        env:
+          GRADLE_OPTS: -Dorg.gradle.caching=true
         with:
           api-level: 35
           arch: x86_64

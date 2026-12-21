@@ -4,6 +4,27 @@ This page records which checks ran for each Dense Notes build and how
 to repeat the checks. See [Build Dense Notes](build.md) for the required
 tools and [How Dense Notes works](implementation.md) for the source history.
 
+## Hosted runner checks
+
+On December 21, 2026 we checked the updated workflows locally.
+
+- Actionlint, ShellCheck, the Go suite, Go vet and the desktop tests
+  with the `ci` tag passed. The headless desktop SSH round trip passed
+  without a display on Linux. Its test executable cross-compiled for
+  Apple silicon. We could not run macOS or verify its signature here.
+- The Linux workflow built the desktop once. Both the original and the
+  extracted AppImage passed the SSH round trip. We reproduced the
+  1228×808 GTK frame around the 1180×760 app surface. Six Weston runs
+  passed across GTK, Cairo and undecorated windows. The regression tests
+  rejected stale app buffers and a trace without a drag.
+- We checked command-line tools 22.0, the SDK package list and the NDK
+  compilers for both targets. With the installed SDK and Java 21, debug,
+  instrumentation and unsigned release APKs built. Lint reported 12
+  warnings and no errors. A second clean debug and instrumentation build
+  restored 32 Gradle tasks from the local cache.
+- We did not run GitHub-hosted jobs, test a fresh SDK installation,
+  restore a remote cache or boot the API 35 emulator for these changes.
+
 ## Desktop archive and Trash navigation
 
 On December 21, 2026 the desktop tests for Archive and Move to trash
@@ -1057,9 +1078,11 @@ The [smoke test](../packaging/check-wayland.sh) uses Weston inside Xvfb
 with a temporary notebook, clipboard and desktop session. It runs the
 AppImage on the Wayland socket, verifies its identity, resizes the
 welcome note and checks the Markdown produced by a rich HTML paste.
-At 1× scale the test compares the dimensions of the software buffers
-attached during the drag with the window's opaque region. It also
-compiles a [test probe](../packaging/testdata/wayland-egl.c) in a
+At 1× scale the [trace check](../packaging/testdata/wayland-resize.awk)
+follows the app ID to the window's content surface. It compares buffers
+on that surface with its opaque region and requires three distinct sizes
+during the drag. Frame shadows and cursors have their own surfaces.
+The script also compiles a [probe](../packaging/testdata/wayland-egl.c) in a
 private directory. This forwards GLFW's calls to the system Wayland
 library and checks for a current EGL draw surface during each resize.
 Only the test process loads the probe. It is absent from the AppImage.
@@ -1073,6 +1096,21 @@ make macos
 export DENSE_TEST_DESKTOP="$PWD/out/Dense Notes.app/Contents/MacOS/dense-notes"
 go test -count=1 -v -run TestDesktopRoundTrip ./packages/notebook
 ```
+
+Some Mac runners lack the accelerated OpenGL format that GLFW requests.
+The Mac job builds and verifies the signed bundle, then runs the same
+SSH test with Fyne's in-memory driver. The [test entry point][headless]
+runs the normal app startup and stays alive until the parent test exits.
+This checks sync and encrypted storage. Use the bundle command above
+to test native window creation on a Mac with a display.
+
+```sh
+go test -c -tags ci -o out/dense-notes-headless ./cmd/dense-notes
+DENSE_TEST_DESKTOP="$PWD/out/dense-notes-headless" \
+  go test -count=1 -v -run '^TestDesktopRoundTrip$' ./packages/notebook
+```
+
+[headless]: ../cmd/dense-notes/headless_test.go
 
 On Windows, build the executable first, then run this in PowerShell.
 
@@ -1102,5 +1140,19 @@ uses `adb reverse` to reach the disposable SSH repository.
 
 The [workflow](../.github/workflows/native.yml) defines separate Linux,
 Windows, macOS and Android jobs. The Windows runner uses software OpenGL.
-The Android job uses an API 35 emulator. The workflow passed actionlint.
-The work stayed local, so there are no hosted CI results.
+The Android job uses an API 35 emulator. The [release workflow][release]
+uses the same [Android setup][setup] to install Java 21, command-line
+tools, platform tools, API 36, build tools and the NDK. If setup fails,
+check the package names and paths there before changing the Gradle build.
+
+`actions/setup-go` caches Go modules and compiled packages by platform,
+toolchain, `go.mod` and `go.sum`. Android also includes its setup action
+in the key so its cross-compiled packages have a separate cache on Linux.
+`gradle/actions/setup-gradle` validates the wrapper and caches Gradle
+dependencies, the wrapper distribution and local build cache. Only the
+default branch writes the Gradle cache. Release jobs restore it before
+the version stamp changes the Gradle file. Emulator data, signing keys
+and output directories stay outside these caches.
+
+[release]: ../.github/workflows/release.yml
+[setup]: ../.github/actions/setup-android/action.yml
