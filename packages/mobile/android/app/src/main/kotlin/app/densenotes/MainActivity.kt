@@ -113,7 +113,7 @@ class MainActivity : Activity() {
         opener.execute {
             val setup = runCatching { Mobile.needsSetup(filesDir.absolutePath) }
             val remembered = if (error == null && setup.getOrNull() == false) {
-                savedUnlock.openIfSaved(filesDir.absolutePath, documentBackup(applicationContext.contentResolver))
+                savedUnlock.openIfSaved(filesDir.absolutePath, deviceBackup(applicationContext))
             } else null
             handler.post {
                 if (isDestroyed || isFinishing) {
@@ -142,7 +142,7 @@ class MainActivity : Activity() {
         opener.execute {
             val result = runCatching {
                 password.consume {
-                    Mobile.open(filesDir.absolutePath, it, setup, documentBackup(applicationContext.contentResolver))
+                    Mobile.open(filesDir.absolutePath, it, setup, deviceBackup(applicationContext))
                 }
             }
             val saved = result.getOrNull()?.let { savedUnlock.remember(filesDir.absolutePath, it) } == true
@@ -285,6 +285,8 @@ class MainActivity : Activity() {
             val uris = if (clip == null) listOfNotNull(data.data)
                 else (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }
             (page as? Editor)?.pickedImages(uris) ?: message("Open the note and choose the image again.")
+        } else if (requestCode == GOOGLE_ACCOUNT) {
+            (page as? Preferences)?.googleAccountChosen(data)
         } else data.data?.let { (page as? Preferences)?.picked(requestCode, it) }
     }
 

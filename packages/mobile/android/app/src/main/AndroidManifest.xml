@@ -1,5 +1,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Android 14 filters the account authenticators visible to the app. -->
+    <queries>
+        <package android:name="com.google.android.gms" />
+    </queries>
     <application
         android:label="Dense Notes"
         android:icon="@drawable/ic_launcher"

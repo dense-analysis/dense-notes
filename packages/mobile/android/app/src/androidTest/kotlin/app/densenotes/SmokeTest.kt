@@ -98,6 +98,7 @@ class SmokeTest : Instrumentation() {
             selectAllChecks()
             pictureViewerChecks()
             conflictPickerChecks()
+            driveBackupChecks()
             offlineMarkdown()
             if (params.getString("ssh") == "on") roundTrip()
         }.exceptionOrNull()
