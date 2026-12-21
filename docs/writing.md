@@ -327,7 +327,8 @@ runs locally and the deletion travels to other devices through Git.
 | Settings | Ctrl+, | ⌘, |
 
 Use [Export plaintext ZIP](sync.md#export-all-notes-as-plaintext) to take
-a readable copy of all your Markdown files, including Trash.
+a readable copy of all your Markdown files, including Trash. Choose
+[Import ZIP](import.md) in Settings to add notes from an export.
 
 Local saving is automatic. See [Sync and recovery](sync.md) to connect a
 Git repository over SSH, set up optional Google Drive backups or recover

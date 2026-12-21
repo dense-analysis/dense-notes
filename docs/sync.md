@@ -210,10 +210,10 @@ Keep the adjacent `notes/images/` folder with the notes. Shared images
 appear only once and the Markdown uses relative links. Mermaid diagrams
 remain editable fenced code blocks.
 
-A plaintext export is for reading in other tools. To bring back individual
-notes, paste their Markdown bodies into the editor and insert the pictures.
-Keep exports out of the live notebook directory. For a complete restore
-with metadata, use an [encrypted backup](#restore-a-zip-safely).
+Open **Settings → Import ZIP** to add the notes and pictures to another
+notebook. You can also [prepare a ZIP from another app](import.md).
+Keep exports out of the live notebook directory. For an automatic backup,
+follow the [encrypted recovery instructions](#restore-a-zip-safely).
 
 ## Optional Google Drive backup
 

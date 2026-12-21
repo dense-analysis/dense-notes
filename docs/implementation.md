@@ -586,6 +586,30 @@ no persistent access grant for exports. Both report progress by note.
 The [export guide](sync.md#export-all-notes-as-plaintext) covers contents,
 privacy and recovery.
 
+## Plaintext import
+
+Both clients use the [ZIP reader](../packages/notebook/import.go).
+It checks member paths and expanded sizes before reading any bodies,
+decodes the same front matter the exporter writes and validates all
+local picture links. It never extracts a user-supplied path. The open
+notebook holds the notes in memory. Images are decoded one at a time.
+Android borrows a read-only descriptor and uses a bounded memory buffer
+for providers that return a pipe. See the [import limits](import.md).
+
+The importer stages encrypted files outside the live note directory.
+At publication it checks the latest local edits under the notebook lock.
+An unfamiliar ID is added as supplied. A differing version of an existing
+ID gets a fresh ID linked to the existing conflict group. Matching copies
+are skipped. Git image downloads and imports check for competing writes
+under the same lock. The app installs images before notes, then publishes
+the new list and wakes the existing Git and backup workers.
+
+If a rename fails, the importer removes the files it just installed.
+A crash during publication can leave part of the batch on disk. Reopening
+and importing the same ZIP picks up missing notes. Interrupted imports can
+leave encrypted staging files under `.import-*` in the notebook root.
+With the app closed, these temporary directories can be removed.
+
 ## Linux packaging
 
 The app sets the Wayland application ID to `app.densenotes`. On first

@@ -28,6 +28,7 @@ automatic backups. **Manual plaintext exports are readable by anyone.**
 ## Guides
 
 - [Write, paste and organize notes](docs/writing.md)
+- [Import a ZIP or convert notes from another app](docs/import.md)
 - [Set up Git, back up to Drive and restore notes](docs/sync.md)
 - [Build and install the native apps](docs/build.md)
 - [Explore the implementation and project history](docs/implementation.md)
