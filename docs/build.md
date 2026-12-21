@@ -11,6 +11,18 @@ server or SSH key. See [Set up Git sync](sync.md#set-up-git-sync) to
 connect a repository. For packaged downloads, see
 [Versioned releases](releases.md).
 
+## Get the source files
+
+Install [Git LFS](https://git-lfs.com/) and run `git lfs install` before
+cloning the source repository. The build needs the welcome image, app
+icons and Android Gradle wrapper JAR. A source ZIP can contain small
+text pointers in their place.
+
+If you cloned before installing Git LFS, run `git lfs install` and
+`git lfs pull` in that checkout. If the objects are already stored
+locally, `git lfs checkout` restores them offline. Running the packaged
+apps and syncing notes require no Git LFS installation.
+
 ## Linux
 
 On Debian or Ubuntu, install the compiler, Make and graphics headers.
