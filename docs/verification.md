@@ -4,6 +4,44 @@ This page records which checks ran for each Dense Notes build and how
 to repeat the checks. See [Build Dense Notes](build.md) for the required
 tools and [How Dense Notes works](implementation.md) for the source history.
 
+## Android editing and version history
+
+On December 20–21, 2026, we used temporary notebooks, SSH identities and
+repositories for the following checks.
+
+- `make test` passed. The desktop, notebook and mobile packages also
+  passed `go test -tags ci -race -count=1`. The tests cover undo across
+  fields and modes, offline restart, encrypted checkpoints, retention,
+  tamper rejection, archive and Trash, exports and backup failures.
+- The [Git tests](../packages/notebook/git_history_test.go) passed with
+  Git over SSH. We restored a version whose image was absent from the
+  live note, edited on a second device and resolved the conflict. Both
+  devices agreed on the versions and a further sync made no commit.
+  The LFS checks used a test endpoint.
+- `xvfb-run -a make desktop-check` and `make wayland-check` passed. We
+  checked the desktop controls and version preview at narrow and wide
+  sizes. The Windows and both macOS builds cross-compiled on Linux.
+  We did not run those builds on Windows or macOS.
+- The Android debug and release APKs built. Debug lint finished with
+  warnings. The [Android round trip](../packages/notebook/android_test.go)
+  passed on Android 9 and 10 emulators. The phone received a desktop
+  checklist, changed it, restored an earlier version, rejected a stale
+  restore and synced the checked item back to the desktop.
+- Instrumentation used a real window and input connection for checklist
+  Enter, continued typing, table focus, long press and copying in both
+  modes. Android 10 also checked the two native handle windows. We
+  checked the full-screen viewer's aspect ratio, double-tap zoom, pan,
+  recentering, close and immediate removal with a tap or Delete. We
+  exercised the drawer, Back, mode switch, pin and undo controls on a
+  disposable Android 9 profile.
+
+To repeat the device checks, run `make android-check` with a dedicated
+emulator selected through `ANDROID_SERIAL`. On Android 15 the emulator
+stopped after both APKs installed. A second launch also stopped before
+instrumentation. This leaves predictive Back, modern keyboard insets
+and the Android 13+ input path unverified on a device. We did not use a
+physical phone or a production repository.
+
 ## Live desktop resize
 
 The second Linux recording showed all three headers shifting together

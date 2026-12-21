@@ -159,6 +159,24 @@ span into two valid spans and puts the caret before the second one.
 The following block stays in place in the document. The margin below
 the last line belongs to the scroll view and is never serialized.
 
+### Undo and redo
+
+The [desktop editor](../cmd/dense-notes/undo.go) and Android
+`NoteEdits.kt` record text replacements in native cursor units. They
+group adjacent typing and keep title, tag and status changes with the
+note. Both cap recent undo steps and check the last saved revision before
+reusing offsets. A fresh edit clears redo. Changing editor modes leaves
+the Markdown and its history intact. Restores form one undoable step.
+The apps never put the undo stack into a file or Android state bundle.
+
+Android keeps the active input connection across a list split. It
+handles IME text commits, Enter key pairs and keyboard actions. A long
+press in rendered text starts native selection in the matching field.
+Android's selection handles and copy menu belong to that field. The
+navigation drawer and fixed editor controls live in the secure activity.
+The image viewer has its own secure, full-screen window. Its controls
+overlay a centered image that scales uniformly in both axes.
+
 ### Formatting, checklists and tables
 
 The [shared editor](../packages/markdown/editing.go) returns Markdown
@@ -472,6 +490,31 @@ within the same group. Independent notes can still have identical text.
 The worker takes a snapshot before pushing. A user can continue editing
 during the transfer. Edits made after the snapshot schedule another pass.
 
+### Version history
+
+The session and saved revision views in the Standard Notes
+`NoteHistoryController` informed the design. Dense Notes handles session
+undo in each editor. Both clients use the same Go
+[checkpoint store](../packages/notebook/history.go) for durable history.
+See [limits and recovery](sync.md#saved-versions).
+
+Each immutable local checkpoint has a random filename. The local vault
+authenticates both the note ID and that name. The in-memory index holds
+timestamps, digests, sizes and image paths. The clients request full
+versions for one note at a time. Restoring reads the authenticated record
+again, verifies the expected live revision under the notebook lock and
+keeps its ID, creation time and conflict link. The usual save path dates
+the new edit and notifies the workers.
+
+[Git history sync](../packages/notebook/git_history.go) stores version
+trees at `notes/history/<note-id>/`. Each entry names the Git object
+containing an encrypted note. Shared snapshots reuse the original blob.
+Local-only checkpoints are encrypted with the branch vault. The worker
+unions revisions, sorts ties by revision digest and applies retention
+consistently across devices. Plaintext digests stay out of Git paths.
+History changes alone never make two live notes conflict. Restores only
+advance the branch through the usual merge and push path.
+
 ### Git image storage
 
 [Image sync](../packages/notebook/git_images.go) maintains a separate
@@ -479,8 +522,9 @@ during the transfer. Edits made after the snapshot schedule another pass.
 image uses the branch vault. Before merging, the client authenticates the
 incoming images and writes missing ones under the device vault.
 
-Removing the last link and undoing the removal on another device can
-encrypt the original again. A client that missed the intervening commit
+Saved versions keep referenced images available offline. Reintroducing
+a link after the last version expires can encrypt the original again.
+A client that missed the intervening commit
 checks the decrypted bytes against its authenticated local copy. If that
 copy is missing, it checks the previous Git or LFS object instead. Different
 contents under the same image ID stop the merge and leave local edits intact.

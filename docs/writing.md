@@ -19,7 +19,10 @@ Notes saves changes on this device as you type, even offline. Look for
   room. Press Enter in the title field to move to the body.
 - **Android** shows one pane at a time. Tap a note to open it. Tap the back
   arrow to return to the list. To choose a view or tag, tap the menu or the
-  current view name.
+  current view name. The drawer shows the same categories, counts and
+  tag icons as the desktop sidebar. Back closes the drawer, clears search
+  or returns to **All notes**. At the top level Back leaves the app open.
+  Use Home to leave the app.
 
 Each note has a one-line title. The second line shows the local date and
 time of the last edit and the tags that fit. Open the note for the full
@@ -28,9 +31,10 @@ to a title shows how many tasks are complete.
 
 ## Edit formatted text
 
-The toolbar has two actions, **Checklist** and **Table**. For other
-formatting, type directly in the note. Try typing `*lake` and then one
-more asterisk. The markers disappear and **lake** turns bold.
+The formatting toolbar offers **Checklist** and **Table**. On Android it
+stays above the note as you scroll. Type other formatting directly.
+Try typing `*lake` and then one more asterisk. The markers disappear and
+**lake** turns bold.
 Click or tap inside the word to change it while it stays formatted.
 
 | Type | Result |
@@ -75,6 +79,28 @@ same Markdown. Opening a different note starts in formatted mode.
 You can scroll past the last line to leave room for the cursor above
 the bottom edge. The extra space adds no text to your note.
 
+## Undo, redo and restore
+
+The curved arrows beside the formatting controls undo and redo changes
+to this note. Use Ctrl+Z to undo and Ctrl+Shift+Z or Ctrl+Y to redo.
+Use Command in place of Ctrl on macOS. Consecutive typing can count as
+one change. A new edit clears redo.
+
+These actions cover text, title, tags, pinning, checklists, tables,
+pictures, archive and Trash. If the note moved, reopen it in its new
+view. Each recently edited note keeps up to 150 undo steps in memory
+while you switch notes. A restart or a new version from another device
+can clear them. Use **Trash** to recover a discarded conflict copy.
+Permanent deletion cannot be undone.
+
+For earlier work, open **… → Version history**. Choose a date to preview
+the Markdown, title, tags and status. Select the current version to
+compare, or copy part of the preview. **Restore** saves that version as
+a new edit. This also restores its pin, archive and Trash status. You can
+undo the restore. If the note changed during review, reopen its history.
+
+Saved versions work offline and [sync with Git](sync.md#saved-versions).
+
 ## Start a code block
 
 Type three backticks or three tildes at the start of a line. You can
@@ -93,7 +119,8 @@ Any text you crossed out yourself with `~~` stays crossed out.
 
 Press Enter to start the next task unchecked. The previous task keeps its
 checkmark. Press Enter on an empty item to leave the list. Bulleted and
-numbered lists also continue on Enter.
+numbered lists also continue on Enter. On Android the keyboard stays
+open so you can keep typing.
 
 To make tasks from existing text, select the lines and choose **Checklist**.
 Click or tap a checkbox to mark the task complete. The ring in the note
@@ -145,11 +172,12 @@ save the image to a file and use **Insert image**.
   screen, press and hold first so an ordinary swipe still scrolls.
   On desktop, press Escape during a drag to cancel it.
 - Click or tap to enlarge a picture. Hold Ctrl and scroll over the image
-  to zoom. Drag to pan. On Android you can also pinch or tap.
-  Zooming leaves the size in the note unchanged.
-- Open the picture and press Delete or use the remove action to remove
-  its link. Other notes, backups and earlier commits can still contain
-  the original. On desktop, Undo restores the link.
+  to zoom. Drag to pan. On Android the picture opens full screen. Pinch
+  or double-tap to zoom. Tap once to hide or show the buttons. Back or
+  the close icon returns to the note. Zoom leaves the note unchanged.
+- In the viewer, press Delete or use the remove action. The link disappears
+  immediately. Undo restores it. Other notes, saved versions, backups and
+  earlier commits can still contain the original.
 
 Use JPEG, PNG, GIF, WebP, BMP or TIFF files up to 20 MiB and 24 megapixels
 each. The app displays still previews and preserves the original bytes,
@@ -267,8 +295,8 @@ is missing from **All notes**, check **Archived** and **Trash** separately.
   Tap an existing tag to edit or remove it.
 - A leading `#` is optional. Select **Travel** and choose **+** to start
   another note with that tag. **Untagged** shows active notes without tags.
-- Use the pin icon on desktop or **…** then **Pin** on Android. Pinned
-  notes appear first. The **Pinned** view shows just those active notes.
+- Use the pin icon at the top of a note. Pinned notes appear first.
+  The **Pinned** view shows just those active notes.
   On desktop, the sort button beside **+** lets you order notes by last
   change, creation date or title.
 - Open **…** for note actions. On desktop you can also right-click a note

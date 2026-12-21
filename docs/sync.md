@@ -135,6 +135,31 @@ desktop, press Ctrl+S or ⌘S, or tap **Sync now** in the Android note list.
 Desktop shows separate Git and Drive results in the sidebar. The sync button
 opens the full details. Android shows both results in **Settings**.
 
+### Saved versions
+
+Use [Version history](writing.md#undo-redo-and-restore) on either client.
+Dense Notes saves a checkpoint before a burst of edits, about once a
+minute during continuous editing, after an idle gap of ten seconds, and
+before status changes, conflict choices and restores. The previous shared
+version can also become a checkpoint when you sync. Changes to other notes
+do not create versions of this one.
+
+The app keeps up to 50 previous versions per note, newest first. The
+combined budget is 8 MiB of Markdown and headers per note, always keeping
+the newest checkpoint even if it alone is larger. Images are stored
+separately. Git retains the encrypted images needed by those versions,
+even if you removed their links from the current note.
+
+Sync merges versions separately from the live note. Restoring offline
+and editing elsewhere can produce a normal conflict. Each choice keeps
+its own history. Restoring a version leaves the current conflict group
+alone, including after you have resolved a conflict.
+
+Permanent deletion and Trash expiry remove a note's saved versions from
+the device and the next synced tree. They do not erase old Git commits,
+existing backups or local encrypted image files. Both ZIP exports and
+automatic backups contain the current notes and their linked images only.
+
 ### Resolve a conflict
 
 Sync compares each note with its last shared version. Independent edits to
@@ -254,6 +279,14 @@ Each `notes/<uuid>.md` is a binary encrypted note. The optional
 files together. Two devices using the same password can have different
 vaults. Avoid editing the files in a text editor, mixing files from two
 devices or resolving Git conflicts by hand.
+
+For a complete local copy, close the app and keep the encrypted
+`history/` directory beside `notes/`. Git stores its own version tree
+under `notes/history/` using the repository vault. Sync to a fresh
+notebook to load it. Copying that tree into local `history/` will fail.
+If a local version cannot be authenticated, keep the notebook intact.
+Recover the matching files from a good local copy or sync the repository
+into a separate notebook. Check the current note for unsynced edits.
 
 An automatic backup contains the encrypted note files and their vault
 header. The ZIP directory itself is readable. Keys, settings and Git
