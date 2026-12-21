@@ -1,16 +1,19 @@
 package app.densenotes
 
-import android.app.AlertDialog
+import android.app.Dialog
 import android.app.Instrumentation
 import android.graphics.Bitmap
 import android.graphics.RectF
+import android.os.Build
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.ImageView
+import android.widget.TextView
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.FutureTask
 import kotlin.math.abs
@@ -22,7 +25,7 @@ internal fun Instrumentation.pictureViewerChecks() = withEditorWindow { host ->
         return task.get()
     }
     fun View.find(description: String): View? {
-        if (contentDescription == description) return this
+        if (contentDescription == description || this is TextView && text.toString() == description) return this
         if (this is ViewGroup) {
             for (i in 0 until childCount) getChildAt(i).find(description)?.let { return it }
         }
@@ -32,7 +35,13 @@ internal fun Instrumentation.pictureViewerChecks() = withEditorWindow { host ->
         Bitmap.createBitmap(400, 80, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, this)
     }.toByteArray()
     var removed = 0
-    fun open() = ui { host.mediaDialog("Picture", 1f, { png }, remove = { removed++ }) }
+    fun open() = ui { host.mediaDialog("Picture", 1f, { png }, remove = { removed++ }) as PictureViewer }
+    fun PictureViewer.ask(): Dialog {
+        check(window!!.decorView.find("Remove image")!!.performClick())
+        return checkNotNull(confirmation).also { check(it.isShowing) }
+    }
+    @Suppress("DEPRECATION")
+    fun back(dialog: Dialog) = dialog.onBackPressed()
     val dialog = open()
     try {
         val window = checkNotNull(dialog.window)
@@ -44,8 +53,24 @@ internal fun Instrumentation.pictureViewerChecks() = withEditorWindow { host ->
             SystemClock.sleep(50)
         }
         ui {
-            check(dialog !is AlertDialog && window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
-            check(image.width == root.width && image.height == root.height)
+            check(!window.isFloating && window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
+            check(root.find("Close") == null)
+            @Suppress("DEPRECATION")
+            check(root.systemUiVisibility and View.SYSTEM_UI_FLAG_HIDE_NAVIGATION == 0)
+            if (Build.VERSION.SDK_INT >= 30) {
+                val navigation = WindowInsets.Type.navigationBars()
+                val bars = root.rootWindowInsets
+                if (bars.getInsetsIgnoringVisibility(navigation) != android.graphics.Insets.NONE) {
+                    check(bars.isVisible(navigation))
+                }
+            }
+            val bin = checkNotNull(root.find("Remove image"))
+            val safe = bin.parent as View
+            check(image.width == safe.width - safe.paddingLeft - safe.paddingRight)
+            check(image.height == safe.height - safe.paddingTop - safe.paddingBottom)
+            check(bin.width >= host.dp(48) && bin.height >= host.dp(48))
+            check(abs(bin.left + bin.right - 2 * safe.paddingLeft - image.width) <= 1)
+            check(safe.height - safe.paddingBottom - bin.bottom == host.dp(12))
             val displayed = RectF(image.drawable.bounds)
             image.imageMatrix.mapRect(displayed)
             check(abs(displayed.width() / displayed.height() - 5f) < .01f)
@@ -72,21 +97,43 @@ internal fun Instrumentation.pictureViewerChecks() = withEditorWindow { host ->
             gesture(start + 1600)
             gesture(start + 1760)
             check(image.scaleX == 1f && image.scaleY == 1f && image.translationX == 0f)
-            check(root.find("Close")!!.performClick() && !dialog.isShowing && removed == 0)
+            back(dialog)
+            check(!dialog.isShowing && removed == 0)
         }
     } finally {
         ui { dialog.dismiss() }
     }
     val tap = open()
-    ui {
-        check(tap.window!!.decorView.find("Remove image")!!.performClick())
-        check(removed == 1 && !tap.isShowing)
+    try {
+        val prompt = ui { tap.ask() }
+        waitForIdleSync()
+        ui {
+            val window = checkNotNull(prompt.window)
+            check(removed == 0 && tap.isShowing && prompt.isShowing)
+            check(window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
+            check(window.attributes.gravity and android.view.Gravity.BOTTOM == android.view.Gravity.BOTTOM)
+            val cancel = checkNotNull(window.decorView.find("Cancel"))
+            val confirm = checkNotNull(window.decorView.find("Remove from note"))
+            check(cancel.height >= host.dp(48) && confirm.height >= host.dp(48))
+            check(cancel.performClick() && !prompt.isShowing && tap.isShowing && removed == 0)
+            val again = tap.ask()
+            back(again)
+            check(!again.isShowing && tap.isShowing && removed == 0)
+            val last = tap.ask()
+            check(last.window!!.decorView.find("Remove from note")!!.performClick())
+            check(!tap.isShowing && !last.isShowing && removed == 1)
+        }
+    } finally {
+        ui { tap.dismiss() }
     }
     val key = open()
     ui {
         for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
             check(key.dispatchKeyEvent(KeyEvent(action, KeyEvent.KEYCODE_FORWARD_DEL)))
         }
-        check(removed == 2 && !key.isShowing)
+        val prompt = checkNotNull(key.confirmation)
+        check(removed == 1 && key.isShowing && prompt.isShowing)
+        key.dismiss()
+        check(!prompt.isShowing && removed == 1)
     }
 }
