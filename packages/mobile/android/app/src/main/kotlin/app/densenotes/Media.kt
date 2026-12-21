@@ -2,12 +2,14 @@ package app.densenotes
 
 import android.annotation.SuppressLint
 import android.app.AlertDialog
+import android.app.Dialog
 import android.content.ContentResolver
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.ImageDecoder
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.view.GestureDetector
 import android.view.Gravity
@@ -15,6 +17,9 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
+import android.view.WindowInsets
+import android.view.WindowInsetsController
+import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -136,16 +141,22 @@ private fun MotionEvent.controlZoom(zoom: (Float) -> Unit): Boolean {
 }
 
 @SuppressLint("ClickableViewAccessibility")
-internal fun Context.zoomViewer(description: String, initialZoom: Float = 1f, load: () -> ByteArray): FrameLayout {
-    val frame = FrameLayout(this).apply { setBackgroundColor(Color.WHITE); minimumHeight = dp(160) }
+internal fun Context.zoomViewer(
+    description: String, initialZoom: Float = 1f, toggleControls: (() -> Unit)? = null, load: () -> ByteArray
+): FrameLayout {
+    val picture = toggleControls != null
+    val frame = FrameLayout(this).apply {
+        setBackgroundColor(if (picture) Color.BLACK else Color.WHITE)
+        minimumHeight = dp(160)
+    }
     val image = ImageView(this).apply {
         contentDescription = description
         scaleType = ImageView.ScaleType.FIT_CENTER
         scaleX = initialZoom
         scaleY = initialZoom
     }
-    frame.addView(image)
-    val loading = label("Loading…", 15, neutral).apply { gravity = Gravity.CENTER }
+    frame.addView(image, -1, -1)
+    val loading = label("Loading…", 15, if (picture) Color.WHITE else neutral).apply { gravity = Gravity.CENTER }
     frame.addView(loading)
     image.load(6_000_000, load, loaded = { loading.visibility = View.GONE }) {
         loading.setText(R.string.preview_unavailable)
@@ -160,6 +171,9 @@ internal fun Context.zoomViewer(description: String, initialZoom: Float = 1f, lo
         image.scaleY = scale
         image.translationX = x.coerceIn(-dx, dx)
         image.translationY = y.coerceIn(-dy, dy)
+    }
+    frame.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+        transform(image.scaleX, image.translationX, image.translationY)
     }
     fun zoomAt(factor: Float, x: Float, y: Float) {
         val scale = (image.scaleX * factor).coerceIn(1f, 8f)
@@ -185,7 +199,22 @@ internal fun Context.zoomViewer(description: String, initialZoom: Float = 1f, lo
     val move = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
         override fun onDown(e: MotionEvent) = true
 
+        override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+            toggleControls?.invoke()
+            return true
+        }
+
+        override fun onDoubleTap(e: MotionEvent): Boolean {
+            if (toggleControls != null) {
+                x = e.x
+                y = e.y
+                frame.performClick()
+            }
+            return true
+        }
+
         override fun onSingleTapUp(e: MotionEvent): Boolean {
+            if (toggleControls != null) return true
             x = e.x
             y = e.y
             return frame.performClick()
@@ -210,14 +239,60 @@ internal fun KeyEvent.deleteImage(remove: () -> Unit): Boolean {
     return true
 }
 
+// A non-floating window gives FIT_CENTER the entire viewport. Overlay
+// controls must never participate in measuring the image (or its zoom).
+private fun Context.pictureViewer(
+    description: String, zoom: Float, data: () -> ByteArray, remove: () -> Unit
+): Dialog {
+    val dialog = Dialog(this, android.R.style.Theme_Material_NoActionBar_Fullscreen)
+    val window = requireNotNull(dialog.window)
+    window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    val controls = row().apply { pad(12, 12) }
+    val viewer = zoomViewer(description, zoom, {
+        controls.visibility = if (controls.visibility == View.VISIBLE) View.INVISIBLE else View.VISIBLE
+    }, data)
+    fun action(resource: Int, title: String, run: () -> Unit) = icon(resource, title, run).apply {
+        background = rounded(0xA6333333.toInt(), 24)
+        setColorFilter(Color.WHITE)
+    }
+    fun delete() {
+        dialog.dismiss()
+        remove()
+    }
+    controls.addView(action(R.drawable.ic_close, "Close", dialog::dismiss))
+    controls.fill(View(this))
+    controls.addView(action(R.drawable.ic_trash, "Remove image", ::delete))
+    viewer.addView(controls, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
+    dialog.setOnKeyListener { _, _, event -> event.deleteImage(::delete) }
+    dialog.setContentView(viewer)
+    dialog.show()
+    if (Build.VERSION.SDK_INT >= 30) {
+        controls.setOnApplyWindowInsetsListener { view, insets ->
+            val safe = insets.getInsets(WindowInsets.Type.displayCutout() or WindowInsets.Type.systemBars())
+            val gap = dp(12)
+            view.setPadding(gap + safe.left, gap + safe.top, gap + safe.right, gap)
+            insets
+        }
+        window.insetsController?.apply {
+            systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            hide(WindowInsets.Type.systemBars())
+        }
+    } else {
+        @Suppress("DEPRECATION")
+        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+            View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+    }
+    return dialog
+}
+
 internal fun Context.mediaDialog(
     description: String, zoom: Float, data: () -> ByteArray,
     edit: (() -> Unit)? = null, remove: (() -> Unit)? = null
-): AlertDialog {
-    val content = column()
+): Dialog {
+    if (remove != null) return pictureViewer(description, zoom, data, remove)
     val rendered by lazy(data)
-    content.fill(zoomViewer(description, zoom) { if (edit != null) rendered else data() })
-    val dialog = AlertDialog.Builder(this).setView(content).setNegativeButton("Close", null)
+    val dialog = AlertDialog.Builder(this).setView(zoomViewer(description, zoom) { rendered })
+        .setNegativeButton("Close", null)
     if (edit != null) {
         dialog.setPositiveButton("Edit source") { _, _ -> edit() }
         dialog.setNeutralButton("Copy image") { _, _ ->
@@ -228,12 +303,6 @@ internal fun Context.mediaDialog(
                     else copyToClipboard(DiagramClipboard.image(this, png))
                 }
             }
-        }
-    }
-    if (remove != null) {
-        dialog.setNeutralButton("Remove") { _, _ -> remove() }
-        dialog.setOnKeyListener { target, _, event ->
-            event.deleteImage { (target as AlertDialog).getButton(AlertDialog.BUTTON_NEUTRAL).performClick() }
         }
     }
     return dialog.privateDialog().apply {

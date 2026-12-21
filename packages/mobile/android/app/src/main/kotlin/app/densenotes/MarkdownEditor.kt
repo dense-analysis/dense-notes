@@ -1,6 +1,7 @@
 package app.densenotes
 
 import android.app.AlertDialog
+import android.app.Dialog
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -40,7 +41,7 @@ internal class MarkdownEditor(
     private var tableStart = 0
     private var tableEnd = 0
     private var removal: AlertDialog? = null
-    private var viewer: AlertDialog? = null
+    private var viewer: Dialog? = null
     private var previews = mutableMapOf<Pair<String, Int>, MediaPreview>()
     private data class Bounds(val start: Int, val end: Int = start)
     private val dropPoints = mutableListOf<() -> Bounds>()
@@ -340,10 +341,7 @@ internal class MarkdownEditor(
                         display()
                     }
                     viewer = context.mediaDialog("Image", zoom, { client.image(path) }, remove = {
-                        removal = AlertDialog.Builder(context).setTitle("Remove image from this note?")
-                            .setNegativeButton("Cancel", null)
-                            .setOnDismissListener { removal = null }
-                            .setPositiveButton("Remove") { _, _ -> commit(snapshot.removeRange(from, to)) }.show()
+                        commit(snapshot.removeRange(from, to))
                     })
                 })
                 continue
