@@ -158,6 +158,7 @@ func (ui *notesWindow) popup(menu *fyne.Menu, button fyne.CanvasObject) {
 type noteRow struct {
 	widget.BaseWidget
 	index              int
+	selectVersion      func(int)
 	id, revision       string
 	updated            int64
 	conflicted         bool
@@ -170,6 +171,10 @@ type noteRow struct {
 }
 
 func (r *noteRow) Tapped(*fyne.PointEvent) {
+	if r.selectVersion != nil {
+		r.selectVersion(r.index)
+		return
+	}
 	r.ui.w.Canvas().Focus(r.ui.list)
 	r.ui.list.Select(r.index)
 	if r.ui.saveErr == nil {
@@ -178,7 +183,7 @@ func (r *noteRow) Tapped(*fyne.PointEvent) {
 }
 
 func (r *noteRow) TappedSecondary(event *fyne.PointEvent) {
-	if !r.ui.retrySave() {
+	if r.selectVersion != nil || !r.ui.retrySave() {
 		return
 	}
 	r.Tapped(event)
@@ -189,11 +194,11 @@ func newRow() fyne.CanvasObject {
 	row := &noteRow{
 		stripe: canvas.NewRectangle(color.Transparent), background: canvas.NewRectangle(color.Transparent),
 		title: singleLine(""), meta: lineCaption(""), symbol: widget.NewIcon(nil),
-		progress: canvas.NewArc(0, 0, .72, blue),
+		progress: canvas.NewArc(0, 0, .72, colors.accent),
 	}
 	row.stripe.SetMinSize(fyne.NewSize(3, 0))
 	row.title.TextStyle.Bold = true
-	track := canvas.NewArc(0, 360, .72, divider)
+	track := canvas.NewArc(0, 360, .72, colors.divider)
 	track.SetMinSize(fyne.NewSquareSize(16))
 	row.ring = container.NewCenter(container.NewStack(track, row.progress))
 	row.tags = container.New(listTags{})
@@ -239,8 +244,9 @@ func (l listTags) Layout(objects []fyne.CanvasObject, size fyne.Size) {
 			tag.Hide()
 			continue
 		}
-		tag.Resize(fyne.NewSize(width, 20))
-		tag.Move(fyne.NewPos(x, (size.Height-20)/2))
+		height := tag.MinSize().Height
+		tag.Resize(fyne.NewSize(width, height))
+		tag.Move(fyne.NewPos(x, (size.Height-height)/2))
 		tag.Show()
 		shown++
 		x += width + 6
@@ -268,17 +274,18 @@ func (r *noteRow) setTags(names []string) {
 	r.tags.Objects = nil
 	if len(names) > 0 {
 		for _, name := range names[:min(5, len(names))] {
-			bg := canvas.NewRectangle(sidebar)
+			bg := canvas.NewRectangle(blend(colors.paper, colors.ink, 10))
 			bg.CornerRadius = 5
-			hash := canvas.NewText("#", neutral)
-			hash.TextSize = 12
-			label := singleLine(name)
+			// Use one text run for a shared baseline. Center the pill behind
+			// the label without squeezing its built-in vertical padding.
+			label := singleLine("# " + name)
 			label.SizeName = theme.SizeNameCaptionText
-			width := fyne.MeasureText(name, 12, fyne.TextStyle{}).Width + 30
-			chip := container.NewStack(bg, minimum(width, 20, container.NewBorder(nil, nil, inset(0, 0, 5, 0, hash), nil, label)))
+			width := fyne.MeasureText(label.Text, theme.CaptionTextSize(), label.TextStyle).Width + 16
+			pad := max(0, (label.MinSize().Height-20)/2)
+			chip := container.NewStack(inset(pad, pad, 0, 0, bg), minimum(max(38, width), 20, inset(0, 0, 2, 2, label)))
 			r.tags.Objects = append(r.tags.Objects, chip)
 		}
-		more := canvas.NewText("", neutral)
+		more := canvas.NewText("", colors.neutral)
 		more.TextSize = 12
 		r.tags.Objects = append(r.tags.Objects, more)
 	}
@@ -287,8 +294,8 @@ func (r *noteRow) setTags(names []string) {
 
 func (r *noteRow) update(n notebook.Note, active bool) {
 	if active {
-		r.background.FillColor = subtle
-		r.stripe.FillColor = blue
+		r.background.FillColor = colors.subtle
+		r.stripe.FillColor = colors.accent
 	} else {
 		r.background.FillColor = color.Transparent
 		r.stripe.FillColor = color.Transparent
@@ -319,7 +326,12 @@ func (r *noteRow) update(n notebook.Note, active bool) {
 	if n.Updated <= 1 {
 		date = "Getting started"
 	}
-	if n.HasConflict {
+	if r.selectVersion != nil {
+		date = versionTime(n)
+		if r.index == 0 {
+			date = "Current version"
+		}
+	} else if n.HasConflict {
 		date = "Conflict   ·   " + date
 	}
 	r.meta.Truncation = fyne.TextTruncateOff

@@ -4,6 +4,7 @@ import (
 	"strconv"
 	"testing"
 
+	densenotes "dense.notes"
 	"dense.notes/packages/notebook"
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/test"
@@ -51,26 +52,13 @@ func TestTrashSettings(t *testing.T) {
 	}
 }
 
-func TestOfflineSyncPanel(t *testing.T) {
+func TestOfflineSyncOpensSettings(t *testing.T) {
 	ui, _ := testWindow(t)
 	for _, size := range []fyne.Size{fyne.NewSize(1180, 760), fyne.NewSize(808, 510)} {
 		ui.w.Resize(size)
 		c := ui.w.Canvas()
-		ui.syncStatus()
-		top := c.Overlays().Top()
-		var open, save *widget.Button
-		for _, obj := range test.LaidOutObjects(top) {
-			if b, ok := obj.(*widget.Button); ok && b.Text == "Open Settings" {
-				open = b
-			}
-		}
-		if open == nil {
-			t.Fatal("offline user cannot reach Settings")
-		}
-		test.Tap(open)
-		if c.Overlays().Top() == top {
-			t.Fatal("sync window was left open")
-		}
+		ui.syncNow()
+		var save *widget.Button
 		for _, obj := range test.LaidOutObjects(c.Overlays().Top()) {
 			if b, ok := obj.(*widget.Button); ok && b.Text == "Save settings" {
 				save = b
@@ -90,7 +78,7 @@ func TestOfflineSyncPanel(t *testing.T) {
 	}
 }
 
-func TestGitSyncPanel(t *testing.T) {
+func TestSyncFeedbackStaysInSidebar(t *testing.T) {
 	ui, _ := testWindow(t)
 	s := ui.book.Settings()
 	s.Repository = "git@host:owner/notes.git"
@@ -98,7 +86,11 @@ func TestGitSyncPanel(t *testing.T) {
 	if err := ui.book.Configure(s); err != nil {
 		t.Fatal(err)
 	}
-	ui.syncStatus()
+	ui.syncNow()
+	if ui.w.Canvas().Overlays().Top() != nil || !ui.syncControl.ring.Visible() || ui.syncControl.refresh.Visible() {
+		t.Fatal("manual sync should show progress in place")
+	}
+	ui.settings()
 	for _, state := range []struct {
 		text       string
 		importance widget.Importance
@@ -111,12 +103,41 @@ func TestGitSyncPanel(t *testing.T) {
 		if ui.details == nil || !ui.details.Selectable || ui.details.Text != state.text {
 			t.Fatal("Git status must be current and selectable")
 		}
+		if ui.syncControl.ring.Visible() != (state.text == "Working…") || ui.syncControl.refresh.Visible() == ui.syncControl.ring.Visible() {
+			t.Fatal("stale progress indicator")
+		}
 		if ui.git.Text != "Git   "+state.text || ui.git.Importance != state.importance {
 			t.Fatal("incorrect sidebar sync status")
 		}
 	}
-	tapViewerButton(t, ui, "Close")
+	tapViewerButton(t, ui, "Cancel")
 	if ui.details != nil || ui.w.Canvas().Overlays().Top() != nil {
 		t.Fatal("closing sync status left an active panel")
+	}
+}
+
+func TestCreditsNavigation(t *testing.T) {
+	ui, _ := testWindow(t)
+	ui.w.Resize(fyne.NewSize(808, 510))
+	ui.settings()
+	settings := ui.w.Canvas().Overlays().Top()
+	tapViewerButton(t, ui, "Credits and license")
+	check := func(want string) {
+		t.Helper()
+		for _, obj := range test.LaidOutObjects(ui.w.Canvas().Overlays().Top()) {
+			if text, ok := obj.(*widget.Label); ok && text.Text == want {
+				return
+			}
+		}
+		t.Fatal("missing credits or incomplete license")
+	}
+	check("Version " + densenotes.Version())
+	tapViewerButton(t, ui, "View full license")
+	check(densenotes.License)
+	tapViewerButton(t, ui, "Back to credits")
+	check("Version " + densenotes.Version())
+	tapViewerButton(t, ui, "Close")
+	if ui.w.Canvas().Overlays().Top() != settings {
+		t.Fatal("closing credits lost settings")
 	}
 }

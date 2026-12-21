@@ -64,3 +64,38 @@ func TestCompactNoteRow(t *testing.T) {
 		}
 	}
 }
+
+func TestTagTextCenteredOnPill(t *testing.T) {
+	a := test.NewApp()
+	defer a.Quit()
+	a.Settings().SetTheme(notesTheme{Theme: theme.LightTheme()})
+	r := newRow().(*noteRow)
+	w := test.NewWindow(r)
+	defer w.Close()
+	r.update(notebook.New("Guide"), false)
+	w.Resize(fyne.NewSize(340, 64))
+	chip := r.tags.Objects[0]
+	var text *lineLabel
+	var pill *canvas.Rectangle
+	for _, obj := range test.LaidOutObjects(chip) {
+		switch item := obj.(type) {
+		case *lineLabel:
+			if item.Text == "# Guide" {
+				text = item
+			}
+		case *canvas.Rectangle:
+			if item.CornerRadius > 0 {
+				pill = item
+			}
+		}
+	}
+	if text == nil || pill == nil || text.Size().Height < text.MinSize().Height {
+		t.Fatal("expected one complete tag label and a rounded background")
+	}
+	middle := func(obj fyne.CanvasObject) float32 {
+		return a.Driver().AbsolutePositionForObject(obj).Y + obj.Size().Height/2
+	}
+	if delta := middle(text) - middle(pill); delta < -1 || delta > 1 {
+		t.Fatalf("tag is %g units away from vertical center", delta)
+	}
+}

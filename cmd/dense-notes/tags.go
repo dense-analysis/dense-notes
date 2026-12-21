@@ -101,7 +101,7 @@ func (ui *notesWindow) updateTags() {
 			ui.save()
 			ui.updateTags()
 		})
-		bg := canvas.NewRectangle(subtle)
+		bg := canvas.NewRectangle(colors.subtle)
 		bg.CornerRadius = 6
 		chip := container.NewStack(bg, buttonRow(label, remove))
 		ui.chips.Objects = append(ui.chips.Objects, chip)

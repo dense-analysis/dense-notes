@@ -2,6 +2,7 @@ package main
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"dense.notes/packages/notebook"
@@ -183,14 +184,15 @@ func TestVersionPreviewRestoreAndUndo(t *testing.T) {
 		t.Fatal("current version should only be previewed")
 	}
 	list.Select(list.Length() - 1)
+	tapViewerButton(t, ui, "Markdown")
 	preview := false
 	for _, o := range test.LaidOutObjects(ui.w.Canvas().Overlays().Top()) {
 		if label, ok := o.(*widget.Label); ok && label.Selectable && label.Text == n.Text {
 			preview = true
 		}
 	}
-	if !preview || restore.Disabled() {
-		t.Fatal("missing selectable historical text")
+	if !preview || restore.Disabled() || ui.doc.source {
+		t.Fatal("Markdown preview should be selectable and independent of the editor")
 	}
 	test.Tap(restore)
 	if ui.selected.ID != n.ID || ui.selected.Title != n.Title || ui.selected.Text != n.Text || ui.selected.Pinned || ui.selected.Updated <= latest.Updated {
@@ -390,5 +392,95 @@ func TestVersionPreviewCannotReplaceAnotherNote(t *testing.T) {
 	}
 	if len(ui.doc.undoStack) != 1 || ui.doc.undoStack[0].fields.next.title != "Other" {
 		t.Fatal("a second note inherited the wrong undo stack")
+	}
+}
+
+func TestVersionPreviewUsesReadOnlyNoteBlocks(t *testing.T) {
+	ui, _ := testWindow(t)
+	ui.doc.background = func(f func()) { f() }
+	ui.w.Resize(fyne.NewSize(808, 510))
+	_, data := testPicture(t)
+	path, err := ui.book.AddImage(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := notebook.New("work")
+	n.Title = "Original"
+	n.Text = "# Heading\n\n- [x] **Done**\n\n| Head |\n|---|\n| Cell |\n\n![Map](" + path + ")"
+	ui.insert(n)
+	ui.toggleSource()
+	ui.body.SetText("Short")
+	latest := ui.selected
+	undo := len(ui.doc.undoStack)
+	_, restore := historyMenu(t, ui)
+	overlay := ui.w.Canvas().Overlays().Top()
+	var task *widget.Check
+	var picture *notePicture
+	var current, previous *noteRow
+	styles := make(map[string]fyne.TextStyle)
+	for _, o := range test.LaidOutObjects(overlay) {
+		switch v := o.(type) {
+		case *input, *clickArea, *richBlock:
+			t.Fatalf("editable %T in snapshot", o)
+		case *noteRow:
+			if v.meta.Text == "Current version" {
+				current = v
+			} else {
+				previous = v
+			}
+		case *widget.Check:
+			task = v
+		case *notePicture:
+			picture = v
+		case *widget.RichText:
+			for _, segment := range v.Segments {
+				if text, ok := segment.(*widget.TextSegment); ok {
+					styles[strings.TrimSpace(text.Text)] = text.Style.TextStyle
+				}
+			}
+		}
+	}
+	if current == nil || previous == nil || !previous.ring.Visible() || previous.title.Text != n.Name() {
+		t.Fatal("version list is missing the regular note rows or task ring")
+	}
+	if !styles["Heading"].Bold || !styles["Head"].Bold || !styles["Done"].Bold ||
+		!styles["Done"].Strikethrough {
+		t.Fatalf("missing heading, table or task styles: %v", styles)
+	}
+	if task == nil || !task.Checked || !task.Disabled() || task.OnChanged != nil {
+		t.Fatal("snapshot needs the saved, read-only task state")
+	}
+	if picture == nil || !picture.loaded || picture.picture.Image == nil || len(picture.corners) != 0 {
+		t.Fatal("snapshot should show the saved image without resize handles")
+	}
+	test.Tap(task)
+	test.Tap(picture)
+	view, ok := ui.w.Canvas().Focused().(*zoomView)
+	if !ok || view.remove != nil {
+		t.Fatal("preview picture needs read-only zoom")
+	}
+	view.zoom(2)
+	view.TypedKey(&fyne.KeyEvent{Name: fyne.KeyDelete})
+	if ui.w.Canvas().Overlays().Top() == overlay {
+		t.Fatal("Delete closed the preview image")
+	}
+	tapViewerButton(t, ui, "Done")
+	picture.Dragged(&fyne.DragEvent{Dragged: fyne.Delta{DY: 40}})
+	picture.DragEnd()
+	if !task.Checked || ui.w.Canvas().Overlays().Top() != overlay || picture.drag != nil {
+		t.Fatal("read-only blocks accepted editing actions")
+	}
+	test.TapSecondary(previous)
+	test.Tap(current)
+	if !restore.Disabled() || ui.w.Canvas().Overlays().Top() != overlay {
+		t.Fatal("version rows should only change the preview")
+	}
+	test.Tap(previous)
+	if restore.Disabled() {
+		t.Fatal("tapping a saved version did not enable Restore")
+	}
+	tapViewerButton(t, ui, "Cancel")
+	if ui.selected.Revision != latest.Revision || !ui.doc.source || ui.body.Text != "Short" || len(ui.doc.undoStack) != undo {
+		t.Fatal("browsing versions changed the live editor")
 	}
 }

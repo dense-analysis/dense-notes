@@ -47,6 +47,7 @@ class MainActivity : Activity() {
     private lateinit var root: FrameLayout
     private lateinit var list: NoteList
     private val page get() = root.getChildAt(0)
+    private var historyEditor: Editor? = null
     private val handler = Handler(Looper.getMainLooper())
     private var resumed = false
     private var pendingShare: Intent? = null
@@ -165,6 +166,7 @@ class MainActivity : Activity() {
     internal fun show(view: View) {
         getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(root.windowToken, 0)
         (page as? Preferences)?.discard()
+        historyEditor = if (view is VersionPicker) page as? Editor else null
         root.removeAllViews()
         root.addView(view)
         refresh()
@@ -172,6 +174,7 @@ class MainActivity : Activity() {
 
     internal fun goBack() {
         when (val current = page) {
+            is VersionPicker -> current.goBack()
             is Editor -> if (current.flush()) show(list)
             is Preferences -> show(list)
             is NoteList -> current.goBack()
@@ -245,7 +248,8 @@ class MainActivity : Activity() {
     override fun onSaveInstanceState(out: Bundle) {
         out.putBoolean("pendingShare", pendingShare != null)
         (page as? Preferences)?.let { out.putString("settings", it.draft().toString()) }
-        (page as? Editor)?.saveState(out)
+        // Save the original navigation position, never a preview snapshot.
+        (historyEditor ?: page as? Editor)?.saveState(out)
         super.onSaveInstanceState(out)
     }
 

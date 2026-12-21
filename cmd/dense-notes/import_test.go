@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -10,7 +9,6 @@ import (
 
 	"dense.notes/packages/notebook"
 	"fyne.io/fyne/v2"
-	"fyne.io/fyne/v2/storage"
 	"fyne.io/fyne/v2/test"
 	"fyne.io/fyne/v2/widget"
 )
@@ -27,7 +25,9 @@ func TestPlaintextImportPrompt(t *testing.T) {
 			left.Text != "Import ZIP" || left.Icon == nil || left.Disabled() {
 			t.Fatal("missing import action in Settings")
 		}
-		if left.Position().Y == right.Position().Y && right.Position().X-left.Position().X-left.Size().Width < buttonGap {
+		position := fyne.CurrentApp().Driver().AbsolutePositionForObject
+		a, b := position(left), position(right)
+		if a.Y == b.Y && b.X-a.X-left.Size().Width < buttonGap {
 			t.Fatal("ZIP controls too close together")
 		}
 		test.Tap(ui.importButton)
@@ -75,22 +75,18 @@ func TestDesktopImportKeepsEditing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	file, err := storage.Reader(storage.NewFileURI(path))
-	if err != nil {
-		t.Fatal(err)
-	}
 	// Pause the worker to edit the note and revisit Settings during import.
 	var worker func()
 	ui.doc.background = func(f func()) { worker = f }
-	ui.importNotes(file)
+	ui.importNotes(path)
 	ui.body.SetText("My newer draft")
 	ui.settings()
 	if worker == nil || !ui.importButton.Disabled() || !strings.Contains(ui.importButton.Text, "Importing") {
 		t.Fatal("import should run once across Settings visits")
 	}
 	worker()
-	if _, err := file.Read(make([]byte, 1)); !errors.Is(err, os.ErrClosed) {
-		t.Fatal("import left the ZIP open", err)
+	if err := os.Remove(path); err != nil {
+		t.Fatal("could not remove the imported ZIP", err)
 	}
 	if ui.importButton.Disabled() || ui.importButton.Text != importLabel {
 		t.Fatal("import action was not restored")
@@ -118,11 +114,7 @@ func TestDesktopImportError(t *testing.T) {
 	if err := os.WriteFile(path, []byte("invalid ZIP"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	file, err := storage.Reader(storage.NewFileURI(path))
-	if err != nil {
-		t.Fatal(err)
-	}
-	ui.importNotes(file)
+	ui.importNotes(path)
 	if ui.importButton.Disabled() || ui.importButton.Text != importLabel || len(ui.notes) != 0 {
 		t.Fatal("failed import should allow retry")
 	}

@@ -48,7 +48,7 @@ func (ui *notesWindow) navigation() {
 	logo := canvas.NewImageFromResource(icons.Resource("logo"))
 	logo.SetMinSize(fyne.NewSquareSize(28))
 	logo.FillMode = canvas.ImageFillContain
-	header := container.NewHBox(logo, inset(0, 0, 5, 0, heading("Dense Notes", 17, ink)))
+	header := container.NewHBox(logo, inset(0, 0, 5, 0, heading("Dense Notes", 17, colors.ink)))
 	nav.Add(inset(15, 16, 4, 4, header))
 
 	link := func(view, symbol string) fyne.CanvasObject {
@@ -63,12 +63,12 @@ func (ui *notesWindow) navigation() {
 		if active {
 			text.Importance = widget.HighImportance
 		}
-		count := canvas.NewText(fmt.Sprint(counts[view]), neutral)
+		count := canvas.NewText(fmt.Sprint(counts[view]), colors.neutral)
 		count.TextSize = 12
 		row := container.NewBorder(nil, nil, widget.NewIcon(theme.NewColoredResource(icons.Resource(symbol), fg)), count, text)
 		bg := canvas.NewRectangle(color.Transparent)
 		if active {
-			bg.FillColor = color.White
+			bg.FillColor = colors.paper
 		}
 		bg.CornerRadius = 6
 		hit := &navButton{name: name}
@@ -83,7 +83,7 @@ func (ui *notesWindow) navigation() {
 	nav.Add(link("Archived", "archive"))
 	nav.Add(link("Trash", "trash"))
 	addTag := button("", "add", ui.addTag)
-	nav.Add(inset(13, 0, 9, 0, container.NewBorder(nil, nil, nil, addTag, heading("Tags", 13, neutral))))
+	nav.Add(inset(13, 0, 9, 0, container.NewBorder(nil, nil, nil, addTag, heading("Tags", 13, colors.neutral))))
 	tags := ui.book.Tags()
 	for _, tag := range tags {
 		nav.Add(link("#"+tag, "hashtag"))
@@ -98,18 +98,13 @@ func (ui *notesWindow) navigation() {
 	items.SetMinSize(fyne.NewSize(168, 230))
 	settings := button("Settings", "settings", ui.settings)
 	settings.Alignment = widget.ButtonAlignLeading
-	sync := button("", "sync", func() {
-		if ui.retrySave() {
-			ui.book.Run()
-			ui.syncStatus()
-		}
-	})
-	if ui.git == nil {
+	if ui.syncControl == nil {
+		ui.syncControl = newSyncControl(ui.syncNow)
 		ui.git = lineCaption("")
 	}
-	footer := container.New(layout.NewCustomPaddedVBoxLayout(buttonGap), widget.NewSeparator(), container.NewBorder(nil, nil, nil, trailingAction(sync), settings), ui.git)
+	footer := container.New(layout.NewCustomPaddedVBoxLayout(buttonGap), widget.NewSeparator(), container.NewBorder(nil, nil, nil, trailingAction(ui.syncControl.view), settings), ui.git)
 	side := container.NewBorder(nil, inset(0, buttonMargin, buttonMargin, buttonMargin, footer), nil, nil, items)
-	ui.side.Objects = []fyne.CanvasObject{canvas.NewRectangle(sidebar), side}
+	ui.side.Objects = []fyne.CanvasObject{canvas.NewRectangle(colors.sidebar), side}
 	ui.side.Refresh()
 }
 

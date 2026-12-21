@@ -392,7 +392,9 @@ func (d *document) drawRange() {
 }
 
 func selectionRect(pos fyne.Position, size fyne.Size) *canvas.Rectangle {
-	rect := canvas.NewRectangle(color.NRGBA{R: 8, G: 109, B: 214, A: 57})
+	tint := colors.accent
+	tint.A = 57
+	rect := canvas.NewRectangle(tint)
 	rect.Move(pos)
 	rect.Resize(size)
 	return rect

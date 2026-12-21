@@ -5,6 +5,7 @@ import android.view.KeyEvent
 import android.view.View
 import android.widget.ImageButton
 import android.widget.LinearLayout
+import android.widget.TextView
 
 // Keep both rows outside the scrollable note so the keyboard and a long
 // document never cover the mode, formatting or history controls.
@@ -57,13 +58,7 @@ internal class EditorBar(
     }
 
     private fun updateMode() {
-        val name = if (body.markdown) "Formatted" else "Markdown"
-        mode.text = if (compact) "" else name
-        mode.contentDescription = name
-        mode.tooltipText = name
-        mode.pad(if (compact) 14 else 4, 0)
-        mode.symbol(if (body.markdown) R.drawable.ic_markdown else R.drawable.ic_code, neutral,
-            if (compact) 20 else 18)
+        mode.showMode(body.markdown, compact)
     }
 
     fun update(pinned: Boolean, edits: NoteEdits) {
@@ -81,6 +76,15 @@ internal class EditorBar(
         enable(undo, edits.canUndo)
         enable(redo, edits.canRedo)
     }
+}
+
+internal fun TextView.showMode(markdown: Boolean, compact: Boolean) {
+    val name = if (markdown) "Formatted" else "Markdown"
+    text = if (compact) "" else name
+    contentDescription = name
+    tooltipText = name
+    pad(if (compact) 14 else 4, 0)
+    symbol(if (markdown) R.drawable.ic_markdown else R.drawable.ic_code, neutral, if (compact) 20 else 18)
 }
 
 internal fun KeyEvent.historyShortcut(): Boolean? = when {

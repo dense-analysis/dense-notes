@@ -5,7 +5,7 @@ use it as it is. You can import offline. You only need the password that
 opens the destination notebook.
 
 1. Open **Settings → Import ZIP → Choose file**.
-2. Pick the ZIP. On desktop, choose **Import**. Keep Dense Notes open.
+2. Select the ZIP in the file picker and confirm. Keep Dense Notes open.
 3. Check the totals. Close Settings and look in **All notes**, **Archived**
    or **Trash**. If you see **Conflict**, [review both versions][conflict].
 

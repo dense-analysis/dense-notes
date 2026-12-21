@@ -183,7 +183,7 @@ func (ui *notesWindow) noteEditor() fyne.CanvasObject {
 	ui.editor = container.NewBorder(header, footer, nil, nil, ui.doc.scroll)
 	create := button("New note", "add", ui.create)
 	create.Importance = widget.HighImportance
-	ui.empty = container.NewCenter(container.NewVBox(heading("No note selected", 18, neutral), inset(10, 0, 12, 12, create)))
+	ui.empty = container.NewCenter(container.NewVBox(heading("No note selected", 18, colors.neutral), inset(10, 0, 12, 12, create)))
 	return minimum(385, 420, container.NewStack(ui.editor, ui.empty))
 }
 
@@ -246,12 +246,16 @@ func (ui *notesWindow) focusBody() {
 
 func (ui *notesWindow) setSourceMode(source bool) {
 	ui.doc.source = source
+	setSourceButton(ui.modeButton, source)
+}
+
+func setSourceButton(toggle *widget.Button, source bool) {
 	if source {
-		ui.modeButton.SetText("Formatted")
-		ui.modeButton.SetIcon(icon("markdown"))
+		toggle.SetText("Formatted")
+		toggle.SetIcon(icon("markdown"))
 	} else {
-		ui.modeButton.SetText("Markdown")
-		ui.modeButton.SetIcon(icon("code"))
+		toggle.SetText("Markdown")
+		toggle.SetIcon(icon("code"))
 	}
 }
 

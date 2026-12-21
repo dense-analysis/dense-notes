@@ -403,10 +403,22 @@ internal fun TextView.showTaskCompletion(checked: Boolean) {
         else paintFlags and Paint.STRIKE_THRU_TEXT_FLAG.inv()
 }
 
+// The parser omits blank lines. Keep the same paragraph gaps in a saved
+// version as in the editable note.
+internal fun String.blankLineStarts(from: Int, to: Int, leading: Boolean, trailing: Boolean): List<Int> {
+    val lines = mutableListOf<Int>()
+    if (leading && from < to) lines.add(from)
+    for (i in from until to) {
+        if (this[i] == '\n' && (i + 1 < to || trailing)) lines.add(i + 1)
+    }
+    return lines
+}
+
 // One native view per run of blank lines, with a distinct tap position per line.
 @SuppressLint("ClickableViewAccessibility")
-internal fun Context.blankLines(count: Int, edit: (Int) -> Unit) = label("\n".repeat(count - 1), 17).apply {
+internal fun Context.blankLines(count: Int, edit: ((Int) -> Unit)? = null) = label("\n".repeat(count - 1), 17).apply {
     setLineSpacing(0f, 1.15f)
+    if (edit == null) return@apply
     contentDescription = "Edit blank line"
     var line = 0
     setOnTouchListener { _, event ->
@@ -421,14 +433,14 @@ internal fun Context.blankLines(count: Int, edit: (Int) -> Unit) = label("\n".re
 // Keyboard and TalkBack activation edit the block at the start of its text.
 @SuppressLint("ClickableViewAccessibility")
 private fun Context.richText(
-    runs: JSONArray?, edit: (Int) -> Unit, size: Int = 17, bold: Boolean = false
+    runs: JSONArray?, edit: ((Int) -> Unit)?, size: Int = 17, bold: Boolean = false
 ): TextView {
     val value = SpannableStringBuilder()
     val starts = mutableListOf<Pair<Int, Int>>()
     for (i in 0 until (runs?.length() ?: 0)) {
         val run = runs!!.getJSONObject(i)
         val start = value.length
-        starts.add(start to run.getInt("Start"))
+        if (edit != null) starts.add(start to run.getInt("Start"))
         value.append(run.getString("Text"))
         fun span(style: CharacterStyle) = value.setSpan(style, start, value.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         run.styles(::span)
@@ -436,6 +448,10 @@ private fun Context.richText(
     }
     return label(value, size, bold = bold).apply {
         setLineSpacing(0f, 1.15f)
+        if (edit == null) {
+            setTextIsSelectable(true)
+            return@apply
+        }
         var release = -1
         setOnTouchListener { _, event ->
             if (event.actionMasked == MotionEvent.ACTION_DOWN || event.actionMasked == MotionEvent.ACTION_UP)
@@ -467,7 +483,7 @@ private fun Context.richText(
 }
 
 internal fun Context.table(
-    block: JSONObject, selected: Cell?, field: MarkdownInput?, edit: (Int, Int, Int) -> Unit
+    block: JSONObject, selected: Cell?, field: MarkdownInput?, edit: ((Int, Int, Int) -> Unit)? = null
 ): View {
     val rows = block.getJSONArray("Rows")
     val align = block.optJSONArray("Align")
@@ -478,7 +494,7 @@ internal fun Context.table(
         for (j in 0 until row.length()) {
             val current = selected?.row == i && selected.col == j
             val cell = if (current) requireNotNull(field) else
-                richText(row.optJSONArray(j), { offset -> edit(i, j, offset) }, 15, i == 0)
+                richText(row.optJSONArray(j), edit?.let { action -> { offset -> action(i, j, offset) } }, 15, i == 0)
             cell.apply {
                 if (current) background = rounded(Color.WHITE, 0).apply { setStroke(dp(2), blue) }
                 else setBackgroundColor(if (i == 0) surface else Color.WHITE)
@@ -504,13 +520,15 @@ internal fun Context.table(
     }
 }
 
-internal fun Context.formattedBlock(block: JSONObject, edit: (Int) -> Unit, toggle: (Int) -> Unit): View {
+internal fun Context.formattedBlock(
+    block: JSONObject, edit: ((Int) -> Unit)? = null, toggle: ((Int) -> Unit)? = null
+): View {
     val kind = block.getString("Kind")
     val line = row()
     val depth = block.optInt("Depth").coerceIn(0, 8)
     line.setPadding(dp(depth * 16), 0, 0, 0)
     val runs = block.optJSONArray("Runs")
-    line.setOnClickListener { edit(block.getInt("Start")) }
+    if (edit != null) line.setOnClickListener { edit(block.getInt("Start")) }
     when (kind) {
         "rule" -> {
             line.minimumHeight = dp(32)
@@ -523,7 +541,10 @@ internal fun Context.formattedBlock(block: JSONObject, edit: (Int) -> Unit, togg
                 contentDescription = text.text
                 isChecked = block.optBoolean("Checked")
                 text.showTaskCompletion(isChecked)
-                setOnClickListener { toggle(block.getInt("Offset")) }
+                if (toggle == null) {
+                    isEnabled = false
+                    jumpDrawablesToCurrentState()
+                } else setOnClickListener { toggle(block.getInt("Offset")) }
             }
             line.addView(check)
             line.fill(text)

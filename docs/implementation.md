@@ -38,9 +38,10 @@ The Free Software Foundation holds the copyright on the license document.
 Dense Analysis created Dense Notes. Standard Notes and its contributors
 receive credit for the retained upstream material.
 
-The shared notice identifies Dense Notes **1.0.0** on all platforms.
-Android and macOS also report version 1.0.0 in their package metadata.
-Both use build number 2 so installers can distinguish the update.
+The desktop metadata and [credits](../cmd/dense-notes/credits.go) read
+the version from the first line of the shared notice. The credits link
+to the upstream revision and keep the full license available offline.
+See [Versioned releases](releases.md) for the package build numbers.
 
 ## Clients and shared code
 
@@ -74,6 +75,23 @@ title, scrollable body and actions the same side margins. Android uses
 
 [spacing]: https://learn.microsoft.com/windows/apps/design/basics/content-basics
 [targets]: https://support.google.com/accessibility/android/answer/7101858
+
+The [desktop palette](../cmd/dense-notes/theme.go) applies to the native
+Go widgets and the custom drawing in the editor. At startup Windows uses
+the system light or dark setting. Linux reads the [settings portal][xdg]
+for appearance preferences and Plasma color roles. The app adjusts faint
+accents for contrast. Mac controls retain their light appearance and
+sizing. Dialog actions keep Fyne keyboard handling and focus. Each note
+tag uses a single line of text with a centered background.
+
+[File selection](../cmd/dense-notes/picker.go) uses the XDG file chooser,
+Windows `IFileOpenDialog` or a macOS `NSOpenPanel` sheet for SSH keys,
+ZIPs, export folders and images. Fyne handles missing system pickers.
+Cancellation leaves the current selection alone. On Wayland the portal
+opens without a parent because GLFW supplies a surface pointer and the
+portal needs an exported window handle.
+
+[xdg]: https://flatpak.github.io/xdg-desktop-portal/docs/
 
 [Desktop startup](../cmd/dense-notes/startup.go) targets 80% of the
 display work area in width and 84% in height, up to 2048 logical units
@@ -497,6 +515,13 @@ The worker takes a snapshot before pushing so users can keep editing.
 Edits made after the snapshot schedule another pass.
 See [sync timing](sync.md#when-updates-run).
 
+Following [KDE's status guidance][feedback], desktop shows progress at
+the sync button. The same worker status drives the timestamp or error
+in the sidebar and the selectable details in Settings. Android leaves
+routine sync feedback in the note list and Settings.
+
+[feedback]: https://develop.kde.org/hig/status_changes/
+
 ### Version history
 
 The session and saved revision views in the Standard Notes
@@ -504,6 +529,15 @@ The session and saved revision views in the Standard Notes
 undo in each editor. Both clients use the same Go
 [checkpoint store](../packages/notebook/history.go) for durable history.
 See [limits and recovery](sync.md#saved-versions).
+
+Like the Standard Notes `RevisionHistoryModal`, both clients pair a
+revision list with a read-only note. They reuse the ordinary note rows
+and the Go Markdown parser. The [desktop block view][blocks] and Android
+formatted views omit edit callbacks, resize handles and task changes
+when displaying history. Switching to source leaves the live editor
+untouched. A phone shows one pane at a time in the secure activity.
+
+[blocks]: ../cmd/dense-notes/blocks.go
 
 Each immutable local checkpoint has a random filename. The local vault
 authenticates both the note ID and that name. The in-memory index holds

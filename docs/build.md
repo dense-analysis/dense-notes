@@ -43,6 +43,12 @@ For formatted copy, the Linux client loads GTK 3 at runtime to offer
 HTML, text and diagram PNGs together. Without GTK 3 it tries `xclip`
 or `wl-copy` for a single format. There is no new build dependency.
 
+For desktop colors and native file selection, use `xdg-desktop-portal`
+with your desktop's backend, such as `xdg-desktop-portal-kde` on Plasma.
+Restart Dense Notes after changing your color scheme. Without a portal
+you can still open local files in the built-in chooser. Set
+`FYNE_THEME=light` or `FYNE_THEME=dark` to override automatic colors.
+
 For automatic unlock, use KDE Wallet 5 or 6 on Plasma or a Secret Service
 keyring that opens at login. The client talks to the wallet over D-Bus.
 If neither is available, the client can also use `systemd-creds`

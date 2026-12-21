@@ -28,6 +28,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import org.json.JSONArray
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.util.concurrent.Executors
@@ -58,6 +59,14 @@ internal fun ContentResolver.readImage(uri: Uri): ByteArray {
 
 // Decode one at a time. Size previews to fit a shared pixel budget per note.
 private val decoder = Executors.newSingleThreadExecutor()
+
+internal fun JSONArray.previewPixels(): Int {
+    val pictures = (0 until length()).count {
+        val kind = getJSONObject(it).getString("Kind")
+        kind == "image" || kind == "mermaid"
+    }
+    return (8_000_000 / pictures.coerceAtLeast(1)).coerceIn(1, 1_048_576)
+}
 
 internal fun decodePicture(data: ByteArray, pixels: Int): Bitmap =
     ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(data))) { decoder, info, _ ->
@@ -127,8 +136,12 @@ internal fun Context.mediaBlock(
         preview.load(pixels, data, cache) {
             removeView(preview)
             contentDescription = null
-            val message = if (fallback == null) "Image unavailable · tap for options"
-                else "Mermaid preview unavailable · tap to edit\n$fallback"
+            val message = when {
+                fallback == null && begin == null -> "Image unavailable"
+                fallback == null -> "Image unavailable · tap for options"
+                edit == null -> "Mermaid preview unavailable\n$fallback"
+                else -> "Mermaid preview unavailable · tap to edit\n$fallback"
+            }
             addView(label(message, 15, neutral).apply { pad(8, 12) })
             if (edit != null) setOnClickListener { edit() }
         }

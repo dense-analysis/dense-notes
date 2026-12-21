@@ -22,6 +22,7 @@ import (
 // remains the complete Markdown note, including invisible separators and any
 // reference definitions. All document positions are UTF-8 byte offsets.
 type document struct {
+	blockView
 	activeRow             fyne.CanvasObject
 	imageLine             *canvas.Rectangle
 	active                *fyne.Container
@@ -36,12 +37,8 @@ type document struct {
 	literal               bool
 	cell                  *tableCell
 	formatBar, cellBar    *fyne.Container
-	importing, previewing bool
-	background            func(func())
+	importing             bool
 	rendered              map[int]renderedBlock
-	ui                    *notesWindow
-	scroll                *container.Scroll
-	column                *fyne.Container
 	source, loading       bool
 	gap                   string // Deferred line breaks before the tail insertion point.
 	from, to, originalEnd int
@@ -61,7 +58,8 @@ type renderedBlock struct {
 const noteBottomPadding float32 = 96
 
 func newDocument(ui *notesWindow) *document {
-	d := &document{ui: ui, column: container.NewVBox(), background: func(f func()) { go f() }}
+	d := &document{}
+	d.blockView = blockView{ui: ui, editor: d, column: container.NewVBox(), background: func(f func()) { go f() }}
 	ui.body = ui.input()
 	e := ui.body
 	e.MultiLine = true
@@ -72,7 +70,7 @@ func newDocument(ui *notesWindow) *document {
 	d.writeHTML = clipboard.WriteHTML
 	d.writeImage = clipboard.WriteImage
 	d.highlights = container.NewWithoutLayout()
-	d.imageLine = canvas.NewRectangle(blue)
+	d.imageLine = canvas.NewRectangle(colors.accent)
 	d.imageLine.Hide()
 	page := &clickArea{content: container.New(notePageLayout{d},
 		inset(10, noteBottomPadding, 14, 12, d.column),
@@ -281,7 +279,7 @@ func (d *document) mount(text string, pos int, blocks []markdown.Block) {
 // The parser omits blank lines between blocks. Give the whole gap one
 // clickable surface, so each Enter moves the caret and the following text
 // down a line even when there is no Markdown block for the new line.
-func (d *document) blankLines(text string, previous, next int) fyne.CanvasObject {
+func (v *blockView) blankLines(text string, previous, next int) fyne.CanvasObject {
 	start := 0
 	if previous >= 0 {
 		if next <= previous {
@@ -305,6 +303,9 @@ func (d *document) blankLines(text string, previous, next int) fyne.CanvasObject
 	height := fyne.MeasureText("M", theme.TextSize(), fyne.TextStyle{}).Height
 	space := canvas.NewRectangle(color.Transparent)
 	space.SetMinSize(fyne.NewSize(1, float32(lines)*height))
+	if v.editor == nil {
+		return space
+	}
 	area := &clickArea{content: space}
 	area.blankAt = func(y float32) int {
 		offset := start
@@ -313,7 +314,7 @@ func (d *document) blankLines(text string, previous, next int) fyne.CanvasObject
 		}
 		return offset
 	}
-	area.click = func(p fyne.Position) { d.edit(area.blankAt(p.Y)) }
+	area.click = func(p fyne.Position) { v.editor.edit(area.blankAt(p.Y)) }
 	area.ExtendBaseWidget(area)
 	return area
 }
@@ -852,8 +853,8 @@ type pageWheel struct {
 	page, horizontal *container.Scroll
 }
 
-func (d *document) withPageWheel(content fyne.CanvasObject, horizontal *container.Scroll) *fyne.Container {
-	wheel := &pageWheel{page: d.scroll, horizontal: horizontal}
+func (v *blockView) withPageWheel(content fyne.CanvasObject, horizontal *container.Scroll) *fyne.Container {
+	wheel := &pageWheel{page: v.scroll, horizontal: horizontal}
 	wheel.ExtendBaseWidget(wheel)
 	return container.NewStack(content, wheel)
 }

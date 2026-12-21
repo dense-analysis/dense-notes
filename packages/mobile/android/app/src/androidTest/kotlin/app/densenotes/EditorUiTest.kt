@@ -4,7 +4,11 @@ import android.content.Context
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.widget.CheckBox
+import android.widget.EditText
 import android.widget.ListView
+import android.widget.ScrollView
+import android.widget.TableLayout
 import android.widget.TextView
 import mobile.Client
 import org.json.JSONArray
@@ -21,6 +25,55 @@ private fun View.measureEditor(width: Int, height: Int = 640) {
     measure(View.MeasureSpec.makeMeasureSpec(context.dp(width), View.MeasureSpec.EXACTLY),
         View.MeasureSpec.makeMeasureSpec(context.dp(height), View.MeasureSpec.AT_MOST))
     layout(0, 0, measuredWidth, measuredHeight)
+}
+
+private fun historyUi(context: Context, client: Client, note: JSONObject) {
+    val source = "# **Previous**\n\n- [x] Packed\n\n| A | B |\n|---|---|\n| One | Two |"
+    val old = JSONObject(note.toString()).put("Revision", "historical")
+        .put("Updated", 1700000000000L).put("Text", source).put("Title", "Before")
+    var restored: String? = null
+    var closed = false
+    val picker = VersionPicker(context, client, note) { closed = true }
+    val guide = JSONArray(client.list("All notes", "")).getJSONObject(0)
+    picker.display(JSONArray().put(old).put(guide)) { restored = it }
+    fun size(width: Int, height: Int) {
+        picker.measure(View.MeasureSpec.makeMeasureSpec(context.dp(width), View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(context.dp(height), View.MeasureSpec.EXACTLY))
+        picker.layout(0, 0, picker.measuredWidth, picker.measuredHeight)
+    }
+    fun tool(name: String) = picker.children().single { it.contentDescription == name }
+    val list = picker.children().filterIsInstance<ListView>().single()
+    val preview = picker.children().filterIsInstance<ScrollView>().single()
+    fun choose(i: Int) = check(list.performItemClick(list.adapter.getView(i, null, list), i, i.toLong()))
+    fun text(value: String) = preview.children().filterIsInstance<TextView>().single { it.text.toString() == value }
+    size(320, 640)
+    check(!picker.isSaveFromParentEnabled && list.width == picker.width && preview.visibility == View.GONE)
+    check(list.children().filterIsInstance<NoteRow>().count() == 3)
+    check(list.children().filterIsInstance<TextView>().any { it.text.startsWith("Current version") })
+    choose(1)
+    size(320, 640)
+    check(list.visibility == View.GONE && preview.width == picker.width)
+    check(text("Previous").isTextSelectable && text("One").isTextSelectable)
+    check(preview.children().filterIsInstance<TableLayout>().single().childCount == 2)
+    val checked = preview.children().filterIsInstance<CheckBox>().single()
+    check(checked.isChecked && !checked.isEnabled && preview.children().none { it is EditText })
+    check(tool("Markdown").performClick() && text(source).isTextSelectable)
+    check(tool("Formatted").performClick() && text("Previous").isTextSelectable)
+    check(tool("Back to versions").performClick() && !closed && list.visibility == View.VISIBLE)
+    size(760, 360)
+    check(list.right <= preview.left && preview.height > 0 && tool("Restore version").isEnabled)
+    choose(0)
+    check(!tool("Restore version").isEnabled && text(note.getString("Text")).isTextSelectable)
+    choose(2)
+    check(tool("View image").isClickable && tool("View Mermaid diagram").isClickable)
+    check(preview.children().none { it is ImagePreview || it is EditText })
+    choose(1)
+    check(tool("Restore version").performClick() && restored == "historical")
+    picker.goBack()
+    check(!closed && old.getString("Text") == source)
+    picker.message("The note changed.")
+    picker.goBack()
+    check(closed)
 }
 
 internal fun editorUi(context: Context, client: Client) {
@@ -87,11 +140,7 @@ internal fun editorUi(context: Context, client: Client) {
 
     val old = JSONObject(note.toString()).put("Revision", "historical").put("Updated", 1L)
         .put("Text", "Previous").put("Title", "Before").put("Pinned", false)
-    var selected: String? = null
-    val picker = VersionPicker(context, note, JSONArray().put(old)) { selected = it }
-    picker.measureEditor(320)
-    check(selected == "historical")
-    check(picker.children().filterIsInstance<TextView>().any { it.text.toString() == "Previous" })
+    historyUi(context, client, note)
     val restored = old.put("Revision", "forward")
     edits.restored(note, restored)
     edits.move(restored, false)

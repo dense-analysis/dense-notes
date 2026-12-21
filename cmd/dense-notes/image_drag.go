@@ -26,7 +26,7 @@ func (p *notePicture) addCorners() {
 	for _, y := range []float32{-1, 1} {
 		for _, x := range []float32{-1, 1} {
 			h := &pictureCorner{p: p, x: x, y: y, dot: canvas.NewCircle(color.White)}
-			h.dot.StrokeColor, h.dot.StrokeWidth = blue, 2
+			h.dot.StrokeColor, h.dot.StrokeWidth = colors.accent, 2
 			h.dot.Hide()
 			h.ExtendBaseWidget(h)
 			p.corners = append(p.corners, h)
@@ -137,11 +137,11 @@ type pictureDrag struct {
 func (p *notePicture) Dragged(e *fyne.DragEvent) { p.dragPicture(e, nil) }
 
 func (p *notePicture) dragPicture(e *fyne.DragEvent, corner *pictureCorner) {
-	d := p.doc
-	c := d.ui.w.Canvas()
-	if p.cancelled {
+	d := p.view.editor
+	if d == nil || p.cancelled {
 		return
 	}
+	c := d.ui.w.Canvas()
 	if p.drag == nil {
 		if p.block.Kind != "image" || p.picture.Image == nil || d.rendered[p.block.Start].view != p ||
 			d.source || c.Overlays().Top() != nil {
@@ -205,14 +205,14 @@ func (p *notePicture) previewWidth(g *pictureDrag) {
 	if width != g.width {
 		g.width = width
 		p.handles(true)
-		p.doc.scroll.Refresh()
+		p.view.scroll.Refresh()
 	}
 }
 
 // Use the real rendered rows, including the active field whose size and
 // source length can have changed since the other blocks were rendered.
 func (p *notePicture) moveTarget(g *pictureDrag) {
-	d := p.doc
+	d := p.view.editor
 	position := fyne.CurrentApp().Driver().AbsolutePositionForObject
 	top, size := position(d.scroll), d.scroll.Size()
 	pos := g.point.Subtract(top)
@@ -286,7 +286,7 @@ func (p *notePicture) finishDrag(commit bool) {
 		return
 	}
 	p.drag = nil
-	d := p.doc
+	d := p.view.editor
 	c := d.ui.w.Canvas()
 	c.SetOnTypedKey(g.previousKey)
 	if g.tick != nil {

@@ -92,7 +92,7 @@ internal class NoteRow(context: Context) : LinearLayout(context) {
         addView(caption, LayoutParams(-1, -2).apply { topMargin = context.dp(3) })
     }
 
-    fun bind(note: JSONObject) {
+    fun bind(note: JSONObject, versionLabel: String? = null) {
         name.text = note.name()
         conflict.visibility = if (note.optBoolean("HasConflict")) VISIBLE else GONE
         val pinned = note.getBoolean("Pinned")
@@ -101,7 +101,8 @@ internal class NoteRow(context: Context) : LinearLayout(context) {
         progress.bind(note.getString("Text"))
         val modified = note.getLong("Updated")
         val line = SpannableStringBuilder()
-        if (modified > 1L) line.append(DateUtils.formatDateTime(context, modified,
+        if (versionLabel != null) line.append(versionLabel)
+        else if (modified > 1L) line.append(DateUtils.formatDateTime(context, modified,
             DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_ABBREV_MONTH))
         for (tag in note.optJSONArray("Tags").values()) {
             if (line.isNotEmpty()) line.append("  ")
@@ -207,7 +208,6 @@ internal class NoteList(private val host: MainActivity) : FrameLayout(host) {
             preferences()
         } else {
             client.runNow()
-            host.message("Checking for updates")
         }
     }
 

@@ -42,7 +42,7 @@ func newLiveRenderer(e *input, base fyne.WidgetRenderer) *liveRenderer {
 	label.ExtendBaseWidget(label)
 	label.Scroll = container.ScrollNone
 	label.Wrapping = fyne.TextWrapWord
-	return &liveRenderer{WidgetRenderer: base, entry: e, label: label, cursor: canvas.NewRectangle(blue), highlight: container.NewWithoutLayout()}
+	return &liveRenderer{WidgetRenderer: base, entry: e, label: label, cursor: canvas.NewRectangle(colors.accent), highlight: container.NewWithoutLayout()}
 }
 
 func (r *liveRenderer) active() bool {

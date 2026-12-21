@@ -33,7 +33,7 @@ func zoomPreview(bitmap image.Image) (*zoomView, fyne.CanvasObject) {
 	fit := widget.NewButton("Fit", func() { view.buttonZoom(1) })
 	view.out.Disable()
 	hint := caption("Ctrl + scroll to zoom · Drag to pan")
-	bar := buttonRow(view.out, fit, view.in)
+	bar := buttonRow(actionControl(view.out), actionControl(fit), actionControl(view.in))
 	controls := container.NewBorder(nil, nil, bar, nil, inset(0, 0, buttonGap, 0, hint))
 	return view, container.NewBorder(nil, inset(buttonGap, 0, 0, 0, controls), nil, nil, view.scroll)
 }

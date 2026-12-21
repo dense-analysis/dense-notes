@@ -2,10 +2,11 @@ package main
 
 import (
 	"strings"
-	"time"
 
+	"dense.notes/packages/markdown"
 	"dense.notes/packages/notebook"
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/dialog"
 	"fyne.io/fyne/v2/layout"
@@ -37,22 +38,32 @@ func (ui *notesWindow) versionHistory() {
 
 func (ui *notesWindow) showVersions(current notebook.Note, previous []notebook.Note) {
 	versions := append([]notebook.Note{current}, previous...)
-	preview := container.NewStack()
-	list := widget.NewList(func() int { return len(versions) }, func() fyne.CanvasObject {
-		return container.NewVBox(singleLine(""), lineCaption(""))
-	}, func(i int, obj fyne.CanvasObject) {
-		n := versions[i]
-		row := obj.(*fyne.Container)
-		when := time.UnixMilli(n.Updated).Format("Jan 2, 2006  15:04:05")
-		if i == 0 {
-			when = "Current version"
-		}
-		row.Objects[0].(*lineLabel).SetText(when)
-		row.Objects[1].(*lineLabel).SetText(n.Name())
+	preview := blockView{ui: ui, column: container.NewVBox(), background: ui.doc.background}
+	preview.scroll = container.NewVScroll(inset(0, buttonMargin, buttonGap, buttonGap, preview.column))
+	selected := 1
+	source := false
+	mode := button("Markdown", "code", nil)
+	mode.OnTapped = func() {
+		source = !source
+		setSourceButton(mode, source)
+		preview.showVersion(versions[selected], mode, source)
+	}
+	var list *widget.List
+	selectVersion := func(index int) {
+		ui.w.Canvas().Focus(list)
+		list.Select(index)
+	}
+	list = widget.NewList(func() int { return len(versions) }, newRow, func(i int, obj fyne.CanvasObject) {
+		row := obj.(*noteRow)
+		row.index, row.selectVersion = i, selectVersion
+		row.update(versions[i], i == selected)
 	})
-	body := container.NewBorder(nil, nil, minimum(186, 0, list), nil, inset(0, 0, buttonGap, 0, preview))
+	list.HideSeparators = true
+	split := paneSplit(minimum(228, 0, list), minimum(270, 0, preview.scroll), 280)
+	body := container.NewStack(canvas.NewRectangle(colors.paper), split)
 	p := newPanel(ui.w, "Version history", body)
-	selected := 0
+	// A decode already in flight should stop here, even on rapid navigation.
+	p.closed = func() { preview.column.Objects = nil }
 	restore := widget.NewButton("Restore version", func() {
 		p.Hide()
 		if ui.selected.ID != current.ID || ui.selected.Revision != current.Revision ||
@@ -73,21 +84,42 @@ func (ui *notesWindow) showVersions(current notebook.Note, previous []notebook.N
 	restore.Importance = widget.HighImportance
 	list.OnSelected = func(i int) {
 		selected = i
-		preview.Objects = []fyne.CanvasObject{versionPreview(versions[i])}
-		preview.Refresh()
+		list.Refresh()
+		preview.showVersion(versions[i], mode, source)
 		if i == 0 {
 			restore.Disable()
 		} else {
 			restore.Enable()
 		}
 	}
-	list.Select(1)
+	list.Select(selected)
 	note := caption("Restoring creates a new version.")
 	note.Truncation = fyne.TextTruncateOff
 	p.actions(note, layout.NewSpacer(), widget.NewButton("Cancel", p.Hide), restore)
 	size := ui.w.Canvas().Size()
-	p.Resize(fyne.NewSize(min(860, size.Width-64), min(600, size.Height-64)))
+	p.Resize(fyne.NewSize(min(1024, size.Width-48), min(720, size.Height-48)))
 	p.Show()
+}
+
+func (v *blockView) showVersion(n notebook.Note, mode *widget.Button, source bool) {
+	rows := []fyne.CanvasObject{versionHeader(n, mode)}
+	if source || n.Text == "" {
+		rows = append(rows, versionSource(n))
+	} else {
+		text := strings.ReplaceAll(n.Text, "\r\n", "\n")
+		last := -1
+		for _, block := range markdown.Parse(text) {
+			if space := v.blankLines(text, last, block.Start); space != nil {
+				rows = append(rows, space)
+			}
+			rows = append(rows, v.renderBlock(block))
+			last = block.End
+		}
+	}
+	v.column.Objects = rows
+	v.scroll.Refresh()
+	v.scroll.ScrollToTop()
+	v.loadNextPreview()
 }
 
 // Restore has already saved through the notebook. Treat text and metadata

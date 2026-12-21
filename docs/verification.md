@@ -4,6 +4,36 @@ This page records which checks ran for each Dense Notes build and how
 to repeat the checks. See [Build Dense Notes](build.md) for the required
 tools and [How Dense Notes works](implementation.md) for the source history.
 
+## Desktop appearance, file selection and version history
+
+On December 21, 2026 we tested with disposable notebooks and keys.
+
+- `make test` and the desktop and mobile Go race tests passed. They covered
+  offline restart, Git over SSH, conflict preservation, ZIP transfers,
+  Markdown rendering and read-only previews. The history tests checked
+  restore, undo and changes arriving while an older version was open.
+- The Linux desktop round trip passed under Xvfb. The AppImage passed
+  `make wayland-check` under Weston, including resize, encrypted save,
+  rich paste and Markdown copy. We inspected tags, Settings, credits,
+  history and the sync indicator with a simulated Plasma color palette.
+  We did not run a full KDE Plasma session.
+- The GTK portal opened the SSH key picker, handled Escape and returned a
+  filename containing spaces, `+` and `#`. We exported a plaintext ZIP
+  and imported it again through the portal. Go tests exercised missing
+  portals, invalid selections and immediate replies.
+- Windows x64 and both Mac architectures cross-compiled. Under Wine the
+  Windows app passed the desktop SSH round trip and focused UI tests.
+  We also exercised picker cancellation and folder selection there.
+  We did not run the app on Windows or macOS hardware.
+- Android debug and unsigned release builds passed. Debug lint reported
+  12 warnings about API levels and layout tooling, with no errors.
+  On an Android 9 emulator we inspected phone and tablet previews with
+  test notes, including tags, checked tasks and progress rings.
+  [Instrumentation](../packages/notebook/android_test.go) passed for
+  narrow and wide history, read-only content, Markdown, images, offline
+  restart, ZIP import and a checklist edit synced to desktop over SSH.
+  We did not test a physical Android device.
+
 ## Git sync and manual ZIP transfers
 
 On December 21, 2026 we tested the clients with Git as the only sync

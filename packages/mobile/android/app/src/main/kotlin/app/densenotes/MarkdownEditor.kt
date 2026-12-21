@@ -240,11 +240,7 @@ internal class MarkdownEditor(
     // separator. Replace only the tapped line (or trailing append line) by a field.
     private fun gap(from: Int, to: Int, cursor: Int?, current: (Int) -> Int,
                     reuse: MarkdownInput?, leading: Boolean = false, trailing: Boolean = false, append: Boolean = false) {
-        val lines = mutableListOf<Int>()
-        if (leading && from < to) lines.add(from)
-        for (i in from until to) {
-            if (source[i] == '\n' && (i + 1 < to || trailing)) lines.add(i + 1)
-        }
+        val lines = source.blankLineStarts(from, to, leading, trailing)
         val count = if (append && lines.isNotEmpty()) lines.size - 1 else lines.size
         fun blanks(first: Int, end: Int) {
             if (first >= end) return
@@ -299,11 +295,7 @@ internal class MarkdownEditor(
         val previousPreviews = previews
         previews = mutableMapOf()
         val parsedLength = source.length
-        val pictures = (0 until blocks.length()).count {
-            val kind = blocks.getJSONObject(it).getString("Kind")
-            kind == "image" || kind == "mermaid"
-        }
-        val pixels = (8_000_000 / pictures.coerceAtLeast(1)).coerceIn(1, 1_048_576)
+        val pixels = blocks.previewPixels()
         fun cached(key: String): MediaPreview {
             val id = key to pixels
             return previews.getOrPut(id) { previousPreviews[id] ?: MediaPreview() }

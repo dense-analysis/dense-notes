@@ -180,12 +180,12 @@ func passwordForm(w fyne.Window, setup bool, previous error, submit func(*secret
 	logo := canvas.NewImageFromResource(icons.Resource("logo"))
 	logo.SetMinSize(fyne.NewSquareSize(34))
 	logo.FillMode = canvas.ImageFillContain
-	header := container.NewHBox(logo, inset(0, 0, 8, 0, heading(title, 22, ink)))
+	header := container.NewHBox(logo, inset(0, 0, 8, 0, heading(title, 22, colors.ink)))
 	password := widget.NewPasswordEntry()
 	confirm := widget.NewPasswordEntry()
-	form := container.NewVBox(header, inset(6, 8, 0, 0, hint(description)), heading("Notebook password", 13, ink), password)
+	form := container.NewVBox(header, inset(6, 8, 0, 0, hint(description)), heading("Notebook password", 13, colors.ink), password)
 	if setup {
-		form.Add(inset(8, 0, 0, 0, heading("Confirm password", 13, ink)))
+		form.Add(inset(8, 0, 0, 0, heading("Confirm password", 13, colors.ink)))
 		form.Add(confirm)
 		form.Add(inset(8, 0, 0, 0, hint("Save this password in a password manager. Dense Notes cannot recover it.")))
 	}

@@ -29,26 +29,11 @@ func (d *document) pickImage() {
 	if id == "" || d.importing {
 		return
 	}
-	picker := dialog.NewFileOpen(func(file fyne.URIReadCloser, err error) {
-		if err != nil {
-			dialog.ShowError(err, d.ui.w)
-			return
-		}
-		if file == nil {
-			return
-		}
-		uri := file.URI()
-		file.Close()
+	d.ui.choosePath(chooseImage, func(path string) {
 		if id == d.ui.selected.ID && text == d.ui.selected.Text {
-			d.addImages(at, []fyne.URI{uri})
+			d.addImages(at, []fyne.URI{storage.NewFileURI(path)})
 		}
-	}, d.ui.w)
-	picker.SetFilter(storage.NewExtensionFileFilter([]string{
-		".jpg", ".jpeg", ".jpe", ".jfif", ".png", ".gif", ".webp", ".bmp", ".tif", ".tiff",
-	}))
-	picker.SetTitleText("Insert image")
-	picker.SetConfirmText("Insert")
-	picker.Show()
+	})
 }
 
 func (d *document) dropImages(pos fyne.Position, files []fyne.URI) {
@@ -201,19 +186,19 @@ type notePicture struct {
 	picture   *canvas.Image
 	status    *widget.Label
 	loaded    bool
-	doc       *document
+	view      *blockView
 	corners   []*pictureCorner
 	drag      *pictureDrag
 	hover     bool
 }
 
-func (d *document) newPicture(block markdown.Block) *notePicture {
-	p := &notePicture{doc: d, block: block, picture: canvas.NewImageFromImage(nil), status: caption("Loading image…")}
+func (v *blockView) newPicture(block markdown.Block) *notePicture {
+	p := &notePicture{view: v, block: block, picture: canvas.NewImageFromImage(nil), status: caption("Loading image…")}
 	p.ExtendBaseWidget(p)
 	if block.Kind == "mermaid" {
 		p.block.Width = 100
 		p.status.SetText("Drawing diagram…")
-	} else {
+	} else if v.editor != nil {
 		p.addCorners()
 	}
 	p.status.Alignment = fyne.TextAlignCenter
@@ -251,18 +236,22 @@ func (p *notePicture) Scrolled(e *fyne.ScrollEvent) {
 		p.open(e.Position, e.Scrolled.DY)
 		return
 	}
-	p.doc.scroll.Scrolled(e)
+	p.view.scroll.Scrolled(e)
 }
 
 func (p *notePicture) open(point fyne.Position, dy float32) {
-	if !p.loaded || p.doc.rendered[p.block.Start].view != p || p.doc.ui.w.Canvas().Overlays().Top() != nil {
+	d := p.view.editor
+	if !p.loaded {
+		return
+	}
+	if d != nil && (d.rendered[p.block.Start].view != p || d.ui.w.Canvas().Overlays().Top() != nil) {
 		return
 	}
 	var view *zoomView
-	if p.block.Kind == "mermaid" {
-		view = p.doc.showDiagram(p)
-	} else {
-		view = p.doc.showPicture(p)
+	if p.block.Kind == "mermaid" && d != nil {
+		view = d.showDiagram(p)
+	} else if p.picture.Image != nil || d != nil {
+		view = p.view.showPicture(p)
 	}
 	if view != nil && dy > 0 {
 		// Open centered on the area under the pointer in the inline preview.
@@ -335,7 +324,10 @@ func (p *notePicture) display(bitmap image.Image, err error) {
 		if err != nil {
 			message = err.Error()
 		}
-		p.status.SetText(message + ". Click to edit.\n" + p.source())
+		if p.view.editor != nil {
+			message += ". Click to edit."
+		}
+		p.status.SetText(message + "\n" + p.source())
 	} else {
 		p.status.SetText("Image unavailable")
 	}
@@ -343,7 +335,7 @@ func (p *notePicture) display(bitmap image.Image, err error) {
 
 // Decode one preview at a time. Check the current block list on delivery
 // so a slow decode can never paint into another note or a removed block.
-func (d *document) loadNextPreview() {
+func (d *blockView) loadNextPreview() {
 	if d.previewing {
 		return
 	}
@@ -364,6 +356,9 @@ func (d *document) loadNextPreview() {
 			}
 			fyne.Do(func() {
 				d.previewing = false
+				if len(d.column.Objects) == 0 {
+					return
+				}
 				for _, row := range d.column.Objects {
 					if view, ok := row.(*notePicture); ok && view.block.Kind == kind && view.source() == source {
 						view.display(bitmap, err)
@@ -418,43 +413,53 @@ func (d *document) showDiagram(p *notePicture) *zoomView {
 	return view
 }
 
-func (d *document) showPicture(p *notePicture) *zoomView {
-	id, text := d.ui.selected.ID, d.ui.selected.Text
-	start := d.position(p.block.Start)
-	end := start + p.block.End - p.block.Start
-	valid := func() bool { return id == d.ui.selected.ID && text == d.ui.selected.Text }
+func (v *blockView) showPicture(p *notePicture) *zoomView {
 	var content fyne.CanvasObject = widget.NewLabel("This image is unavailable. Try syncing again.")
 	var view *zoomView
 	if p.picture.Image != nil {
 		view, content = zoomPreview(p.picture.Image)
 	}
-	viewer := newPanel(d.ui.w, "Image", content)
-	remove := widget.NewButton("Remove from note", func() {
-		viewer.Hide()
-		if !valid() {
-			return
-		}
-		if strings.HasPrefix(text[end:], "\n\n") {
-			end += 2
-		} else if strings.HasSuffix(text[:start], "\n\n") {
-			start -= 2
-		}
-		d.changePicture(text[:start]+text[end:], start)
-	})
+	title := "Image"
+	if p.block.Kind == "mermaid" {
+		title = "Mermaid diagram"
+	}
+	viewer := newPanel(v.ui.w, title, content)
 	done := widget.NewButton("Done", viewer.Hide)
 	done.Importance = widget.HighImportance
-	viewer.actions(remove, layout.NewSpacer(), done)
+	var remove func()
+	valid := func() bool { return true }
+	if d := v.editor; d != nil {
+		id, text := d.ui.selected.ID, d.ui.selected.Text
+		start := d.position(p.block.Start)
+		end := start + p.block.End - p.block.Start
+		valid = func() bool { return id == d.ui.selected.ID && text == d.ui.selected.Text }
+		remove = func() {
+			viewer.Hide()
+			if !valid() {
+				return
+			}
+			if strings.HasPrefix(text[end:], "\n\n") {
+				end += 2
+			} else if strings.HasSuffix(text[:start], "\n\n") {
+				start -= 2
+			}
+			d.changePicture(text[:start]+text[end:], start)
+		}
+		viewer.actions(widget.NewButton("Remove from note", remove), layout.NewSpacer(), done)
+	} else {
+		viewer.actions(layout.NewSpacer(), done)
+	}
 	if p.picture.Image != nil {
-		size := d.ui.w.Canvas().Size()
+		size := v.ui.w.Canvas().Size()
 		viewer.Resize(fyne.NewSize(size.Width-32, size.Height-32))
-		if b := p.picture.Image.Bounds(); max(b.Dx(), b.Dy()) >= 1280 {
+		if b := p.picture.Image.Bounds(); p.block.Kind == "image" && max(b.Dx(), b.Dy()) >= 1280 {
 			path := p.block.Image
 			// Keep large bitmaps out of the note. The viewer can use more
 			// detail, particularly for screenshots with small text.
 			closed := false
 			viewer.closed = func() { closed = true }
-			d.background(func() {
-				data, err := d.ui.book.Image(path)
+			v.background(func() {
+				data, err := v.ui.book.Image(path)
 				if err != nil {
 					return
 				}
@@ -472,7 +477,7 @@ func (d *document) showPicture(p *notePicture) *zoomView {
 	}
 	viewer.Show()
 	if view != nil {
-		view.activate(d.ui.w.Canvas(), viewer.Hide, remove.OnTapped)
+		view.activate(v.ui.w.Canvas(), viewer.Hide, remove)
 	}
 	return view
 }

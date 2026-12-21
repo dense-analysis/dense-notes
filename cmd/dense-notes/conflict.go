@@ -23,9 +23,15 @@ func (ui *notesWindow) updateConflict() {
 	}
 }
 
-// Keep the choice visible as the user scrolls through the full Markdown.
-func versionPreview(n notebook.Note) fyne.CanvasObject {
-	info := []string{time.UnixMilli(n.Updated).Format("Jan 2, 2006  15:04:05")}
+func versionTime(n notebook.Note) string {
+	if n.Updated <= 1 {
+		return "Original version"
+	}
+	return time.UnixMilli(n.Updated).Format("Jan 2, 2006  15:04:05")
+}
+
+func versionHeader(n notebook.Note, action fyne.CanvasObject) *fyne.Container {
+	info := []string{versionTime(n)}
 	if n.Pinned {
 		info = append(info, "Pinned")
 	}
@@ -37,19 +43,23 @@ func versionPreview(n notebook.Note) fyne.CanvasObject {
 	}
 	title := widget.NewLabelWithStyle(n.Name(), fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
 	title.Wrapping, title.Selectable = fyne.TextWrapWord, true
-	content := container.NewVBox(title, hint(strings.Join(info, "   ·   ")))
+	title.SizeName = theme.SizeNameSubHeadingText
+	content := container.NewVBox(container.NewBorder(nil, nil, nil, action, title), hint(strings.Join(info, "   ·   ")))
 	if len(n.Tags) != 0 {
 		content.Add(hint("#" + strings.Join(n.Tags, "  #")))
 	}
 	content.Add(widget.NewSeparator())
+	return content
+}
+
+func versionSource(n notebook.Note) *widget.Label {
 	body := widget.NewLabel(n.Text)
 	body.Wrapping, body.Selectable = fyne.TextWrapWord, true
 	if n.Text == "" {
 		body.Importance = widget.LowImportance
 		body.SetText("(Empty)")
 	}
-	content.Add(body)
-	return container.NewVScroll(content)
+	return body
 }
 
 func (ui *notesWindow) resolveConflict() {
@@ -102,7 +112,10 @@ func (ui *notesWindow) resolveConflict() {
 			label += "  (current)"
 		}
 		checks[i] = widget.NewCheck(label, update)
-		preview := container.NewBorder(checks[i], nil, nil, nil, versionPreview(n))
+		// Keep the choice visible as the user scrolls through the full Markdown.
+		content := versionHeader(n, nil)
+		content.Add(versionSource(n))
+		preview := container.NewBorder(checks[i], nil, nil, nil, container.NewVScroll(content))
 		columns.Add(minimum(columnWidth, 0, inset(0, 0, 6, 8, preview)))
 	}
 	checks[0].SetChecked(true)

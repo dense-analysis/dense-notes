@@ -34,7 +34,7 @@ func TestResizePanesBeforePaint(t *testing.T) {
 	a.Settings().SetTheme(notesTheme{Theme: theme.LightTheme()})
 	fyne.SetCurrentApp(&frameApp{App: a, driver: frameDriver{Driver: a.Driver()}})
 	pane := func(minWidth float32) fyne.CanvasObject {
-		r := canvas.NewRectangle(ink)
+		r := canvas.NewRectangle(colors.ink)
 		r.SetMinSize(fyne.NewSize(minWidth, 100))
 		return r
 	}

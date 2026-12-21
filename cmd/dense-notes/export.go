@@ -11,6 +11,7 @@ import (
 	"dense.notes/packages/notebook"
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/dialog"
+	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/widget"
 )
 
@@ -20,25 +21,15 @@ func (ui *notesWindow) confirmExport() {
 	if !ui.retrySave() {
 		return
 	}
-	d := dialog.NewConfirm("Export all notes as plaintext?",
-		"This ZIP includes all notes and images, even archived notes and Trash.\nAnyone with a copy can read it. Choose a private folder.",
-		func(ok bool) {
-			if !ok {
-				return
-			}
-			picker := dialog.NewFolderOpen(func(dir fyne.ListableURI, err error) {
-				if err != nil {
-					dialog.ShowError(err, ui.w)
-				} else if dir != nil {
-					ui.exportNotes(localPath(dir))
-				}
-			}, ui.w)
-			picker.SetTitleText("Choose a folder for the plaintext ZIP")
-			picker.SetConfirmText("Export here")
-			picker.Show()
-		}, ui.w)
-	d.SetDismissText("Cancel")
-	d.SetConfirmText("Choose folder")
+	d := ui.zipPanel("Export all notes as plaintext?",
+		"This ZIP includes all notes and images, even archived notes and Trash.\n\n"+
+			"Anyone with a copy can read it. Choose a private folder.")
+	choose := widget.NewButton("Choose folder", func() {
+		d.Hide()
+		ui.choosePath(chooseExport, ui.exportNotes)
+	})
+	choose.Importance = widget.HighImportance
+	d.actions(layout.NewSpacer(), widget.NewButton("Cancel", d.Hide), choose)
 	d.Show()
 }
 
@@ -69,7 +60,9 @@ func (ui *notesWindow) exportNotes(folder string) {
 				dialog.ShowError(fmt.Errorf("export failed: %w", err), ui.w)
 				return
 			}
-			dialog.ShowInformation("Plaintext ZIP saved", path, ui.w)
+			d := ui.zipPanel("Plaintext ZIP saved", path)
+			d.actions(layout.NewSpacer(), widget.NewButton("OK", d.Hide))
+			d.Show()
 		})
 	}()
 }

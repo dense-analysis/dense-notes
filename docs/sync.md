@@ -142,8 +142,13 @@ Trash retention triggers a sync only if notes expire.
   suspend background work until the app runs again.
 
 On desktop, click the sync button beside **Settings** or press Ctrl+S
-or ⌘S to sync now. Check the result in the sidebar. On Android,
-tap **Sync now** in the note list and check **Settings** for the result.
+or ⌘S. A progress ring replaces the button during sync. The sidebar shows
+the last update time or an error. Open **Settings → Git sync** to read
+and copy a longer message. If you have no repository, the sync button
+takes you straight to Settings.
+
+On Android, tap **Sync now** in the note list. Check the status there
+or in **Settings**. You can keep editing during a sync on either device.
 
 ### Saved versions
 
@@ -209,8 +214,8 @@ It also includes the original images they reference. A photo may contain
 location or camera metadata.
 
 1. Open **Settings → Export plaintext ZIP** and review the warning.
-2. On desktop, select **Choose folder**, pick a destination and choose
-   **Export here**. The app creates a new dated ZIP with a unique suffix.
+2. On desktop, select **Choose folder** and confirm a private local
+   folder in the picker. The app creates a dated ZIP with a unique suffix.
    On Android, tap **Choose file** and create a new ZIP in the system
    document picker.
 3. Keep the app open until completion. The export writes one note at a

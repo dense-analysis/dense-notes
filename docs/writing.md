@@ -93,11 +93,18 @@ while you switch notes. A restart or a new version from another device
 can clear them. Use **Trash** to recover a discarded conflict copy.
 Permanent deletion cannot be undone.
 
-For earlier work, open **… → Version history**. Choose a date to preview
-the Markdown, title, tags and status. Select the current version to
-compare, or copy part of the preview. **Restore** saves that version as
-a new edit. This also restores its pin, archive and Trash status. You can
-undo the restore. If the note changed during review, reopen its history.
+Open **… → Version history** and choose a date to see the formatted
+note, including its title, tags, status, checklists and pictures. Select
+**Current version** to compare. Choose **Markdown** to inspect or copy
+the source. The preview is read-only.
+
+On desktop and wide Android screens, the list sits beside the preview.
+On a phone, tap a version to see it. Back returns to the list, then to
+your note.
+
+**Restore version** saves the selected snapshot as a new edit. It also
+restores the pin, archive and Trash status. You can undo the restore.
+If the note changed during review, reopen its history.
 
 Saved versions work offline and [sync with Git](sync.md#saved-versions).
 

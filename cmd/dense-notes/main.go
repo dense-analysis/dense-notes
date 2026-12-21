@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	densenotes "dense.notes"
 	"dense.notes/packages/icons"
 	"dense.notes/packages/notebook"
 	"fyne.io/fyne/v2"
@@ -27,10 +28,12 @@ func main() {
 	app.SetMetadata(fyne.AppMetadata{
 		ID:         "app.densenotes",
 		Name:       "Dense Notes",
+		Version:    densenotes.Version(),
 		Migrations: map[string]bool{"fyneDo": true},
 	})
 	a := app.New()
-	a.Settings().SetTheme(notesTheme{Theme: theme.LightTheme()})
+	colors = desktopPalette(a.Settings().ThemeVariant())
+	a.Settings().SetTheme(notesTheme{Theme: theme.DefaultTheme()})
 	a.SetIcon(icons.Resource("logo"))
 	w := a.NewWindow(a.Metadata().Name)
 	method := savedUnlock
@@ -52,6 +55,7 @@ func showNotebook(w fyne.Window, b *notebook.Book, unlockStatus string) {
 	done := make(chan struct{})
 	w.SetOnClosed(func() {
 		close(done)
+		ui.syncControl.setBusy(false)
 		b.Close()
 	})
 	w.SetCloseIntercept(func() {
@@ -122,6 +126,7 @@ type notesWindow struct {
 	search, title, tags, body       *input
 	group, count, saved, stats, git *lineLabel
 	noMatches, details              *widget.Label
+	syncControl                     *syncControl
 
 	pin, modeButton, more, resolve *widget.Button
 	undoButton, redoButton         *widget.Button
@@ -164,16 +169,7 @@ func (ui *notesWindow) bindShortcuts() {
 	}
 	bind(fyne.KeyN, ui.create)
 	bind(fyne.KeyComma, ui.settings)
-	bind(fyne.KeyS, func() {
-		if ui.retrySave() {
-			if ui.book.Settings().Repository == "" {
-				ui.syncStatus()
-				return
-			}
-			ui.book.Run()
-			ui.poll()
-		}
-	})
+	bind(fyne.KeyS, ui.syncNow)
 	bind(fyne.KeyF, func() {
 		ui.w.Canvas().Focus(ui.search)
 		ui.search.TypedShortcut(&fyne.ShortcutSelectAll{})

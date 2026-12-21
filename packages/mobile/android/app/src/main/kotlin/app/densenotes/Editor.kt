@@ -15,6 +15,7 @@ import android.text.Spanned
 import android.text.style.ImageSpan
 import android.view.DragAndDropPermissions
 import android.view.DragEvent
+import android.view.MenuItem
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
@@ -359,70 +360,41 @@ internal class Editor(
     }
 
     private fun history() {
-        if (importing || isNew()) {
-            host.message(if (importing) "Wait for the image import to finish." else host.getString(R.string.no_versions))
-            return
-        }
-        if (!flush()) return
+        if (importing || !flush()) return
         edits.finishTyping()
         val current = JSONObject(note.toString())
+        val history = VersionPicker(host, client, current) { host.show(this) }
+        host.show(history)
+        if (isNew()) {
+            history.message(host.getString(R.string.no_versions))
+            return
+        }
         val id = current.getString("ID")
-        val content = host.column()
-        val hint = host.label("Loading versions…", 15, neutral).apply { pad(20, 12) }
-        content.addView(hint)
-        val dialog = AlertDialog.Builder(host).setTitle("Version history")
-            .setView(content).setNegativeButton("Close", null).setPositiveButton("Restore", null).privateDialog()
-        picker = dialog
-        dialog.setOnDismissListener { if (picker === dialog) picker = null }
-        dialog.show()
-        val restore = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
-        restore.isEnabled = false
         thread(name = "Read note versions") {
             val result = runCatching { JSONArray(client.versions(id)) }
             host.runOnUiThread {
-                if (!isAttachedToWindow || picker !== dialog) return@runOnUiThread
+                if (!history.isAttachedToWindow) return@runOnUiThread
                 val versions = result.getOrElse {
-                    hint.text = it.message ?: "Could not load version history."
+                    history.message(it.message ?: "Could not load version history.")
                     return@runOnUiThread
                 }
-                if (versions.length() == 0) {
-                    hint.setText(R.string.no_versions)
-                    return@runOnUiThread
-                }
-                var selected: String? = null
-                content.removeAllViews()
-                content.addView(VersionPicker(host, current, versions) {
-                    selected = it
-                    restore.isEnabled = it != null
-                })
-                restore.setOnClickListener {
-                    val revision = selected ?: return@setOnClickListener
+                history.display(versions) { revision ->
                     if (dirty || note.optString("Revision") != current.getString("Revision")) {
-                        dialog.dismiss()
-                        host.message("The note changed. Review its versions again.")
-                        return@setOnClickListener
-                    }
-                    content.removeAllViews()
-                    hint.setText(R.string.restoring_version)
-                    content.addView(hint)
-                    restore.isEnabled = false
-                    dialog.getButton(AlertDialog.BUTTON_NEGATIVE).isEnabled = false
-                    dialog.setCancelable(false)
-                    restoreVersion(current, revision, dialog)
+                        history.message("The note changed. Review its versions again.")
+                    } else restoreVersion(current, revision, history)
                 }
             }
         }
     }
 
-    private fun restoreVersion(current: JSONObject, revision: String, dialog: AlertDialog) {
+    private fun restoreVersion(current: JSONObject, revision: String, history: VersionPicker) {
         val snapshot = current.toString()
         thread(name = "Restore note version") {
             val result = runCatching { JSONObject(client.restoreVersion(snapshot, revision)).forEditing() }
             host.runOnUiThread {
-                if (!isAttachedToWindow || picker !== dialog) return@runOnUiThread
-                dialog.dismiss()
+                if (!history.isAttachedToWindow) return@runOnUiThread
                 val saved = result.getOrElse {
-                    host.message(it.message ?: "Could not restore version.")
+                    history.message(it.message ?: "Could not restore version.")
                     return@runOnUiThread
                 }
                 edits.restored(current, saved)
@@ -430,6 +402,7 @@ internal class Editor(
                 displayNote()
                 status.setText(R.string.saved_locally)
                 scroll.scrollTo(0, 0)
+                host.show(this)
             }
         }
     }
@@ -466,16 +439,16 @@ internal class Editor(
 
     private fun actions(popup: PopupMenu) {
         if (Build.VERSION.SDK_INT >= 29) popup.setForceShowIcon(true)
-        fun action(name: String, icon: Int, block: () -> Unit) {
+        fun action(name: String, icon: Int, block: () -> Unit): MenuItem {
             // Android 9 hides native popup icons and has no force-show API.
             val item = if (Build.VERSION.SDK_INT >= 29) popup.menu.add(name).setIcon(icon)
             else popup.menu.add(SpannableString("   $name").apply {
                 setSpan(ImageSpan(host, icon), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             })
-            item.setOnMenuItemClickListener { block(); true }
+            return item.setOnMenuItemClickListener { block(); true }
         }
         action(host.getString(android.R.string.selectAll), R.drawable.ic_select_all, body::selectAll)
-        action("Version history", R.drawable.ic_history, ::history)
+        action("Version history", R.drawable.ic_history, ::history).isEnabled = !importing
         if (conflict.visibility == VISIBLE) action("Resolve conflict", R.drawable.ic_warning, ::resolve)
         if (note.getBoolean("Trashed")) {
             action("Restore", R.drawable.ic_restore) { toggle("Trashed") }

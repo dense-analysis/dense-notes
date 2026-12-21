@@ -18,7 +18,7 @@ type panel struct {
 
 func newPanel(w fyne.Window, title string, body fyne.CanvasObject) *panel {
 	gap := buttonMargin - theme.Padding()
-	header := inset(0, gap, 0, 0, heading(title, 19, ink))
+	header := inset(0, gap, 0, 0, heading(title, 19, colors.ink))
 	footer := container.NewStack()
 	content := container.NewBorder(header, inset(gap, 0, 0, 0, footer), nil, nil, body)
 	return &panel{
@@ -28,6 +28,11 @@ func newPanel(w fyne.Window, title string, body fyne.CanvasObject) *panel {
 }
 
 func (p *panel) actions(items ...fyne.CanvasObject) {
+	for i, obj := range items {
+		if b, ok := obj.(*widget.Button); ok {
+			items[i] = actionControl(b)
+		}
+	}
 	p.footer.Add(buttonRow(items...))
 }
 

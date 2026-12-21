@@ -1,7 +1,6 @@
 package main
 
 import (
-	"image/color"
 	"math"
 	"net/url"
 	"sort"
@@ -116,7 +115,7 @@ func (b *richBlock) glyphs(visit func(glyphRun) bool) {
 						g = label
 						pos = pos.Add(g.Position())
 					case *widget.Hyperlink:
-						g = canvas.NewText(label.Text, blue)
+						g = canvas.NewText(label.Text, colors.link)
 						g.TextSize, g.TextStyle = theme.TextSize(), label.TextStyle
 						g.Resize(obj.Size())
 					}
@@ -160,35 +159,59 @@ func byteAt(text string, x, size float32, style fyne.TextStyle) int {
 	return len(string(chars[:n]))
 }
 
-func (d *document) rich(block markdown.Block, runs []markdown.Run) *richBlock {
-	r := &richBlock{runs: runs, doc: d, fallback: block.Start, end: block.End}
-	r.Segments = segments(runs, block.Level, block.Checked)
+// The editor and version history render the same blocks. A snapshot owns
+// its scroll position and image queue. Only a live document binds edits.
+type blockView struct {
+	editor     *document
+	ui         *notesWindow
+	scroll     *container.Scroll
+	column     *fyne.Container
+	previewing bool
+	background func(func())
+}
+
+func (v *blockView) rich(block markdown.Block, runs []markdown.Run) fyne.CanvasObject {
+	return v.text(block, runs, segments(runs, block.Level, block.Checked))
+}
+
+func (v *blockView) text(block markdown.Block, runs []markdown.Run, styles []widget.RichTextSegment) fyne.CanvasObject {
 	if len(runs) == 0 {
-		r.Segments = []widget.RichTextSegment{&widget.TextSegment{Text: " ", Style: widget.RichTextStyleInline}}
+		styles = []widget.RichTextSegment{&widget.TextSegment{Text: " ", Style: widget.RichTextStyleInline}}
 	}
+	if v.editor == nil {
+		view := widget.NewRichText(styles...)
+		view.Wrapping = fyne.TextWrapWord
+		return view
+	}
+	r := &richBlock{runs: runs, doc: v.editor, fallback: block.Start, end: block.End}
+	r.Segments = styles
 	r.Scroll = container.ScrollNone
 	r.Wrapping = fyne.TextWrapWord
 	r.ExtendBaseWidget(r)
 	return r
 }
 
-func (d *document) table(b markdown.Block) fyne.CanvasObject {
+func (v *blockView) table(b markdown.Block) fyne.CanvasObject {
 	if len(b.Rows) == 0 || len(b.Rows[0]) == 0 {
-		return d.rich(b, nil)
+		return v.rich(b, nil)
 	}
 	grid := container.NewVBox()
 	var active *tableCell
-	if d.cell != nil && b.Start == d.from {
-		active = d.cell
+	d := v.editor
+	var model *markdown.Table
+	if d != nil {
+		if b.Start == d.from {
+			active = d.cell
+		}
+		model = markdown.ReadTable(d.ui.selected.Text[b.Start:b.End])
 	}
-	model := markdown.ReadTable(d.ui.selected.Text[b.Start:b.End])
 	for i, row := range b.Rows {
 		line := container.NewGridWithColumns(len(b.Rows[0]))
 		grid.Add(line)
 		for j, runs := range row {
 			if active != nil && i == active.row && j == active.col {
-				bg := canvas.NewRectangle(color.White)
-				bg.StrokeColor, bg.StrokeWidth = blue, 2
+				bg := canvas.NewRectangle(colors.paper)
+				bg.StrokeColor, bg.StrokeWidth = colors.accent, 2
 				line.Add(container.NewStack(bg, minimum(110, 32, inset(2, 2, 2, 2, d.active))))
 				continue
 			}
@@ -201,14 +224,8 @@ func (d *document) table(b markdown.Block) fyne.CanvasObject {
 					align = fyne.TextAlignCenter
 				}
 			}
-			cell := d.rich(b, runs)
-			if model != nil && i < len(model.Cells) && j < len(model.Cells[i]) {
-				cell.fallback = b.Start + model.CellOffset(i, j)
-				cell.editCell = func(offset int) {
-					d.enterCell(d.position(b.Start), i, j, max(0, offset-cell.fallback))
-				}
-			}
-			for _, seg := range cell.Segments {
+			styles := segments(runs, b.Level, b.Checked)
+			for _, seg := range styles {
 				switch s := seg.(type) {
 				case *widget.TextSegment:
 					s.Style.Alignment = align
@@ -217,70 +234,85 @@ func (d *document) table(b markdown.Block) fyne.CanvasObject {
 					s.Alignment = align
 				}
 			}
-			bg := canvas.NewRectangle(color.White)
-			if i == 0 {
-				bg.FillColor = subtle
+			label := v.text(b, runs, styles)
+			if cell, ok := label.(*richBlock); ok && model != nil && i < len(model.Cells) && j < len(model.Cells[i]) {
+				cell.fallback = b.Start + model.CellOffset(i, j)
+				cell.editCell = func(offset int) {
+					d.enterCell(d.position(b.Start), i, j, max(0, offset-cell.fallback))
+				}
 			}
-			line.Add(container.NewStack(bg, minimum(110, 32, inset(1, 1, 3, 3, cell))))
+			bg := canvas.NewRectangle(colors.paper)
+			if i == 0 {
+				bg.FillColor = colors.subtle
+			}
+			line.Add(container.NewStack(bg, minimum(110, 32, inset(1, 1, 3, 3, label))))
 		}
 	}
-	scroll := container.NewHScroll(container.NewStack(canvas.NewRectangle(divider), inset(1, 1, 1, 1, grid)))
+	scroll := container.NewHScroll(container.NewStack(canvas.NewRectangle(colors.divider), inset(1, 1, 1, 1, grid)))
 	if active != nil {
 		active.scroll = scroll
 	}
-	return d.withPageWheel(scroll, scroll)
+	return v.withPageWheel(scroll, scroll)
 }
 
-func (d *document) taskRow(block markdown.Block, label fyne.CanvasObject) fyne.CanvasObject {
+func (v *blockView) taskRow(block markdown.Block, label fyne.CanvasObject) fyne.CanvasObject {
 	check := widget.NewCheck("", nil)
 	check.SetChecked(block.Checked)
-	check.OnChanged = func(checked bool) {
-		d.toggle(block.Offset, checked)
-		// Refresh only this label. Keep the underlying runs unchanged so
-		// unchecking still shows any explicit Markdown strikethrough.
-		if text, ok := label.(*richBlock); ok {
-			text.Segments = segments(text.runs, block.Level, checked)
-			text.Refresh()
+	if v.editor == nil {
+		check.Disable()
+	} else {
+		check.OnChanged = func(checked bool) {
+			v.editor.toggle(block.Offset, checked)
+			// Refresh only this label. Keep the underlying runs unchanged so
+			// unchecking still shows any explicit Markdown strikethrough.
+			if text, ok := label.(*richBlock); ok {
+				text.Segments = segments(text.runs, block.Level, checked)
+				text.Refresh()
+			}
 		}
 	}
 	row := container.NewBorder(nil, nil, container.NewVBox(check), nil, label)
 	return inset(0, 0, 18*float32(block.Depth), 0, row)
 }
 
-func (d *document) itemRow(block markdown.Block, label fyne.CanvasObject) fyne.CanvasObject {
+func (v *blockView) itemRow(block markdown.Block, label fyne.CanvasObject) fyne.CanvasObject {
 	row := container.NewBorder(nil, nil, container.NewVBox(widget.NewLabel(block.Marker)), nil, label)
 	return inset(1, 3, 18*float32(block.Depth), 0, row)
 }
 
-func (d *document) renderBlock(block markdown.Block) fyne.CanvasObject {
+func (v *blockView) renderBlock(block markdown.Block) fyne.CanvasObject {
 	var content fyne.CanvasObject
 	top, bottom := float32(1), float32(3)
 	switch block.Kind {
 	case "image", "mermaid":
-		return d.newPicture(block)
+		return v.newPicture(block)
 	case "heading":
 		top = 9
-		content = d.rich(block, block.Runs)
+		content = v.rich(block, block.Runs)
 	case "table":
-		content = d.table(block)
+		content = v.table(block)
 		bottom = 9
 	case "rule":
 		content = inset(5, 5, 0, 0, widget.NewSeparator())
 	case "code":
-		content = container.NewStack(canvas.NewRectangle(subtle), container.NewPadded(d.rich(block, block.Runs)))
+		content = container.NewStack(canvas.NewRectangle(colors.subtle), container.NewPadded(v.rich(block, block.Runs)))
 	case "task":
-		content = d.taskRow(block, d.rich(block, block.Runs))
+		content = v.taskRow(block, v.rich(block, block.Runs))
 		top, bottom, block.Depth = 0, 0, 0
 	case "item":
-		return d.itemRow(block, d.rich(block, block.Runs))
+		return v.itemRow(block, v.rich(block, block.Runs))
 	case "quote":
-		line := canvas.NewRectangle(divider)
+		line := canvas.NewRectangle(colors.divider)
 		line.SetMinSize(fyne.NewSize(3, 0))
-		content = container.NewBorder(nil, nil, line, nil, d.rich(block, block.Runs))
+		content = container.NewBorder(nil, nil, line, nil, v.rich(block, block.Runs))
 	default:
-		content = d.rich(block, block.Runs)
+		content = v.rich(block, block.Runs)
 	}
-	area := &clickArea{content: inset(top, bottom, 18*float32(block.Depth), 0, content), click: func(fyne.Position) { d.edit(block.Start) }}
+	content = inset(top, bottom, 18*float32(block.Depth), 0, content)
+	if v.editor == nil {
+		return content
+	}
+	area := &clickArea{content: content, click: func(fyne.Position) { v.editor.edit(block.Start) }}
 	area.ExtendBaseWidget(area)
 	return area
 }
