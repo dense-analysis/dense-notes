@@ -1,26 +1,62 @@
 name: Native clients
-on: [push, pull_request, workflow_dispatch]
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
 permissions:
   contents: read
 
 jobs:
+  validate:
+    runs-on: ubuntu-latest
+    outputs:
+      desktop: ${{ steps.targets.outputs.desktop }}
+      android: ${{ steps.targets.outputs.android }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-go
+        with:
+          target: validate
+      - name: Check documentation, release metadata and Go dependencies
+        run: make ci-validate
+      - name: Select affected clients
+        id: targets
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: sh packaging/ci-targets.sh >> "$GITHUB_OUTPUT"
+
   desktop:
+    needs: validate
+    if: needs.validate.outputs.desktop == 'true'
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        include:
+          - os: ubuntu-latest
+            target: linux
+          - os: windows-latest
+            target: windows
+          - os: macos-latest
+            target: macos
+    name: desktop (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    # A docs-only push must not cancel a build that still needs to finish.
+    concurrency:
+      group: native-${{ github.ref }}-${{ matrix.target }}
+      cancel-in-progress: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           lfs: true
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - uses: ./.github/actions/setup-go
         with:
-          go-version-file: go.mod
-          cache-dependency-path: |
-            go.mod
-            go.sum
+          target: ${{ matrix.target }}
       - name: Install Linux display and packaging tools
         if: runner.os == 'Linux'
         run: |
@@ -28,82 +64,60 @@ jobs:
           sudo apt-get install -y libgl1-mesa-dev xorg-dev libwayland-dev \
             libxkbcommon-dev xvfb xclip curl squashfs-tools desktop-file-utils \
             weston xdotool wl-clipboard dbus-daemon
-      - name: Check Markdown line lengths
-        if: runner.os == 'Linux'
-        run: make docs-check
-      - name: Check release version metadata
-        shell: bash
-        run: bash packaging/check-release.sh
-      - name: Verify Go dependency files
-        if: runner.os == 'Linux'
-        run: go mod tidy -diff
-      - name: Check native Go code
-        run: go test -count=1 ./...
-      - name: Build Linux packages and test desktop SSH
-        if: runner.os == 'Linux'
-        run: |
-          xvfb-run -a make desktop-check install appimage \
-            PREFIX=/usr DESTDIR="$RUNNER_TEMP/linux-install"
-      - name: Verify Linux installation and AppImage
-        if: runner.os == 'Linux'
-        run: |
-          stage="$RUNNER_TEMP/linux-install"
-          cmp out/dense-notes "$stage/usr/bin/dense-notes"
-          desktop-file-validate "$stage/usr/share/applications/app.densenotes.desktop"
-          sh packaging/check-wayland.sh
-          image="$PWD/out/DenseNotes-$(uname -m).AppImage"
-          (cd "$stage" && "$image" --appimage-extract)
-          app="$stage/squashfs-root"
-          desktop-file-validate "$app/app.densenotes.desktop"
-          test -x "$app/AppRun"
-          test -s "$app/.DirIcon"
-          cmp packages/icons/logo.svg "$app/app.densenotes.svg"
-          cmp out/dense-notes "$app/AppRun"
-          DENSE_TEST_DESKTOP="$app/AppRun" xvfb-run -a \
-            go test -count=1 -v -run TestDesktopRoundTrip ./packages/notebook
-      - name: Build and verify the signed macOS bundle
-        if: runner.os == 'macOS'
-        run: |
-          make macos
-          codesign --verify --strict --verbose=2 "out/Dense Notes.app"
-      - name: Test the macOS desktop client over SSH without a GPU
-        if: runner.os == 'macOS'
-        run: |
-          go test -c -tags ci -o out/dense-notes-headless ./cmd/dense-notes
-          DENSE_TEST_DESKTOP="$PWD/out/dense-notes-headless" \
-            go test -count=1 -v -run '^TestDesktopRoundTrip$' ./packages/notebook
-      - name: Build Windows application
+      - name: Prepare Windows build tools and Mesa destination
         if: runner.os == 'Windows'
-        shell: pwsh
-        run: go run ./packaging/desktop -o out/dense-notes.exe
-      - name: Provide software OpenGL on the Windows runner
+        shell: bash
+        run: |
+          command -v make || choco install make -y --no-progress
+          mkdir -p out
+      - name: Provide software OpenGL on Windows
         if: runner.os == 'Windows'
         uses: f3d-app/install-mesa-windows-action@b78081f8331c5d49d71b221ca13a25fd97dac165
         with:
           path: ${{ github.workspace }}/out
-      - name: Launch Windows application and test SSH
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $env:DENSE_TEST_DESKTOP = (Resolve-Path out/dense-notes.exe).Path
-          go test -count=1 -v -run TestDesktopRoundTrip ./packages/notebook
+      - name: Test Go, verify packaging and exercise desktop SSH
+        shell: bash
+        run: make -j2 ci-${{ matrix.target }}
 
   android:
+    needs: validate
+    if: needs.validate.outputs.android == 'true'
     runs-on: ubuntu-latest
+    env:
+      ANDROID_BINDING: packages/mobile/android/app/libs/notebook.aar
+    concurrency:
+      group: native-${{ github.ref }}-android
+      cancel-in-progress: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           lfs: true
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - uses: ./.github/actions/setup-go
+        id: go
         with:
-          go-version-file: go.mod
-          # gomobile cross-compiles both Android architectures on Linux.
-          cache-dependency-path: |
-            go.mod
-            go.sum
-            .github/actions/setup-android/action.yml
+          target: android
       - uses: ./.github/actions/setup-android
+      - name: Restore the Android Go library for these exact inputs
+        id: binding
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ${{ env.ANDROID_BINDING }}
+          key: >-
+            notebook-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-${{
+              hashFiles('go.mod', 'go.sum', 'Makefile', '.github/actions/setup-android/action.yml',
+                        'LICENSE', 'NOTICE', '*.go', 'packages/**',
+                        '!packages/mobile/android/**', '!packages/**/*_test.go') }}
+      - name: Build APKs and run lint before starting the emulator
+        env:
+          ANDROID_BIND_CACHE_HIT: ${{ steps.binding.outputs.cache-hit }}
+        run: make ci-android
+      - name: Cache the built library before running device tests
+        if: steps.binding.outputs.cache-hit != 'true' && steps.binding.outputs.cache-primary-key != ''
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ${{ env.ANDROID_BINDING }}
+          key: ${{ steps.binding.outputs.cache-primary-key }}
       - name: Enable KVM for the Android emulator
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
@@ -111,9 +125,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - name: Exercise Android views, local persistence, ZIP transfers and Git interoperability
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
-        env:
-          GRADLE_OPTS: -Dorg.gradle.caching=true
         with:
           api-level: 35
           arch: x86_64
-          script: make android-check
+          script: make android-test

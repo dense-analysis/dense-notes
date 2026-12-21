@@ -24,6 +24,8 @@ runs:
         ndk="$ANDROID_HOME/ndk/28.2.13676358"
         test -x "$ndk/ndk-build"
         echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
+        echo "GRADLE_OPTS=${GRADLE_OPTS:-} -Dorg.gradle.caching=true" >> "$GITHUB_ENV"
+    # One cache owns the wrapper distribution, dependencies and task outputs.
     - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
       with:
         cache-provider: basic

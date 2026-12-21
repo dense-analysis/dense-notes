@@ -4,6 +4,32 @@ This page records which checks ran for each Dense Notes build and how
 to repeat the checks. See [Build Dense Notes](build.md) for the required
 tools and [How Dense Notes works](implementation.md) for the source history.
 
+## Native CI timings
+
+On December 21, 2026 we tested the [parallel jobs](#native-ci) locally.
+Actionlint, ShellCheck and `make ci-validate` passed. A temporary Git
+repository covered 12 selection cases, including multi-commit pushes,
+renames, the embedded welcome note and missing history.
+
+- With warm Go caches the previous Linux tests and packaging took 72.2
+  seconds. `make -j2 ci-linux` took 48.8 seconds. Both runs passed the
+  Go suite, installation and AppImage checks, two SSH round trips and
+  the Weston resize and clipboard tests. A separate headless SSH check
+  passed using the saved test executables. The desktop and notebook
+  test executables cross-compiled for Windows x64 and Apple silicon.
+- With the Gradle distribution and dependencies already downloaded,
+  `make ci-android` took 213 seconds with empty Go and Gradle build
+  caches. Two clean checkouts with warm caches and fresh daemons took
+  40.6 seconds rebuilding the Go library and 23.9 seconds reusing it.
+  The libraries matched byte for byte. Both runs restored 35 of 71
+  Gradle tasks and produced debug and instrumentation APKs. Lint found
+  12 warnings and no errors.
+
+These are single local runs with other builds sharing the machine.
+They exclude runner setup, cache transfers and emulator time. We did
+not run the new workflow on GitHub or execute the Windows or macOS jobs
+on their native systems.
+
 ## SSH test cleanup
 
 On December 21, 2026 Git traces showed pack commands accessing a deleted
@@ -861,8 +887,8 @@ constitute an independent security audit.
 ## Version tag builds
 
 For the [release workflow](releases.md), run the following from the
-repository root. The metadata check uses temporary copies and also runs
-on the Linux, Windows and Mac jobs in the native workflow.
+repository root. The metadata check uses temporary copies. Native CI
+runs it once during validation.
 
 ```sh
 bash packaging/check-release.sh
@@ -1042,7 +1068,7 @@ make docs-check
 
 The check prints the file, line number and text of any Markdown line over
 80 characters. It checks tracked and untracked source files and respects
-Git exclusions. Linux CI runs the same check. Reflow prose at spaces and
+Git exclusions. CI runs the same check. Reflow prose at spaces and
 use reference links when a long inline URL would exceed the limit.
 Check changed links and keep code examples usable when wrapping them.
 
@@ -1153,21 +1179,57 @@ uses `adb reverse` to reach the disposable SSH repository.
 
 ### Native CI
 
-The [workflow](../.github/workflows/native.yml) defines separate Linux,
-Windows, macOS and Android jobs. The Windows runner uses software OpenGL.
-The Android job uses an API 35 emulator. The [release workflow][release]
-uses the same [Android setup][setup] to install Java 21, command-line
-tools, platform tools, API 36, build tools and the NDK. If setup fails,
-check the package names and paths there before changing the Gradle build.
+The [workflow](../.github/workflows/native.yml) runs `make ci-validate`
+once for Markdown, release metadata and Go module consistency. It then
+starts the affected platforms in parallel. A new build cancels an older
+build for the same platform and Git ref.
 
-`actions/setup-go` caches Go modules and compiled packages by platform,
-toolchain, `go.mod` and `go.sum`. Android also includes its setup action
-in the key so its cross-compiled packages have a separate cache on Linux.
-`gradle/actions/setup-gradle` validates the wrapper and caches Gradle
-dependencies, the wrapper distribution and local build cache. Only the
-default branch writes the Gradle cache. Release jobs restore it before
-the version stamp changes the Gradle file. Emulator data, signing keys
-and output directories stay outside these caches.
+The [selection script](../packaging/ci-targets.sh) checks the whole push
+or pull request. Edits confined to `docs/`, `README.md` or `AGENTS.md`
+need only validation. Changes under `cmd/dense-notes/` need the desktops
+and changes under `packages/mobile/android/` need Android. Other paths,
+including the shared Go code and embedded welcome note, require both.
+Missing history and manual runs select all platforms. To repeat all
+checks, use **Actions → Native clients → Run workflow** on the branch.
+
+Use the matching target on each system to reproduce the build.
+
+| Runner | Command | Integration checks |
+| --- | --- | --- |
+| Ubuntu | `make -j2 ci-linux` | Install, AppImage, Weston and SSH |
+| Windows | `make -j2 ci-windows` | Packaged EXE with Mesa and SSH |
+| macOS | `make -j2 ci-macos` | Ad hoc signature and headless SSH |
+| Android | `make ci-android` | Build both APKs and run lint |
+
+Desktop jobs overlap Go tests with packaging. Tests use Fyne's in-memory
+driver and run on every selected platform, even on a cache hit. Each
+package still builds the native window driver. Windows and macOS reuse
+the test executables from `out/ci-tests/` for the SSH check.
+
+Android runs `make android-test` on the API 35 emulator after the build.
+Locally, `make android-check` builds and tests in one command. Native CI
+and the [release workflow][release] use the same [Android setup][setup]
+for Java 21, command-line tools, platform tools, API 36, build tools
+and the NDK. Check those paths first if SDK setup fails.
+
+#### Build caches
+
+The [Go setup](../.github/actions/setup-go/action.yml) caches modules and
+compiled packages by platform, Go version and module files. Validation,
+Linux desktop and Android use separate keys. The Android job can reuse
+`notebook.aar` only for an exact match of the Go version, source, embedded
+files, build recipe and Android setup. CI saves it after a successful
+build and lint check, before the emulator starts. A failed device test
+still fails the job. Releases rebuild the library after version stamping.
+
+The Gradle action validates the wrapper and caches its distribution,
+dependencies, transforms and local build cache. Only the default branch
+writes that cache. Releases restore it before stamping the Gradle file.
+A change to the build files or wrapper can require fresh downloads.
+Emulator data, signing keys and APKs stay out of the caches.
+
+If a cache is damaged, delete the affected entry under **Actions →
+Caches** and rerun the job on the default branch to populate it again.
 
 [release]: ../.github/workflows/release.yml
 [setup]: ../.github/actions/setup-android/action.yml

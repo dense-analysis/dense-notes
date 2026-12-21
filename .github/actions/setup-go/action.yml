@@ -1,0 +1,29 @@
+name: Set up Go
+description: Restore Go modules and compiled packages for this build
+inputs:
+  target:
+    description: Desktop platform, android or validate
+    required: true
+  release:
+    description: Use the latest Go patch release for distribution
+    default: 'false'
+outputs:
+  version:
+    description: Installed Go version
+    value: ${{ steps.go.outputs.go-version }}
+runs:
+  using: composite
+  steps:
+    - id: go
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version-file: ${{ inputs.release != 'true' && 'go.mod' || '' }}
+        go-version: ${{ inputs.release == 'true' && '1.26.x' || '' }}
+        check-latest: ${{ inputs.release }}
+        # Validation only downloads modules. Desktop and Android compile
+        # different packages on Linux and need distinct build caches.
+        cache-dependency-path: |
+          go.mod
+          go.sum
+          ${{ inputs.target == 'validate' && '.github/actions/setup-go/action.yml' || 'Makefile' }}
+          ${{ inputs.target == 'android' && '.github/actions/setup-android/action.yml' || '' }}

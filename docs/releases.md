@@ -96,7 +96,9 @@ architectures. The same environment variables work with
 Restrict release tags and changes to the workflow to trusted maintainers.
 Tagged code runs with access to the configured signing secrets. Check the
 [native client tests](../.github/workflows/native.yml) before tagging.
-Those tests run independently of publication.
+To test every platform on a release candidate, run **Native clients**
+manually on its branch. A version tag starts only the release workflow.
+Publication does not wait for a branch run to pass.
 
 Five parallel jobs build in temporary checkouts. The tag sets the offline
 notice, Android version name and numeric Mac version. The Android version

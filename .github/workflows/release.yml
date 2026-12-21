@@ -48,14 +48,10 @@ jobs:
           version=$(bash packaging/stamp-release.sh "$GITHUB_REF_NAME" "$GITHUB_RUN_NUMBER")
           echo "ASSET_PREFIX=DenseNotes-$version" >> "$GITHUB_ENV"
           mkdir -p out/release
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - uses: ./.github/actions/setup-go
         with:
-          go-version: '1.26.x'
-          check-latest: true
-          cache-dependency-path: |
-            go.mod
-            go.sum
-            ${{ matrix.target == 'android' && '.github/actions/setup-android/action.yml' || '' }}
+          target: ${{ matrix.target }}
+          release: 'true'
 
       - name: Build Linux AppImage
         if: startsWith(matrix.target, 'linux-')
@@ -99,7 +95,6 @@ jobs:
       - name: Build and verify Android APK
         if: matrix.target == 'android'
         env:
-          GRADLE_OPTS: -Dorg.gradle.caching=true
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
