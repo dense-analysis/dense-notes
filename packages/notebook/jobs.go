@@ -140,7 +140,7 @@ func (b *Book) Close() {
 	}
 	b.closed = true
 	b.password.Destroy()
-	b.password, b.notes = nil, nil
+	b.password, b.notes, b.history = nil, nil, nil
 	b.vault, b.remote, b.gitCache = nil, nil, nil
 	close(b.git.stop)
 	close(b.drive.stop)

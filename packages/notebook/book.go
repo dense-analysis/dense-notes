@@ -60,6 +60,7 @@ type Book struct {
 	dir           string
 	settings      Settings
 	notes         map[string]Note
+	history       map[string]*timeline
 	version       int64
 	git, drive    *job
 	unlock        func() error
@@ -272,6 +273,10 @@ func conflict(n Note) Note {
 func (b *Book) Save(n Note) (Note, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	return b.save(n, false)
+}
+
+func (b *Book) save(n Note, restore bool) (Note, error) {
 	if b.closed {
 		return n, errClosed
 	}
@@ -283,6 +288,9 @@ func (b *Book) Save(n Note) (Note, error) {
 	n.ConflictOf = old.ConflictOf
 	if old.Updated != n.Updated || old.Revision != n.Revision {
 		n = conflict(n)
+	}
+	if err := b.checkpoint(old, n, restore); err != nil {
+		return n, err
 	}
 	now := time.Now().UnixMilli()
 	n.Updated = max(n.Updated+1, now)
@@ -300,6 +308,9 @@ func (b *Book) Save(n Note) (Note, error) {
 	b.git.notify(false)
 	b.drive.notify(false)
 	n.Revision = b.notes[n.ID].Revision
+	if t := b.history[n.ID]; t != nil {
+		t.head = n.Revision
+	}
 	n.HasConflict = b.hasConflict(n)
 	return n, nil
 }
@@ -307,6 +318,9 @@ func (b *Book) Save(n Note) (Note, error) {
 func (b *Book) remove(id string) error {
 	if !validID(id) {
 		return errors.New("invalid note ID")
+	}
+	if err := b.removeHistory(id); err != nil {
+		return err
 	}
 	if err := os.Remove(filepath.Join(b.Folder(), id+".md")); err != nil {
 		return err

@@ -77,6 +77,9 @@ func (b *Book) Resolve(versions []Note, keep []string) error {
 			if selected[n.ID] != retain {
 				continue
 			}
+			if err := b.remember(n); err != nil {
+				return err
+			}
 			n.ConflictOf = ""
 			n.Trashed = !retain
 			n.TrashedAt = 0
