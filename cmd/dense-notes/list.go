@@ -94,6 +94,17 @@ func (ui *notesWindow) noteList() *fyne.Container {
 		if ui.loading || i >= len(ui.notes) || !ui.retrySave() {
 			return
 		}
+		// The list is normally polled once per second. A fast round trip
+		// between notes must reopen the saved revision and its undo stack.
+		if ui.version != ui.book.Status().Version {
+			id := ui.notes[i].ID
+			ui.refresh(false)
+			i = slices.IndexFunc(ui.notes, func(n notebook.Note) bool { return n.ID == id })
+			if i < 0 {
+				return
+			}
+			ui.updateList(i, false)
+		}
 		if ui.notes[i].ID != ui.selected.ID {
 			ui.showNote(ui.notes[i])
 		}
@@ -314,4 +325,5 @@ func (r *noteRow) update(n notebook.Note, active bool) {
 	r.meta.Truncation = fyne.TextTruncateOff
 	r.meta.SetText(date)
 	r.setTags(n.Tags)
+	r.Refresh()
 }

@@ -24,7 +24,7 @@ func (ui *notesWindow) updateConflict() {
 }
 
 // Keep the choice visible as the user scrolls through the full Markdown.
-func conflictPreview(n notebook.Note, keep *widget.Check) fyne.CanvasObject {
+func versionPreview(n notebook.Note) fyne.CanvasObject {
 	info := []string{time.UnixMilli(n.Updated).Format("Jan 2, 2006  15:04:05")}
 	if n.Pinned {
 		info = append(info, "Pinned")
@@ -49,7 +49,7 @@ func conflictPreview(n notebook.Note, keep *widget.Check) fyne.CanvasObject {
 		body.SetText("(Empty)")
 	}
 	content.Add(body)
-	return container.NewBorder(keep, nil, nil, nil, container.NewVScroll(content))
+	return container.NewVScroll(content)
 }
 
 func (ui *notesWindow) resolveConflict() {
@@ -102,7 +102,7 @@ func (ui *notesWindow) resolveConflict() {
 			label += "  (current)"
 		}
 		checks[i] = widget.NewCheck(label, update)
-		preview := conflictPreview(n, checks[i])
+		preview := container.NewBorder(checks[i], nil, nil, nil, versionPreview(n))
 		columns.Add(minimum(columnWidth, 0, inset(0, 0, 6, 8, preview)))
 	}
 	checks[0].SetChecked(true)

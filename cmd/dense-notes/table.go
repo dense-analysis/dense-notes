@@ -55,7 +55,8 @@ func (c *tableCell) reveal(active fyne.CanvasObject) {
 }
 
 func (d *document) tableToolbar() *fyne.Container {
-	remove := button("Remove", "arrow-down", nil)
+	remove := widget.NewButton("Remove", nil)
+	remove.Importance = widget.LowImportance
 	remove.OnTapped = func() {
 		c := d.cell
 		if c == nil {
@@ -70,7 +71,7 @@ func (d *document) tableToolbar() *fyne.Container {
 	return buttonRow(
 		button("Row", "add", func() { d.editTable("addRow") }),
 		button("Column", "add", func() { d.editTable("addColumn") }),
-		remove, widget.NewSeparator(), widget.NewButton("Done", d.leaveTable))
+		remove, widget.NewButton("Done", d.leaveTable))
 }
 
 func (d *document) leaveTable() {

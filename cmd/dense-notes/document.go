@@ -45,19 +45,15 @@ type document struct {
 	source, loading       bool
 	gap                   string // Deferred line breaks before the tail insertion point.
 	from, to, originalEnd int
-	undoStack, redoStack  []change
-	lastEdit              time.Time
+	editHistory
+	recent   []savedEdits
+	fields   noteFields
+	lastEdit time.Time
 }
 
 type renderedBlock struct {
 	block markdown.Block
 	view  fyne.CanvasObject
-}
-
-type change struct {
-	at        int
-	old, next string
-	rendered  bool
 }
 
 // The end of a note can scroll several lines above the status bar. Keep
@@ -103,7 +99,6 @@ func newDocument(ui *notesWindow) *document {
 
 func (d *document) reset() {
 	d.dragAnchor = nil
-	d.undoStack, d.redoStack = nil, nil
 	d.rendered = nil
 	d.lastEdit = time.Time{}
 	if d.source {
@@ -541,85 +536,6 @@ func (d *document) reveal() {
 	if top != d.scroll.Offset.Y {
 		d.scroll.ScrollToOffset(fyne.NewPos(0, max(0, top)))
 	}
-}
-
-// Keep a compact undo history across block changes, checkbox taps and
-// source toggles. Switching the native entry's text clears its private undo.
-func (d *document) record(next string, rendered bool) {
-	text := d.ui.selected.Text
-	if next == text {
-		return
-	}
-	start := 0
-	for start < len(text) && start < len(next) && text[start] == next[start] {
-		start++
-	}
-	for start > 0 && start < len(text) && !utf8.RuneStart(text[start]) {
-		start--
-	}
-	a, b := len(text), len(next)
-	for a > start && b > start && text[a-1] == next[b-1] {
-		a--
-		b--
-	}
-	for a < len(text) && !utf8.RuneStart(text[a]) {
-		a++
-		b++
-	}
-	c := change{at: start, old: strings.Clone(text[start:a]), next: strings.Clone(next[start:b]), rendered: rendered}
-	merged := false
-	if n := len(d.undoStack); n > 0 && time.Since(d.lastEdit) < 750*time.Millisecond && c.old == "" && utf8.RuneCountInString(c.next) == 1 && c.next != "\n" {
-		last := &d.undoStack[n-1]
-		if last.next != "" && last.at+len(last.next) == start && !strings.Contains(last.next, "\n") {
-			last.next += c.next
-			merged = true
-		}
-	}
-	if !merged {
-		d.pushUndo(c)
-	}
-	d.lastEdit = time.Now()
-	d.redoStack = nil
-	d.store(next)
-}
-
-func (d *document) pushUndo(c change) {
-	if len(d.undoStack) >= 150 {
-		d.undoStack = d.undoStack[1:]
-	}
-	d.undoStack = append(d.undoStack, c)
-}
-
-func (d *document) store(text string) {
-	d.ui.selected.Text = text
-	d.ui.save()
-	d.ui.updateStats()
-}
-
-func (d *document) undo(redo bool) {
-	src, dst := &d.undoStack, &d.redoStack
-	if redo {
-		src, dst = dst, src
-	}
-	if len(*src) == 0 {
-		return
-	}
-	c := (*src)[len(*src)-1]
-	*src = (*src)[:len(*src)-1]
-	*dst = append(*dst, c)
-	if redo {
-		c.old, c.next = c.next, c.old
-	}
-	text := d.ui.selected.Text
-	d.store(text[:c.at] + c.old + text[c.at+len(c.next):])
-	d.lastEdit = time.Time{}
-	if c.rendered && !d.source {
-		d.place(len(d.ui.selected.Text), true)
-		return
-	}
-	pos := c.at + len(c.old)
-	d.place(pos, pos == len(d.ui.selected.Text) && strings.Contains(c.old, "\n"))
-	d.reveal()
 }
 
 func (d *document) finishBlock() {

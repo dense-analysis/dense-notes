@@ -21,7 +21,11 @@ func TestCompactNoteRow(t *testing.T) {
 	n.Text = "- [x] Read\n- [ ] Write\n- [ ] Pack\n\n```\n- [x] code\n```"
 	n.Updated = time.Date(2024, 3, 6, 12, 34, 0, 0, time.Local).UnixMilli()
 	r := newRow().(*noteRow)
+	r.Resize(fyne.NewSize(340, 64))
 	r.update(n, true)
+	if r.tags.Position().X < r.meta.MinSize().Width {
+		t.Fatal("tag chips overlap the date before the first resize")
+	}
 	if !r.ring.Visible() || r.progress.EndAngle != 120 || !strings.Contains(r.meta.Text, "Mar 6, 2024  12:34") {
 		t.Fatal("expected 1/3 progress and a local date and time", r.progress.EndAngle, r.meta.Text)
 	}

@@ -40,8 +40,11 @@ func (ui *notesWindow) tagEditor() fyne.CanvasObject {
 	ui.tags.OnSubmitted = func(string) { ui.commitTags() }
 	ui.tags.onBlur = ui.commitTags
 	ui.tags.OnChanged = func(s string) {
-		if !ui.loading && strings.HasSuffix(s, ",") {
-			ui.commitTags()
+		if !ui.loading && s != "" {
+			ui.draftingTag = true
+			if strings.HasSuffix(s, ",") {
+				ui.commitTags()
+			}
 		}
 	}
 	choose := button("", "arrow-down", nil)
@@ -65,6 +68,7 @@ func (ui *notesWindow) tagEditor() fyne.CanvasObject {
 }
 
 func (ui *notesWindow) commitTags() {
+	ui.draftingTag = false
 	if ui.loading || ui.tags.Text == "" || ui.selected.ID == "" {
 		return
 	}

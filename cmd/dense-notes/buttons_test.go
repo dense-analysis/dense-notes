@@ -32,7 +32,10 @@ func TestDesktopActionSpacing(t *testing.T) {
 		}
 		if last == nil || position(last).X+last.Size().Width > canvas.Size().Width-12 {
 			t.Errorf("toolbar exceeds the editor margin at %v", canvas.Size())
+		} else {
+			gap(last, ui.undoButton)
 		}
+		gap(ui.undoButton, ui.redoButton)
 	}
 	for _, size := range []fyne.Size{fyne.NewSize(1180, 760), fyne.NewSize(808, 510)} {
 		ui.w.Resize(size)

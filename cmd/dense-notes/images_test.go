@@ -118,6 +118,9 @@ func TestDropAndResizeImage(t *testing.T) {
 	}
 	test.Tap(p)
 	tapViewerButton(t, ui, "Remove from note")
+	if ui.w.Canvas().Overlays().Top() != nil {
+		t.Fatal("removing an image should dismiss the viewer immediately")
+	}
 	if ui.selected.Text != "Before\n\n- [ ] After" {
 		t.Fatal(ui.selected.Text)
 	}

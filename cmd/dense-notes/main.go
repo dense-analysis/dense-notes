@@ -121,11 +121,13 @@ type notesWindow struct {
 	details                                *syncDetails
 
 	pin, modeButton, more, resolve *widget.Button
+	undoButton, redoButton         *widget.Button
 	exportButton                   *widget.Button
 	unlockWarning                  string
 	doc                            *document
 	chips, tagBar                  *fyne.Container
 	tagScroll                      *container.Scroll
+	draftingTag                    bool
 }
 
 func newWindow(w fyne.Window, b *notebook.Book) *notesWindow {
@@ -174,6 +176,13 @@ func (ui *notesWindow) bindShortcuts() {
 		ui.search.TypedShortcut(&fyne.ShortcutSelectAll{})
 	})
 	bind(fyne.KeyE, ui.toggleSource)
+	for _, shortcut := range []fyne.Shortcut{&fyne.ShortcutUndo{}, &fyne.ShortcutRedo{}, redoShortcut} {
+		ui.w.Canvas().AddShortcut(shortcut, func(s fyne.Shortcut) {
+			if ui.w.Canvas().Overlays().Top() == nil {
+				ui.doc.historyShortcut(s)
+			}
+		})
+	}
 }
 
 func (ui *notesWindow) poll() {
@@ -276,6 +285,8 @@ func (ui *notesWindow) save() {
 	if ui.loading || ui.selected.ID == "" {
 		return
 	}
+	ui.doc.recordFields()
+	ui.doc.updateHistoryButtons()
 	next, err := ui.book.Save(ui.selected)
 	ui.saveErr = err
 	if err != nil {
@@ -284,6 +295,7 @@ func (ui *notesWindow) save() {
 		return
 	}
 	if next.ID != ui.selected.ID {
+		ui.doc.fields = fieldsOf(next)
 		ui.loading = true
 		ui.title.SetText(next.Title)
 		ui.loading = false

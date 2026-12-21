@@ -18,7 +18,7 @@ import (
 )
 
 type input struct {
-	commands *fyne.ShortcutHandler
+	ui *notesWindow
 	widget.Entry
 	doc     *document
 	onBlur  func()
@@ -41,7 +41,10 @@ func (p pasteText) Content() string { return p.text }
 
 func (e *input) TypedShortcut(shortcut fyne.Shortcut) {
 	// Fyne routes shortcuts to either the focused entry or the canvas.
-	e.commands.TypedShortcut(shortcut)
+	if d := e.noteHistory(); d != nil && d.historyShortcut(shortcut) {
+		return
+	}
+	e.ui.commands.TypedShortcut(shortcut)
 	if e.doc != nil {
 		if s, ok := shortcut.(*desktop.CustomShortcut); ok && s.Modifier == fyne.KeyModifierShortcutDefault {
 			switch s.KeyName {
@@ -60,12 +63,6 @@ func (e *input) TypedShortcut(shortcut fyne.Shortcut) {
 		case *fyne.ShortcutCut:
 			e.doc.copySelection(s.Clipboard, true)
 			return
-		case *fyne.ShortcutUndo:
-			e.doc.undo(false)
-			return
-		case *fyne.ShortcutRedo:
-			e.doc.undo(true)
-			return
 		case *fyne.ShortcutSelectAll:
 			e.anchor = 0
 			if !e.doc.source && e.doc.cell == nil {
@@ -76,6 +73,10 @@ func (e *input) TypedShortcut(shortcut fyne.Shortcut) {
 	}
 	paste, ok := shortcut.(*fyne.ShortcutPaste)
 	if !ok || !e.MultiLine {
+		if ok && e == e.ui.title {
+			e.ui.doc.lastEdit = time.Time{}
+			defer func() { e.ui.doc.lastEdit = time.Time{} }()
+		}
 		e.Entry.TypedShortcut(shortcut)
 		return
 	}
@@ -131,7 +132,7 @@ func formattedLine(line string) bool {
 }
 
 func (ui *notesWindow) input() *input {
-	entry := &input{commands: &ui.commands}
+	entry := &input{ui: ui}
 	entry.Wrapping = fyne.TextWrap(fyne.TextTruncateClip)
 	entry.ExtendBaseWidget(entry)
 	return entry
@@ -156,9 +157,7 @@ func (ui *notesWindow) noteEditor() fyne.CanvasObject {
 		ui.selected.Pinned = !ui.selected.Pinned
 		ui.save()
 		ui.updatePin()
-		if ui.saveErr == nil {
-			ui.refresh(false)
-		}
+		ui.refreshAfterEdit()
 	})
 	ui.modeButton = button("Markdown", "code", ui.toggleSource)
 	ui.more = button("", "more", func() {
@@ -171,8 +170,9 @@ func (ui *notesWindow) noteEditor() fyne.CanvasObject {
 	ui.resolve = button("Resolve conflict", "warning", ui.resolveConflict)
 	ui.resolve.Importance = widget.HighImportance
 	ui.resolve.Hide()
+	tools := container.NewBorder(nil, nil, nil, trailingAction(ui.doc.historyButtons()), ui.doc.toolbar())
 	top := inset(buttonMargin, buttonGap-theme.Padding(), buttonMargin, buttonMargin,
-		container.New(layout.NewCustomPaddedVBoxLayout(buttonGap), title, tags, ui.doc.toolbar(), ui.resolve))
+		container.New(layout.NewCustomPaddedVBoxLayout(buttonGap), title, tags, tools, ui.resolve))
 	header := container.NewVBox(top, widget.NewSeparator())
 	ui.saved = lineCaption("Saved locally")
 	ui.stats = lineCaption("")
@@ -191,11 +191,19 @@ func (ui *notesWindow) showNote(n notebook.Note) {
 	if ui.selected.ID != n.ID && ui.doc.source {
 		ui.setSourceMode(false)
 	}
+	ui.doc.openHistory(ui.selected, n)
+	ui.loadNote(n)
+}
+
+func (ui *notesWindow) loadNote(n notebook.Note) {
 	// Fyne treats the CR as a separate character, allowing End and Enter
 	// to split a CRLF pair. Normalize the editor copy only. The revision
 	// still identifies the original bytes until the user actually edits.
 	n.Text = strings.ReplaceAll(n.Text, "\r\n", "\n")
 	ui.selected = n
+	ui.draftingTag = false
+	ui.doc.fields = fieldsOf(n)
+	ui.doc.updateHistoryButtons()
 	ui.updateConflict()
 	ui.saveErr = nil
 	if n.ID == "" {
@@ -288,6 +296,7 @@ func (ui *notesWindow) actions() *fyne.Menu {
 	menu := fyne.NewMenu("Note actions",
 		photo,
 		menuItem("Copy Markdown", "copy", func() { fyne.CurrentApp().Clipboard().SetContent(n.Text) }),
+		menuItem("Version history…", "history", ui.versionHistory),
 		menuItem("Duplicate", "notes", func() {
 			copied := notebook.New(n.Tags...)
 			copied.Title = n.Name() + " (copy)"
@@ -302,7 +311,7 @@ func (ui *notesWindow) actions() *fyne.Menu {
 	}
 	if n.Trashed {
 		menu.Items = append(menu.Items,
-			menuItem("Restore", "restore", func() { ui.selected.Trashed = false; ui.save(); ui.refreshAfterMove() }),
+			menuItem("Restore", "restore", func() { ui.selected.Trashed = false; ui.save(); ui.refreshAfterEdit() }),
 			menuItem("Delete permanently…", "trash", func() {
 				d := dialog.NewConfirm("Delete note permanently?", "This removes the note from your notebook and the next Git snapshot.", func(ok bool) {
 					if !ok {
@@ -312,6 +321,7 @@ func (ui *notesWindow) actions() *fyne.Menu {
 						dialog.ShowError(err, ui.w)
 						return
 					}
+					ui.doc.editHistory = editHistory{}
 					ui.refresh(true)
 				}, ui.w)
 				d.SetConfirmText("Delete")
@@ -325,26 +335,48 @@ func (ui *notesWindow) actions() *fyne.Menu {
 			label, symbol = "Unarchive", "unarchive"
 		}
 		menu.Items = append(menu.Items,
-			menuItem(label, symbol, func() { ui.selected.Archived = !n.Archived; ui.save(); ui.refreshAfterMove() }),
-			menuItem("Move to trash", "trash", func() { ui.selected.Trashed = true; ui.save(); ui.refreshAfterMove() }),
+			menuItem(label, symbol, func() { ui.selected.Archived = !n.Archived; ui.save(); ui.refreshAfterEdit() }),
+			menuItem("Move to trash", "trash", func() { ui.selected.Trashed = true; ui.save(); ui.refreshAfterEdit() }),
 		)
 	}
 	return menu
 }
 
-func (ui *notesWindow) refreshAfterMove() {
-	if ui.saveErr == nil {
-		ui.refresh(true)
+// Follow a note across Trash and Archive to keep Undo and Redo available
+// immediately, including after restoring a version with different metadata.
+func (ui *notesWindow) refreshAfterEdit() {
+	if ui.saveErr != nil {
+		return
 	}
+	switch {
+	case ui.selected.Trashed:
+		ui.view = "Trash"
+	case ui.selected.Archived:
+		ui.view = "Archived"
+	case ui.view == "Trash" || ui.view == "Archived":
+		ui.view = "All notes"
+	}
+	if ui.w.Canvas().Focused() != ui.title {
+		ui.focusBody()
+	}
+	ui.refresh(false)
+}
+
+// Leave search and unfinished tag input on the native entry's own undo stack.
+func (e *input) noteHistory() *document {
+	if e == e.ui.search || e == e.ui.tags && e.ui.draftingTag {
+		return nil
+	}
+	return e.ui.doc
 }
 
 // Use the document undo stack and selection for the context menu too.
 func (e *input) TappedSecondary(event *fyne.PointEvent) {
-	if e.doc == nil {
+	d := e.noteHistory()
+	if d == nil {
 		e.Entry.TappedSecondary(event)
 		return
 	}
-	d := e.doc
 	clipboard := fyne.CurrentApp().Clipboard()
 	menu := fyne.NewMenu("Edit")
 	add := func(label string, shortcut fyne.Shortcut, available bool) {
@@ -355,10 +387,10 @@ func (e *input) TappedSecondary(event *fyne.PointEvent) {
 	add("Undo", &fyne.ShortcutUndo{}, len(d.undoStack) > 0)
 	add("Redo", &fyne.ShortcutRedo{}, len(d.redoStack) > 0)
 	menu.Items = append(menu.Items, fyne.NewMenuItemSeparator())
-	selected := d.span != nil || e.SelectedText() != ""
+	selected := e.doc != nil && d.span != nil || e.SelectedText() != ""
 	add("Cut", &fyne.ShortcutCut{Clipboard: clipboard}, selected)
 	add("Copy", &fyne.ShortcutCopy{Clipboard: clipboard}, selected)
 	add("Paste", &fyne.ShortcutPaste{Clipboard: clipboard}, true)
-	add("Select all", &fyne.ShortcutSelectAll{}, d.ui.selected.Text != "")
+	add("Select all", &fyne.ShortcutSelectAll{}, e.Text != "" || e.doc != nil && d.ui.selected.Text != "")
 	widget.ShowPopUpMenuAtPosition(menu, d.ui.w.Canvas(), event.AbsolutePosition)
 }

@@ -26,7 +26,8 @@ func (d *document) retypeHeading(edit markdown.Edit) bool {
 	end := d.from + edit.End - 1
 	for n := len(d.undoStack); n > 0 && end > d.from; n-- {
 		last := d.undoStack[n-1]
-		if last.old != "" || last.at < d.from || last.at+len(last.next) != end || strings.Trim(last.next, "#") != "" {
+		if last.rendered || last.fields != nil || last.old != "" || last.at < d.from ||
+			last.at+len(last.next) != end || strings.Trim(last.next, "#") != "" {
 			break
 		}
 		d.undoStack = d.undoStack[:n-1]
