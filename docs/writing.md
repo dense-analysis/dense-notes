@@ -173,11 +173,13 @@ save the image to a file and use **Insert image**.
   On desktop, press Escape during a drag to cancel it.
 - Click or tap to enlarge a picture. Hold Ctrl and scroll over the image
   to zoom. Drag to pan. On Android the picture opens full screen. Pinch
-  or double-tap to zoom. Tap once to hide or show the buttons. Back or
-  the close icon returns to the note. Zoom leaves the note unchanged.
-- In the viewer, press Delete or use the remove action. The link disappears
-  immediately. Undo restores it. Other notes, saved versions, backups and
-  earlier commits can still contain the original.
+  or double-tap to zoom. Tap once to show or hide the bottom toolbar.
+  System Back returns to the note. Zoom leaves the note unchanged.
+- On Android, tap the bin or press Delete. Confirm **Remove from note**.
+  Cancel or Back keeps the picture. On desktop, Delete or the remove
+  action removes the link immediately. Undo restores it. Other notes,
+  saved versions, backups and earlier commits can still contain the
+  original.
 
 Use JPEG, PNG, GIF, WebP, BMP or TIFF files up to 20 MiB and 24 megapixels
 each. The app displays still previews and preserves the original bytes,
@@ -254,9 +256,10 @@ as a link using its description unless it is a local Dense Notes image.
 Drag over text on desktop, or hold Shift and click or use the arrow
 keys to extend the selection. On Android, press and hold a word, then
 adjust the selection handles. Delete, cut or type over selected text.
-Android handles work within one block or cell. Use **Select all** for
-the whole note or switch to **Markdown** to select parts of several
-paragraphs on Android.
+Android handles work within one block or cell. To select the entire
+note body, use **… → Select all** or **Select all** on the text menu.
+The note menu works even before you place the cursor. Use **Markdown**
+to select a range across several paragraphs on Android.
 
 **Formatted** copies HTML for rich text destinations, including emphasis,
 lists and tables. A selection containing a diagram embeds its drawing in

@@ -25,7 +25,7 @@ sharing workflow, converted icons for Android and added Dense Notes artwork.
 
 We replaced the web and mobile runtimes, account and subscription flows,
 storage and service integrations. The clients need no application server,
-local listener, HTTP sync API or Standard Notes account. They contain no
+HTTP sync API or Standard Notes account. They contain no
 Electron, React Native, WebView or JavaScript runtime. The supported systems
 are Linux, Windows, macOS and Android. The project has no iOS target.
 
@@ -174,8 +174,12 @@ handles IME text commits, Enter key pairs and keyboard actions. A long
 press in rendered text starts native selection in the matching field.
 Android's selection handles and copy menu belong to that field. The
 navigation drawer and fixed editor controls live in the secure activity.
-The image viewer has its own secure, full-screen window. Its controls
-overlay a centered image that scales uniformly in both axes.
+Select all is available from the note menu and the native text menu.
+A formatted selection covers the Markdown snapshot across blocks.
+The editor can offer Copy and Cut even if the focused field is empty.
+The image viewer has its own secure window with a centered, uniformly
+scaled image and a floating bin above the system navigation area. The
+confirmation sheet closes before Back can dismiss the viewer.
 
 ### Formatting, checklists and tables
 
@@ -352,7 +356,7 @@ Permanent deletion requires the current version of a trashed note.
 A trashed note records when it entered Trash. Expiry uses the later of
 that date and the last edit. Older files with no trash date receive a
 full grace period when first seen. The default is 30 days and the minimum
-is 10. The local policy runs when opening or configuring the notebook and
+is one day. The local policy runs when opening or configuring the notebook and
 on the Git worker timer, even with Git disabled. Expired files follow
 the same sync path as other permanent deletions.
 
@@ -547,26 +551,41 @@ upload can fall back to a normal encrypted Git blob.
 [The scheduler](../packages/notebook/jobs.go) runs separate Git and Drive
 workers with their own timers, signals and status messages. A local edit
 schedules both. A change received from Git also schedules a backup. Failed
-or stalled uploads leave the Git worker free to run.
+or stalled uploads leave the Git worker free to run. Each worker resets
+its polling deadline at completion, coalesces pending edits and backs off
+independently on failure. Edits made during a transfer schedule a new
+pass. See [sync timing](sync.md#when-updates-run).
 
 The backup worker writes a ZIP of encrypted notes and the vault header.
 It verifies each file against the snapshot before reusing its ciphertext.
 A concurrent edit triggers encryption of the captured version. The
-[desktop uploader](../packages/notebook/drive.go) separates devices
-with a random local identifier and updates a dated archive.
-[GNOME integration](../packages/notebook/drive_linux.go) lists accounts
-enabled for Google files. It asks the operating system for a short-lived
-token when backing up. The uploader finds this device's folder and ZIP
-by metadata and uses the [Drive upload API][up] over HTTPS. It
-rejects redirects and upload sessions on other hosts. The app stores no
-Google credentials and opens no local sign-in listener.
+[shared uploader](../packages/notebook/drive.go) separates installations
+with a random local identifier and updates a dated archive. It locates
+the folder and ZIP by metadata and uses the [Drive upload API][up] over
+HTTPS. It rejects redirects and upload sessions on other hosts.
 
-A Drive folder uses a temporary file and rename. The Drive client handles
-authentication and upload. On Windows and macOS the settings panel looks
-for common Google Drive locations. Android grants write access to one
-selected document and replaces its contents through the system
-provider. Neither client reads a backup into the sync process. See
-[manual recovery](sync.md#restore-a-zip-safely) for the restore procedure.
+[Desktop OAuth](../packages/notebook/drive_oauth.go) opens the system
+browser and uses PKCE and a random state. A temporary loopback listener
+on 127.0.0.1 accepts the sign-in callback only, with a three-minute
+deadline. It carries no note data. The client exchanges the code directly
+with Google. A local refresh grant is sealed with the notebook key and
+bound to its registration and random ID. It lives outside the notebook
+files, Git cache and backups. New account choices use separate grants
+until Settings is saved or cancelled.
+
+Android uses the system account chooser and the Google authenticator.
+Only the selected account's identifier hash enters settings. Silent
+token requests never start consent UI. On an expired token, the worker
+invalidates that token and retries once. Both sign-in paths request
+`drive.file` access. See [registration](build.md#google-drive-registration).
+
+The [GNOME integration](../packages/notebook/drive_linux.go) can also
+obtain a token from the OS. A local Drive folder uses a temporary file
+and rename. The desktop Drive client handles the upload. Android's
+optional document provider replaces one selected ZIP. Neither client
+reads a backup into the sync process. See [manual recovery][recover].
+
+[recover]: sync.md#restore-a-zip-safely
 
 ## Plaintext export
 

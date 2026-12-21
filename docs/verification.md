@@ -4,6 +4,51 @@ This page records which checks ran for each Dense Notes build and how
 to repeat the checks. See [Build Dense Notes](build.md) for the required
 tools and [How Dense Notes works](implementation.md) for the source history.
 
+## ZIP import, Google Drive, Git frequency and Android controls
+
+On December 21, 2026 we used disposable notebooks and test identities.
+
+- `make test`, `make docs-check` and the desktop, notebook and mobile
+  packages with `go test -tags ci -race -count=1` passed. The tests cover
+  restart, Markdown paste, rendering, Git over SSH, conflicting edits,
+  backup failures and the one-day Trash boundary. Retention still
+  defaults to 30 days. One day means a full 24 hours.
+- [ZIP tests](../packages/notebook/import_test.go) covered encrypted
+  storage, duplicate imports, collisions during Git image transfer,
+  edits during import, malformed archives and rollback. We imported
+  [the example](import.md#smallest-working-example), reopened it,
+  checked repeat import and re-exported it. Desktop tests verified
+  the copyable conversion prompt. We exercised the Linux file chooser.
+- [Worker tests](../packages/notebook/jobs_test.go) used a virtual
+  clock to count automatic runs during idle time, pauses, continuous
+  editing, retries, manual sync and a save during transfer. The SSH
+  round trip also ran with accelerated test timers.
+- [Desktop OAuth tests](../packages/notebook/drive_oauth_test.go)
+  used a real temporary loopback callback and fake Google responses.
+  They covered state and host rejection, PKCE, cancellation, restart,
+  token rotation and disconnect. An HTTPS test server checked creation
+  and replacement of encrypted Drive ZIPs. Android tests used fake
+  account responses and exercised the Go bridge, including token cleanup.
+  No live Google sign-in or upload ran. That requires a registered
+  build and a Google account. See [setup](build.md#google-drive-registration).
+- `xvfb-run -a make desktop-check` and `make wayland-check` passed.
+  The latter exercised the AppImage under Weston, including resize,
+  rich paste and Markdown copy. Windows x64 and both macOS architectures
+  cross-compiled on Linux. We did not run those binaries natively.
+- The Android debug and unsigned release APKs built. Debug lint found
+  no errors and 11 warnings about API levels and layout tooling. The
+  [Android SSH round trip](../packages/notebook/android_test.go) passed
+  on a software Android 9 emulator. Instrumentation exercised ZIP import,
+  the floating Select all command from a one-word paragraph, formatted
+  and Markdown copy, and cutting a whole table. It verified image zoom,
+  visible navigation, Back, cancel and confirmed image removal.
+- We inspected synthetic Android previews of the image controls and
+  conflict comparison. Tests checked stacked and side-by-side previews,
+  one-at-a-time navigation, independent scroll positions, 200% text
+  and the keep and cancel paths. These checks used a disposable profile.
+  Physical phones, vendor customizations and modern gesture navigation
+  remain unverified.
+
 ## Android editing and version history
 
 On December 20–21, 2026, we used temporary notebooks, SSH identities and
@@ -31,9 +76,9 @@ repositories for the following checks.
   Enter, continued typing, table focus, long press and copying in both
   modes. Android 10 also checked the two native handle windows. We
   checked the full-screen viewer's aspect ratio, double-tap zoom, pan,
-  recentering, close and immediate removal with a tap or Delete. We
-  exercised the drawer, Back, mode switch, pin and undo controls on a
-  disposable Android 9 profile.
+  recentering and the earlier immediate removal flow, since replaced
+  by the confirmation above. We exercised the drawer, Back, mode switch,
+  pin and undo controls on a disposable Android 9 profile.
 
 To repeat the device checks, run `make android-check` with a dedicated
 emulator selected through `ANDROID_SERIAL`. On Android 15 the emulator
@@ -785,7 +830,7 @@ the initial fork. The following checks cover the revised clients.
 - Go tests, race detection and vet passed. The editing tests cover cursor
   offsets in wrapped text and tables, source switching, tasks, undo, tag
   editing and reuse of formatted blocks across resize and typing. We
-  checked a 30-day default, the 10-day minimum, a legacy trash migration,
+  checked a 30-day default, the former 10-day minimum, Trash migration,
   deletion after expiry and an edit concurrent with deletion.
 - The SSH tests exercised first-use trust, established keys, explicit
   trust files, changed and revoked keys and failed writes to the local

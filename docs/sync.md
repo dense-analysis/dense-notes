@@ -125,10 +125,18 @@ the unlocked notebook to a fresh repository to publish its local copy.
 
 ### When updates run
 
-Both jobs run after unlock, when you save settings and on manual request.
-While the app runs, Git also checks every minute and after three seconds
-without an edit. Drive checks every ten minutes and after 15 seconds without
-an edit. Android can suspend this work until the app runs again.
+Local saves take effect immediately. After unlock the app checks both
+enabled destinations. Saving settings contacts the destination you changed.
+Changing Trash retention only schedules network work if notes expire.
+
+- Git checks for incoming changes every five minutes while idle. It waits
+  for a 12-second pause in editing, leaving at least 30 seconds after the
+  previous automatic run. Continuous edits get a turn after one minute.
+  An idle device can take up to five minutes to see another device's edits.
+- Drive checks every ten minutes and after 15 seconds without an edit.
+- After a failure, the affected worker retries after one minute, then two,
+  then four, up to its usual polling interval. Manual sync skips the wait.
+  Android can suspend background work until the app runs again.
 
 To run both enabled jobs now, use the sync button beside **Settings** on
 desktop, press Ctrl+S or ⌘S, or tap **Sync now** in the Android note list.
@@ -177,6 +185,11 @@ concurrent permanent deletion. You can keep writing offline.
    Dense Notes saves the choice locally and schedules sync. If a version
    changed during review, reopen the comparison before choosing again.
 
+On Android, the current version appears first. Scroll each preview
+independently. Wide screens show both side by side. In short windows
+you can use the arrows to compare one version at a time. The selection
+count includes versions off screen. Back cancels the review.
+
 If several devices choose different versions offline, sync brings their
 choices together for review. A version everyone discarded stays in Trash.
 If one device moves a note to Trash while another edits it, you can review
@@ -217,46 +230,61 @@ follow the [encrypted recovery instructions](#restore-a-zip-safely).
 
 ## Optional Google Drive backup
 
-Enable backup separately on each device. Drive failures leave editing and
-Git sync available. Dense Notes never reads notes back from Drive.
+Enable backup separately on each device. Direct backup creates a
+`Dense Notes` folder followed by eight characters unique to that
+installation. It updates `YYYY-MM-DD.zip` for the current day and leaves
+previous days in place. Check available Drive space periodically.
+
+Only encrypted snapshots go to Drive. The app checks folder and file
+metadata and never downloads notes from Drive. Use Git for two-way sync.
+Drive failures leave editing and Git sync available.
 
 ### Desktop
 
-Open **Settings → Connect Google Drive**. Use the option for your system.
+1. Open **Settings → Connect Google Drive → Sign in with Google**.
+2. Choose a Google account in your browser and approve access. Return
+   to Dense Notes and choose **Save settings**.
+3. Look for **Updated** and the new dated ZIP in Drive. Subsequent
+   uploads can renew access without opening a browser.
 
-- **Linux with [GNOME Online Accounts][goa]**. Select **Sign in to Google**
-  if offered. Enable **Files** for your account and return to Dense Notes.
-  Select **Refresh** and choose the Google account. The system handles
-  consent and password entry. Dense Notes requests an access token from
-  the system when uploading and stores only the account ID.
-- **Windows and macOS**. Choose **Get Drive for desktop** if necessary.
-  Sign in to [Google Drive for desktop][drive], return to Dense Notes,
-  select **Refresh** and choose **My Drive**.
+**Other options** leads to system accounts and folders. Builds without
+[a Google desktop registration](build.md#google-drive-registration) open
+these options directly.
+
+- **Linux with [GNOME Online Accounts][goa]**. Choose **Sign in to Google**
+  if offered. Enable **Files** for your account, return to Dense Notes,
+  select **Refresh**, choose the account and save.
+- **Windows and macOS**. Sign in to [Google Drive for desktop][drive].
+  Select **Refresh**, choose **My Drive** and save.
 - **Any desktop with a mounted or synced Drive**. Select **Choose Drive
-  folder** and pick a folder inside Google Drive. Use this option if
+  folder** and choose a folder inside Google Drive. This also works when
   Online Accounts lacks **Files**, as on [some Linux systems][linux].
-  An ordinary local folder only creates local copies. On systems without
-  Google file access, a Drive mount or folder provider is required.
-
-Choose **Save settings**. Look in Drive for a folder named `Dense Notes`
-followed by eight characters unique to this notebook. Each backup updates
-`YYYY-MM-DD.zip` for the current day. Previous days remain in Drive.
-With a synced folder, **Updated** confirms the local write. Check Drive
-for the completed upload. To disable backup, select **Turn off** and save.
-If upgrading from a named backup destination, reconnect once in Settings.
+  A local folder alone keeps copies on this computer. **Updated** confirms
+  a local write. Check that the Drive client has finished uploading.
 
 ### Android
 
-1. Install Google Drive and sign in. In Dense Notes, open **Settings** and
-   tap **Choose Google Drive**.
-2. In the [Android document picker][os], select Google Drive and create a
-   dedicated ZIP file. Return to Dense Notes and tap **Save**.
-3. Verify the ZIP appears in Drive. Android rewrites that one file for each
-   backup. **Updated** means the document provider accepted the write.
-   Drive may finish uploading later. A failed write can leave a partial ZIP.
+1. Open **Settings → Connect Google Drive**. Choose the Google account
+   for backups and approve access through Android.
+2. Tap **Save**. Check the Drive status and look for the dated ZIP.
+   Use **Reconnect or switch** to change accounts.
 
-To switch files or stop backups, tap **Change backup file** or
-**Turn off**, then **Save**.
+Direct sign-in requires Google Play services, a Google account and a
+[registered app signature](build.md#google-drive-registration). If
+sign-in is unavailable, **Choose backup file** or **Use a backup file
+instead** opens the [system picker][os]. This fallback replaces a single
+ZIP on each backup. **Updated** means the provider accepted the write.
+A failed write can leave a partial file. Keep a separate recovery copy.
+
+### Disconnecting
+
+Choose **Turn off** in Settings and save to stop backups on this device.
+Desktop removes the saved local Google grant. Android manages account
+access for you. Existing Drive files stay in place. To revoke access
+across the Google project, review [Google connections][connections].
+Reconnect from Settings if Google expires or revokes access.
+
+[connections]: https://myaccount.google.com/connections
 
 ## Local files and recovery
 
