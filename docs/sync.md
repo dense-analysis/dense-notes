@@ -1,8 +1,9 @@
-# Sync, backups and recovery
+# Sync and recovery
 
-You can write, search and reopen notes offline with both services turned off.
-Dense Notes saves edits locally. Git is the only way the app syncs between
-devices. Google Drive can keep a separate ZIP backup, even without Git.
+You can write, search and reopen notes offline. Dense Notes saves edits
+locally. To use the same notes on several devices, connect each one to
+your own Git repository. To transfer notes manually, use a
+[plaintext ZIP](#export-all-notes-as-plaintext).
 
 ## Protect your notes
 
@@ -67,9 +68,9 @@ is missing, use your notebook password to create a replacement.
 [kde]:
   https://docs.kde.org/stable_kf6/en/kwalletmanager/kwalletmanager/index.html
 
-On desktop, choose the sync icon to check both destinations. If neither
-is set up, **Open Settings** leads to the repository and backup options.
-You can also close the dialog and continue working offline.
+On desktop, the sync icon shows the latest Git status. If you haven't
+connected a repository, choose **Open Settings** to set up Git or
+close the dialog to keep working offline.
 
 ## Set up Git sync
 
@@ -118,30 +119,31 @@ If LFS is unavailable for a new upload, Dense Notes can put the encrypted
 file directly in Git. Other SSH hosts use regular Git blobs. If a download
 fails, the app keeps the current notes and retries sync later. Existing
 LFS pointers still need their corresponding objects. Before moving to
-another provider, sync completely and take an encrypted backup. Connect
-the unlocked notebook to a fresh repository to publish its local copy.
+another provider, finish syncing and [copy the encrypted notebook][copy]
+on desktop. Connect the unlocked notebook to a fresh repository to
+publish its local copy.
+
+[copy]: #copy-an-encrypted-notebook
 
 [lfs]: https://git-lfs.com/
 
 ### When updates run
 
-Local saves take effect immediately. After unlock the app checks both
-enabled destinations. Saving settings contacts the destination you changed.
-Changing Trash retention only schedules network work if notes expire.
+Local saves take effect immediately. When Git is configured, the app
+syncs after unlock and when you change repository settings. Changing
+Trash retention triggers a sync only if notes expire.
 
-- Git checks for incoming changes every five minutes while idle. It waits
-  for a 12-second pause in editing, leaving at least 30 seconds after the
-  previous automatic run. Continuous edits get a turn after one minute.
-  An idle device can take up to five minutes to see another device's edits.
-- Drive checks every ten minutes and after 15 seconds without an edit.
-- After a failure, the affected worker retries after one minute, then two,
-  then four, up to its usual polling interval. Manual sync skips the wait.
-  Android can suspend background work until the app runs again.
+- While idle, the app checks for incoming changes every five minutes.
+- After an edit, it waits for a 12-second pause and at least 30 seconds
+  since the previous sync. During continuous editing it syncs within
+  a minute of the first pending edit.
+- After a failure it retries after one minute, then two, then four,
+  then every five minutes. Manual sync skips the wait. Android can
+  suspend background work until the app runs again.
 
-To run both enabled jobs now, use the sync button beside **Settings** on
-desktop, press Ctrl+S or ⌘S, or tap **Sync now** in the Android note list.
-Desktop shows separate Git and Drive results in the sidebar. The sync button
-opens the full details. Android shows both results in **Settings**.
+On desktop, click the sync button beside **Settings** or press Ctrl+S
+or ⌘S to sync now. Check the result in the sidebar. On Android,
+tap **Sync now** in the note list and check **Settings** for the result.
 
 ### Saved versions
 
@@ -165,8 +167,8 @@ alone, including after you have resolved a conflict.
 
 Permanent deletion and Trash expiry remove a note's saved versions from
 the device and the next synced tree. They do not erase old Git commits,
-existing backups or local encrypted image files. Both ZIP exports and
-automatic backups contain the current notes and their linked images only.
+separate copies or local encrypted image files. ZIP exports contain
+the current notes and their linked images only.
 
 ### Resolve a conflict
 
@@ -210,7 +212,7 @@ location or camera metadata.
 2. On desktop, select **Choose folder**, pick a destination and choose
    **Export here**. The app creates a new dated ZIP with a unique suffix.
    On Android, tap **Choose file** and create a new ZIP in the system
-   document picker. Use a separate location from your automatic backup.
+   document picker.
 3. Keep the app open until completion. The export writes one note at a
    time to the destination. Leave room for the ZIP itself. If a write
    fails, remove any partial ZIP before trying again.
@@ -225,66 +227,8 @@ remain editable fenced code blocks.
 
 Open **Settings → Import ZIP** to add the notes and pictures to another
 notebook. You can also [prepare a ZIP from another app](import.md).
-Keep exports out of the live notebook directory. For an automatic backup,
-follow the [encrypted recovery instructions](#restore-a-zip-safely).
-
-## Optional Google Drive backup
-
-Enable backup separately on each device. Direct backup creates a
-`Dense Notes` folder followed by eight characters unique to that
-installation. It updates `YYYY-MM-DD.zip` for the current day and leaves
-previous days in place. Check available Drive space periodically.
-
-Only encrypted snapshots go to Drive. The app checks folder and file
-metadata and never downloads notes from Drive. Use Git for two-way sync.
-Drive failures leave editing and Git sync available.
-
-### Desktop
-
-1. Open **Settings → Connect Google Drive → Sign in with Google**.
-2. Choose a Google account in your browser and approve access. Return
-   to Dense Notes and choose **Save settings**.
-3. Look for **Updated** and the new dated ZIP in Drive. Subsequent
-   uploads can renew access without opening a browser.
-
-**Other options** leads to system accounts and folders. Builds without
-[a Google desktop registration](build.md#google-drive-registration) open
-these options directly.
-
-- **Linux with [GNOME Online Accounts][goa]**. Choose **Sign in to Google**
-  if offered. Enable **Files** for your account, return to Dense Notes,
-  select **Refresh**, choose the account and save.
-- **Windows and macOS**. Sign in to [Google Drive for desktop][drive].
-  Select **Refresh**, choose **My Drive** and save.
-- **Any desktop with a mounted or synced Drive**. Select **Choose Drive
-  folder** and choose a folder inside Google Drive. This also works when
-  Online Accounts lacks **Files**, as on [some Linux systems][linux].
-  A local folder alone keeps copies on this computer. **Updated** confirms
-  a local write. Check that the Drive client has finished uploading.
-
-### Android
-
-1. Open **Settings → Connect Google Drive**. Choose the Google account
-   for backups and approve access through Android.
-2. Tap **Save**. Check the Drive status and look for the dated ZIP.
-   Use **Reconnect or switch** to change accounts.
-
-Direct sign-in requires Google Play services, a Google account and a
-[registered app signature](build.md#google-drive-registration). If
-sign-in is unavailable, **Choose backup file** or **Use a backup file
-instead** opens the [system picker][os]. This fallback replaces a single
-ZIP on each backup. **Updated** means the provider accepted the write.
-A failed write can leave a partial file. Keep a separate recovery copy.
-
-### Disconnecting
-
-Choose **Turn off** in Settings and save to stop backups on this device.
-Desktop removes the saved local Google grant. Android manages account
-access for you. Existing Drive files stay in place. To revoke access
-across the Google project, review [Google connections][connections].
-Reconnect from Settings if Google expires or revokes access.
-
-[connections]: https://myaccount.google.com/connections
+To keep an encrypted copy with version history on desktop, see
+[Copy an encrypted notebook][copy].
 
 ## Local files and recovery
 
@@ -308,39 +252,46 @@ files together. Two devices using the same password can have different
 vaults. Avoid editing the files in a text editor, mixing files from two
 devices or resolving Git conflicts by hand.
 
-For a complete local copy, close the app and keep the encrypted
-`history/` directory beside `notes/`. Git stores its own version tree
-under `notes/history/` using the repository vault. Sync to a fresh
-notebook to load it. Copying that tree into local `history/` will fail.
-If a local version cannot be authenticated, keep the notebook intact.
-Recover the matching files from a good local copy or sync the repository
-into a separate notebook. Check the current note for unsynced edits.
+### Copy an encrypted notebook
 
-An automatic backup contains the encrypted note files and their vault
-header. The ZIP directory itself is readable. Keys, settings and Git
-caches stay on the device. For an older Git version, extract the whole
-`notes/` directory from one revision into a new folder and follow the
-review steps below. If the revision used LFS, use a checkout with the
-actual objects downloaded. A Git archive with just the small pointer
-files cannot restore those images. Automatic backups include full copies.
+1. Close Dense Notes on desktop. Create a new folder in a private
+   location and copy the entire `notes/` directory into it, including
+   `vault` and any `images/`. Copy the adjacent `history/` directory if
+   present to preserve saved versions. Keep the original layout.
+2. Leave behind settings, the Git cache, keys and automatic unlock files.
+   Keep the notebook password separately in a password manager.
+3. Test a duplicate of the copy using the steps below. Opening a notebook
+   can expire old notes in Trash. Preserve an untouched copy.
 
-### Restore a ZIP safely
+On Android, sync to a desktop client first to make this kind of copy.
+You can also export and [import a plaintext ZIP](import.md) on either
+platform. A plaintext export omits the vault and saved versions.
 
-1. Download a copy of the ZIP. Keep your current notebook intact. Check the
-   archive contains only regular note files, optional `images/` files
-   and the matching `vault` under `notes/`. If an encrypted backup is
-   incomplete, try an earlier backup or Git revision. A manual plaintext
-   export cannot be opened as an encrypted notebook.
-2. Extract into a new, empty folder on desktop. For example, create
-   `Recovered` in your home folder and verify it contains `notes/` directly.
-3. Launch Dense Notes with `DENSE_NOTES_HOME` pointing to `Recovered`.
-   Unlock with the original password. Leave Git and Drive off while
-   reviewing.
-4. For individual notes, copy the Markdown bodies into new notes in the
-   original notebook using the editor. Reattach images from a plaintext
-   export of the recovered notes. To keep the recovered notebook
-   separate, use a fresh private repository or branch. Connecting to the
-   original branch merges the restored notes with its current contents.
+### Recover an encrypted copy
+
+1. Keep your current notebook intact. On desktop, make an empty folder
+   such as `Recovered` in your home directory. Put a duplicate of your
+   encrypted copy inside so that `Recovered/notes/vault` exists.
+2. Launch Dense Notes with `DENSE_NOTES_HOME` pointing to `Recovered`.
+   Unlock it with the original password. Leave Git off during review.
+3. To recover individual notes, copy their Markdown into new notes in
+   the original notebook. Use a temporary plaintext export to reattach
+   images. To bring in the whole collection, [import the export](import.md).
+   Keep the ZIP private. To keep the recovered notebook separate, use
+   a fresh private repository or branch. Connecting to the original
+   branch merges the restored notes with its current contents.
+
+You can also recover the latest synced notes and version history by
+connecting a fresh notebook to the same branch with the same password.
+If a local version cannot be authenticated, check the current notebook
+for unsynced edits before switching.
+
+For an older Git revision, copy the whole `notes/` directory from that
+revision into an empty recovery folder. If it uses LFS, start from a
+checkout with the actual objects downloaded. A Git archive containing
+only pointers cannot restore those images. Git stores its versions under
+`notes/history/` in its own format. Leave that directory in place. It
+cannot substitute for the desktop's separate `history/` directory.
 
 These examples use the desktop builds in `out/`. Run the appropriate command
 from the project directory. Adjust the paths if you installed the app
@@ -378,7 +329,7 @@ Start-Process .\out\dense-notes.exe -Wait
   folder. Keep `notes/vault` intact. This cannot reset a lost password.
 - **Unlock failed.** Check the password, keyboard layout and saved entry.
   If files are missing or damaged, restore the entire directory from one
-  good backup or Git revision. Keep the current files for recovery.
+  good copy or Git revision. Keep the current files for recovery.
 - **Git password error.** Sync stops before merging or pushing. Verify
   that you selected the right repository and branch. For a fresh device
   set up with a different password, preserve its local edits first. Use
@@ -387,7 +338,7 @@ Start-Process .\out\dense-notes.exe -Wait
   notebook with a new password, create it in an empty directory and use a
   fresh repository. Copy the notes you want to keep through the editor.
 - **Missing image.** Check that the referenced file is available under
-  `notes/images/`. Restore a complete matching backup in a separate folder
+  `notes/images/`. Restore a complete matching copy in a separate folder
   if the original is missing. A broken link can prevent a complete export.
 - **Cached Git object damaged.** On desktop, close Dense Notes. Move the
   affected `git/<hash>.cache` directory outside the notebook and reopen.
@@ -408,12 +359,5 @@ Start-Process .\out\dense-notes.exe -Wait
 - **Invalid note file.** Check that the repository's `notes/` directory
   contains only regular Dense Notes files. Restore malformed files from a
   known good copy and check the IDs against their filenames.
-- **Drive failed.** Check the account, file access and remaining space.
-  Reconnect the account or choose a new backup destination. An empty
-  notebook produces no ZIP.
 
 [git]: https://pkg.go.dev/github.com/go-git/go-git/v5/plumbing/transport/ssh
-[goa]: https://www.gnome.org/online-accounts-privacy-policy/
-[drive]: https://support.google.com/drive/answer/10838124?hl=en
-[linux]: https://discourse.gnome.org/t/google-drive-in-gnome-50/34417
-[os]: https://developer.android.com/training/data-storage/shared/documents-files

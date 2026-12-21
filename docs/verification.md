@@ -4,15 +4,42 @@ This page records which checks ran for each Dense Notes build and how
 to repeat the checks. See [Build Dense Notes](build.md) for the required
 tools and [How Dense Notes works](implementation.md) for the source history.
 
-## ZIP import, Google Drive, Git frequency and Android controls
+## Git sync and manual ZIP transfers
+
+On December 21, 2026 we tested the clients with Git as the only sync
+service. We used disposable notebooks, SSH keys and repositories.
+
+- `make test` and the race tests for desktop, mobile and notebook passed.
+  Checks covered offline restart, Git over SSH, concurrent edits, note
+  history and ZIP transfers with images. `go mod tidy -diff` was clean.
+- We reopened an older notebook with a saved key and a configured
+  destination folder. The folder stayed empty. Saving settings discarded
+  the obsolete field and preserved the branch and Trash retention.
+  For all three previous welcome notes, an untouched guide refreshed
+  and a guide with personal edits kept the edits.
+- The Linux desktop round trip passed under Xvfb. We opened a copy of
+  an encrypted notebook with images. The AppImage passed the Wayland
+  checks for setup, resize, encrypted save, rich paste and Markdown copy.
+  Windows x64 and macOS x64 and arm64 cross-compiled on Linux. We did
+  not run those builds on their target systems.
+- We scanned the desktop binaries, Android bindings and both APKs.
+  We found no obsolete sign-in or upload endpoints. The debug and
+  unsigned release builds passed. Debug lint reported 10 warnings
+  and no errors.
+- The [Android round trip](../packages/notebook/android_test.go) passed
+  on an Android 9 emulator. It covered local editing, offline restart,
+  ZIP import, conflict previews and a checklist edit that synced back
+  to the desktop over SSH. We did not test on a physical phone.
+
+## ZIP import, Git frequency and Android controls
 
 On December 21, 2026 we used disposable notebooks and test identities.
 
 - `make test`, `make docs-check` and the desktop, notebook and mobile
   packages with `go test -tags ci -race -count=1` passed. The tests cover
   restart, Markdown paste, rendering, Git over SSH, conflicting edits,
-  backup failures and the one-day Trash boundary. Retention still
-  defaults to 30 days. One day means a full 24 hours.
+  and the one-day Trash boundary. Retention defaults to 30 days.
+  One day means a full 24 hours.
 - [ZIP tests](../packages/notebook/import_test.go) covered encrypted
   storage, duplicate imports, collisions during Git image transfer,
   edits during import, malformed archives and rollback. We imported
@@ -23,14 +50,6 @@ On December 21, 2026 we used disposable notebooks and test identities.
   clock to count automatic runs during idle time, pauses, continuous
   editing, retries, manual sync and a save during transfer. The SSH
   round trip also ran with accelerated test timers.
-- [Desktop OAuth tests](../packages/notebook/drive_oauth_test.go)
-  used a real temporary loopback callback and fake Google responses.
-  They covered state and host rejection, PKCE, cancellation, restart,
-  token rotation and disconnect. An HTTPS test server checked creation
-  and replacement of encrypted Drive ZIPs. Android tests used fake
-  account responses and exercised the Go bridge, including token cleanup.
-  No live Google sign-in or upload ran. That requires a registered
-  build and a Google account. See [setup](build.md#google-drive-registration).
 - `xvfb-run -a make desktop-check` and `make wayland-check` passed.
   The latter exercised the AppImage under Weston, including resize,
   rich paste and Markdown copy. Windows x64 and both macOS architectures
@@ -57,7 +76,7 @@ repositories for the following checks.
 - `make test` passed. The desktop, notebook and mobile packages also
   passed `go test -tags ci -race -count=1`. The tests cover undo across
   fields and modes, offline restart, encrypted checkpoints, retention,
-  tamper rejection, archive and Trash, exports and backup failures.
+  tamper rejection, archive, Trash and exports.
 - The [Git tests](../packages/notebook/git_history_test.go) passed with
   Git over SSH. We restored a version whose image was absent from the
   live note, edited on a second device and resolved the conflict. Both
@@ -204,8 +223,8 @@ do not appear in the native runtime graphs.
 - The native Wayland AppImage check passed setup, encrypted save, paste
   and copy. Linux and Windows under Wine passed the desktop SSH test.
   Shared tests covered offline restart, separate process locks, conflicts,
-  encrypted images, ZIP export and failed backups. We used temporary SSH
-  identities and simulated LFS and Drive responses without live accounts.
+  encrypted images and ZIP export. We used temporary SSH identities
+  and simulated LFS responses.
 - We compared 209 paste samples against the old converter. Normalized
   results matched in 186. We reviewed differences in whitespace, inline
   punctuation, code, headings and table layout. Additional generated
@@ -227,8 +246,8 @@ do not appear in the native runtime graphs.
   in addition to the signed 11,638,974-byte APK.
 - Android debug instrumentation passed the SSH round trip in 68 seconds.
   We streamed a temporary private key over adb stdin. The suite covered
-  Autofill fields, Unicode, credential cleanup, Keystore recovery, failed
-  backup, headings and selections, Markdown, images, Mermaid and export.
+  Autofill fields, Unicode, credential cleanup, Keystore recovery,
+  headings and selections, Markdown, images, Mermaid and export.
   We did not run on Arm Android or with a third-party Autofill provider.
 
 ## KDE Wallet with separate services
@@ -271,8 +290,8 @@ cross-compiled. We did not exercise native Windows or macOS logins.
 Tests created new notebooks in absent and empty directories. A populated
 directory missing its vault header refused setup and left its files alone.
 A Git branch containing plaintext notes stopped sync before merging or
-pushing. We also checked encrypted backup recovery, Git conflicts and
-the contents of the streamed Markdown and image export.
+pushing. We also checked Git conflicts and the contents of the streamed
+Markdown and image export.
 
 We exchanged encrypted notebooks with build `ab4363a` in both directions.
 The saved device key, original image bytes and CRLF text survived restart.
@@ -368,18 +387,18 @@ GNOME Keyring and made a new offline edit.
 We checked offline sync setup and Settings at 820 by 512 pixels. We
 resized the two-line note rows, checked progress rings and tested long
 tags with two-digit overflow counts. The packaged AppImage passed the
-native Wayland checks. Linux and Windows under Wine synced over test SSH
-with an unavailable backup destination. We cross-compiled both macOS
-architectures. We did not test native Windows, macOS or Microsoft Word.
+native Wayland checks. Linux and Windows under Wine synced over test SSH.
+We cross-compiled both macOS architectures. We did not test native
+Windows, macOS or Microsoft Word.
 
 The Android 10 emulator caught two errors. Long press read the wrong
 text to find word boundaries, and image accessibility controls used
 invalid action IDs. After both fixes, instrumentation passed selection,
-image gestures, diagram copy, compact rows, Keystore restart, encrypted
-backup, export and a two-way Git exchange over SSH with a desktop peer.
+image gestures, diagram copy, compact rows, Keystore restart, export
+and a two-way Git exchange over SSH with a desktop peer.
 APK signature and 16 KiB alignment checks passed. Lint reported nine
 existing warnings and no errors. We did not use a physical phone or
-live Drive or GitHub LFS credentials.
+live GitHub LFS credentials.
 
 We ran the Go suite, vet and race checks. Each of the ten patches passed
 focused Go tests. The Android and test sources compiled at each Kotlin
@@ -410,13 +429,11 @@ The 230 files matched the working tree byte for byte, including the PNG.
 The reconstructed tree passed the Go suite, vet and internal link checks.
 
 Android 9 and 10 instrumentation covered typing, both editor modes,
-previews, plaintext export and two-way SSH. Android 10 also wrote an
-encrypted backup through a test document provider and compared image
-bytes with the files on disk. APK signing and alignment checks passed.
-Lint reported nine warnings and no errors.
+previews, plaintext export and two-way SSH. APK signing and alignment
+checks passed. Lint reported nine warnings and no errors.
 
 We did not test on physical phones, native Windows or macOS, or with
-a live Drive or GitHub LFS account.
+a live GitHub LFS account.
 
 ## Wayland image drops
 
@@ -499,8 +516,6 @@ Desktop checks include undo, redo, Enter, source mode and table cells.
   an offline client missing a removal and undo. Both ordinary Git and a
   simulated LFS store accepted fresh encryption of the original picture
   and rejected a replacement, including after loss of the local file.
-- Automatic unlock with a configured backup destination and no available
-  uploader reported the problem and allowed local edits.
 - [Desktop tests](../cmd/dense-notes/enter_test.go) covered arrow keys
   between headings, checklists and styled lines. We checked Home and End
   inside a wrapped heading. Backspace and Delete rejoined split styled
@@ -630,7 +645,7 @@ temporary notebooks and disposable operating system credential stores.
   unlock created a different key. The Go tests, vet and race checks passed.
 - A remembered client automatically exchanged notes with a separately
   salted Git branch it had never seen. We checked that neither the Git
-  tree nor either kind of ZIP contained the local unlock record.
+  tree nor the plaintext ZIP contained the local unlock record.
 - On X11 we set a password, closed the app and reopened without a prompt
   using GNOME Keyring in a private D-Bus session. We tested forgetting,
   wrong-password retry, another automatic restart, explicit pipe input
@@ -663,8 +678,8 @@ See [pictures](writing.md#add-and-view-pictures),
 
 - Go tests covered six raster formats, dimensions and file size limits,
   path validation, authenticated storage, offline reopen and corruption.
-  Plaintext exports and encrypted backups contained original images and
-  editable diagrams. Repeated references produced one file per image.
+  Plaintext exports contained original images and editable diagrams.
+  Repeated references produced one file per image.
 - Two clients synced via loopback SSH using encrypted Git blobs, simulated
   LFS objects and fallback on an unavailable LFS upload. Resizing changed
   only one note. Both images survived a conflict and its resolution.
@@ -743,13 +758,12 @@ We used temporary notebooks, loopback SSH repositories and test keys. See
 
 - Go tests, vet and race checks passed. Tests covered offline restart,
   wrong passwords with and without notes, exact spaces and Unicode,
-  modified or renamed ciphertext, rejection of plaintext during setup
-  and restart, and encrypted backup ZIP recovery.
+  modified or renamed ciphertext and rejection of plaintext during setup
+  and restart.
 - Two independent clients running their automatic workers synced without
   manual requests. Changing one note produced one changed Git path.
   Tests verified unchanged blob reuse, wrong-password rejection, encrypted
   object caching and rejection of plaintext notes on the branch.
-  An unavailable or stalled backup left editing and Git available.
 - A conflict survived restart and appeared on both devices. Selecting the
   other device's version synced that choice, left the other version in
   Trash and produced no further commits on repeated sync. We also tested
@@ -763,12 +777,12 @@ We used temporary notebooks, loopback SSH repositories and test keys. See
   alignment checks passed. Lint reported nine warnings and no errors.
   An Android 9 x86-64 emulator passed the desktop-to-Android SSH round
   trip, simulated Autofill, encrypted restart, wrong-password handling,
-  conflict selection, Markdown paste and rendering, and backup failure.
+  conflict selection, Markdown paste and rendering.
   The Android 15 emulator stopped during its first boot.
 
-Native Windows and macOS, physical Android devices, actual third-party
-password managers and a live Google account were not tested. These are
-functional checks and do not constitute an independent security audit.
+Native Windows and macOS, physical Android devices and third-party
+password managers were not tested. These functional checks do not
+constitute an independent security audit.
 
 ## Version tag builds
 
@@ -790,7 +804,7 @@ short version was `1.2.3`. Both package build numbers were 97.
 
 - Both Linux AppImages extracted to the original executable. Both passed
   the desktop Git over SSH round trip under Xvfb, including the offline
-  edit and unavailable backup. The ARM64 run used QEMU and software GL.
+  edit. The ARM64 run used QEMU and software GL.
 - We cross-built the Windows executable with MinGW-w64. PowerShell
   compressed and extracted the ZIP, then verified the hashes of the
   executable and all notices. The extracted program passed the same
@@ -825,7 +839,6 @@ the initial fork. The following checks cover the revised clients.
 | Windows x64 | GUI, rich clipboard paste, settings and Git under Wine |
 | macOS | Intel and Apple silicon executable and ad hoc bundle validation |
 | Android 9 | APK on an x86-64 emulator, native views and Git round trip |
-| Drive | Isolated GNOME account bus, local HTTPS fixture and folder copy |
 
 - Go tests, race detection and vet passed. The editing tests cover cursor
   offsets in wrapped text and tables, source switching, tasks, undo, tag
@@ -834,12 +847,7 @@ the initial fork. The following checks cover the revised clients.
   deletion after expiry and an edit concurrent with deletion.
 - The SSH tests exercised first-use trust, established keys, explicit
   trust files, changed and revoked keys and failed writes to the local
-  trust record. An unavailable backup destination left Git usable.
-- The GNOME fixture advertised several accounts and issued a temporary
-  test token only for the matching file-enabled Google account. The Drive
-  fixture verified ZIP upload, update and recovery from a denied write.
-  Separate checks covered untrusted upload locations, missing mounts and
-  an automatic folder backup with no Git repository configured.
+  trust record.
 - On Linux we opened the AppImage with FUSE and with extraction. Weston
   received the expected app ID. The portable launcher and bundled desktop
   entry passed validation. The editor kept the task state, table cells
@@ -858,9 +866,9 @@ the initial fork. The following checks cover the revised clients.
   keyboard and confirmed that Enter wrote the renamed tag to disk.
   APK signing and alignment passed.
   Lint found seven warnings and no errors.
-- We used no live Google account. The current APK includes ARM64 code,
-  but this run exercised only x86-64. The current Mac bundle is ad hoc
-  signed, the Windows build is unsigned and the APK uses a debug key.
+- The APK included ARM64 code but this run exercised only x86-64.
+  The Mac bundle was ad hoc signed, the Windows build was unsigned and
+  the APK used a debug key.
   The ARM64 Linux runtime checksum was verified without running that build.
 
 We verified every file in the updated source archive against the checkout.
@@ -879,11 +887,10 @@ the application at `53522ac`. See the [documentation checks](#markdown).
 | Windows x64 | Windows executable and clipboard under Wine | Native Windows |
 | macOS Intel and ARM | Universal bundle and file integrity | Launch on a Mac |
 | Android 9 and 15 | APK on x86-64 emulators, Git and offline use | ARM device |
-| Google Drive | Local API fixture and Android provider | Live account |
 
 ### Desktop
 
-- Linux passed the packaged application Git test with Drive unavailable.
+- Linux passed the packaged application Git test.
   We also checked HTML paste, undo, tags, search, keyboard
   shortcuts, checkbox persistence, settings and offline credits.
 - The Windows executable built with MinGW-w64 passed the same Git test
@@ -929,13 +936,8 @@ ran on Android 9.
 - In both Android runs the desktop Go client pushed an unchecked task.
   Android fetched it, checked it and pushed it back. The desktop client
   fetched the result and compared the Markdown. The native tests also
-  rendered a pasted HTML table, clicked a checkbox, simulated a backup
-  failure and checked that saved edits survived reopening.
-- The original uploader created and updated a ZIP against a local Drive API
-  fixture. A denied write left the previous backup intact. Subsequent
-  editing, reopening and Git upload succeeded. A separate test held the
-  backup worker open while Git synchronized a later edit. On Android 15
-  a test document provider checked replacement of an existing ZIP.
+  rendered a pasted HTML table, clicked a checkbox and checked that
+  saved edits survived reopening.
 
 ### Distribution
 
@@ -982,17 +984,15 @@ We wrapped two paragraphs in the embedded welcome note and compared its
 visible text, styles, links, task offsets and block structure with the
 previous version. They matched. Existing notebooks keep their saved notes.
 
-### Go, Git and Drive
+### Go and Git
 
-Install Git for the disposable remote. The production Go uploader connects
-to a local HTTPS fixture with test credentials. No requests go to Google.
-On Linux, install `dbus-run-session` for the isolated account and token
-lookup test. That test cannot access your desktop session.
+Install Git for the disposable remote. The tests use local SSH
+repositories and simulate GitHub LFS responses over HTTPS.
 
 ```sh
 make test
 go test -count=1 -race ./packages/... ./cmd/dense-notes
-go test -count=1 -v -run TestDriveUpload ./packages/notebook
+go test -count=1 -v -run TestAutomaticEncryptedGitSync ./packages/notebook
 ```
 
 The general Go test run skips the two packaged client tests unless the
@@ -1045,8 +1045,7 @@ go test -count=1 -v -run TestDesktopRoundTrip ./packages/notebook
 
 The test launches the desktop process with a temporary home and supplies
 a fixture password through a pipe. It checks that the client pulls another
-device's note and pushes a local draft even when the configured Drive
-destination is unavailable.
+device's note and pushes a local draft over SSH.
 
 ### Android application
 
@@ -1059,8 +1058,7 @@ make android-check
 ```
 
 This builds and installs the debug and instrumentation APKs. The test
-uses `adb reverse` to reach the disposable SSH repository. Android 10 and
-later also exercise the document provider's successful write path.
+uses `adb reverse` to reach the disposable SSH repository.
 
 ### Native CI
 

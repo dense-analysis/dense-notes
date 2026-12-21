@@ -55,18 +55,15 @@ These instructions apply throughout this repository.
 ## Storage and networking
 
 - Keep every note usable offline. Save locally before any network operation.
-  Do not require an account, repository or backup provider to start, edit,
+  Do not require an account or repository to start, edit,
   search or reopen notes.
 - The only two-way sync is a direct connection from the client to the user's
   Git repository over SSH with key authentication and host key verification.
   No application server, localhost service, relay or sync web API. Never put
-  keys, credentials or local settings into notes, commits or backups.
+  keys, credentials or local settings into notes, commits or exports.
   Preserve both versions on concurrent edits. Never force push.
-- Google Drive is an optional, automatic, one-way backup. Never fetch notes
-  from it or use it for conflict resolution. Isolate retries and failures so
-  they cannot interrupt local editing or Git sync.
-- Keep SSH trust checks automatic. Stop on a changed key. Use system Google
-  sign-in or a Drive file or folder picker without command-line setup.
+- Keep SSH trust checks automatic. Stop on a changed key.
+- Keep ZIP import and export manual. Never upload plaintext exports.
 
 ## Attribution and verification
 
@@ -77,8 +74,8 @@ These instructions apply throughout this repository.
   accurate when modifying or redistributing the app.
 - Test the shared logic with Go tests. Build and exercise both clients when
   changing shared behavior. Check offline restart, Git over SSH, conflict
-  preservation, backup failure, Markdown paste and rendering. Use temporary
-  repositories and test identities for integration checks. Never publish
-  user notes or keys for testing.
+  preservation, ZIP import and export, Markdown paste and rendering. Use
+  temporary repositories and test identities for integration checks. Never
+  publish user notes or keys for testing.
 - Use available subagents in parallel for independent parts of substantial
   work, with disjoint file ownership. Reconcile and verify the result.

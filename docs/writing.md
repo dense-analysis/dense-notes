@@ -178,7 +178,7 @@ save the image to a file and use **Insert image**.
 - On Android, tap the bin or press Delete. Confirm **Remove from note**.
   Cancel or Back keeps the picture. On desktop, Delete or the remove
   action removes the link immediately. Undo restores it. Other notes,
-  saved versions, backups and earlier commits can still contain the
+  saved versions, exports and earlier commits can still contain the
   original.
 
 Use JPEG, PNG, GIF, WebP, BMP or TIFF files up to 20 MiB and 24 megapixels
@@ -310,7 +310,7 @@ is missing from **All notes**, check **Archived** and **Trash** separately.
 - Choose **Move to trash** to remove a note from the list. In **Trash**, use
   **Restore** or confirm **Delete permanently**. Restoring an archived note
   returns it to **Archived**. Permanent deletion leaves earlier Git commits
-  and existing backup copies intact.
+  and existing copies intact.
 
 Trash keeps notes for **30 days** by default. Change **Settings** to keep
 them for at least **1 day**. Shortening the period can delete old notes
@@ -326,7 +326,7 @@ runs locally and the deletion travels to other devices through Git.
 | Bold | Ctrl+B | ⌘B |
 | Italic | Ctrl+I | ⌘I |
 | Toggle Markdown source | Ctrl+E | ⌘E |
-| Run sync and backup now | Ctrl+S | ⌘S |
+| Run Git sync now | Ctrl+S | ⌘S |
 | Settings | Ctrl+, | ⌘, |
 
 Use [Export plaintext ZIP](sync.md#export-all-notes-as-plaintext) to take
@@ -334,5 +334,4 @@ a readable copy of all your Markdown files, including Trash. Choose
 [Import ZIP](import.md) in Settings to add notes from an export.
 
 Local saving is automatic. See [Sync and recovery](sync.md) to connect a
-Git repository over SSH, set up optional Google Drive backups or recover
-an earlier copy.
+Git repository over SSH or recover an earlier copy.

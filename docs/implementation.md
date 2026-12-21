@@ -1,8 +1,8 @@
 # How Dense Notes works
 
-Dense Notes saves Markdown on the device. Two independent workers can copy
-that data elsewhere. Git is the only source of incoming changes. The Drive
-worker can only write backups. Both workers can stay off indefinitely.
+Dense Notes saves encrypted Markdown on the device. If you connect a
+repository, a background worker syncs changes directly over Git and SSH.
+The notebook stays usable offline.
 
 See [Writing notes](writing.md) for the editor, [Sync and recovery](sync.md)
 for setup and [Verification](verification.md) for the checks and results.
@@ -52,7 +52,7 @@ Both use build number 2 so installers can distinguish the update.
 | [Secrets](../packages/secret/) | Protected credential storage and erasure |
 | [Icons](../packages/icons/) | Embedded artwork and desktop resources |
 | [Markdown](../packages/markdown/) | Parsing, task edits and HTML conversion |
-| [Notebook](../packages/notebook/) | Local files, search, Git and ZIP jobs |
+| [Notebook](../packages/notebook/) | Local files, search, Git and ZIPs |
 | [Mobile bindings](../packages/mobile/mobile.go) | Go API for Android |
 | [Android](../packages/mobile/android/) | Kotlin views and device services |
 | [Packaging](../packaging/) | Desktop launchers, icons and AppImage |
@@ -105,7 +105,7 @@ the Wayland buffer fix.
 Android uses one native screen at a time. The Gradle project links a Go
 library built by [gomobile][mobile]. The generated bindings pass notes,
 settings, status and parsed blocks between Go and Kotlin. The platform
-handles the keyboard, share sheet, key picker and backup document. Edits
+handles the keyboard, share sheet, SSH key and ZIP file pickers. Edits
 wait 250 milliseconds after typing before saving. The editor also flushes
 pending changes on pause and before leaving the note.
 
@@ -243,11 +243,11 @@ check the native window type and use the active note and editing position
 on that backend. X11, including XWayland, keeps coordinate-based placement.
 Hidden notes and dialogs block imports. GLFW requires local file URIs.
 
-A snapshot collects unique links across all its notes. The workers read
-one image at a time. Backups contain full encrypted files. Manual exports
-write original bytes in chunks beside the Markdown.
-Removing a link can remove an unreferenced image from a later snapshot.
-Local encrypted copies remain available for undo and recovery.
+ZIP export collects unique picture links across the current notes.
+It reads one picture at a time and writes the original bytes in chunks
+beside the Markdown. Removing a link can leave an unreferenced image
+out of a later export. Local encrypted copies remain available for
+undo and recovery.
 
 [The renderer](../packages/diagrams/) uses [go-mermaid][mermaid] to
 draw fenced Mermaid blocks in memory. Source limits are 32 KiB and 512
@@ -341,13 +341,13 @@ The app creates a vault only when `notes/` is absent or empty. It writes
 the authenticated header before saving the first note. A populated
 directory without its header fails closed and the files stay unchanged.
 Only encrypted files are accepted as notes, locally and over Git.
-Workers start only after successful opening.
+The sync worker starts after a successful unlock.
 Android uses [system Autofill][fill] for the setup and unlock fields.
 See [password setup](sync.md#protect-your-notes).
 
 A save encrypts in memory and writes a temporary file alongside the
 destination, flushes and closes it, then renames it into place. Only a
-successful write updates the in-memory note and schedules the workers.
+successful write updates the in-memory note and schedules Git sync.
 Editors receive a revision derived from the note body and metadata. This
 value stays out of storage and exports. A stale save creates a conflict
 copy even if the incoming change has the same timestamp as the open note.
@@ -383,7 +383,7 @@ random 256-bit device key. It encrypts the notebook password with that
 key using AES-GCM and a fresh nonce. The resulting `device.unlock` file
 lives outside `notes/`. The credential name and authenticated data bind
 the record to the absolute notebook path and the complete vault header.
-Git, Drive backups and plaintext exports all exclude the record and key.
+Git and plaintext exports exclude the record and key.
 
 Desktop keeps the random key in the user's KDE Wallet, Secret Service,
 Credential Manager or Keychain. Android wraps it with a non-exportable
@@ -491,8 +491,11 @@ includes each chosen version once. Versions everyone discarded stay in
 Trash. The merge recognizes edits already moved to a new conflict ID
 within the same group. Independent notes can still have identical text.
 
-The worker takes a snapshot before pushing. A user can continue editing
-during the transfer. Edits made after the snapshot schedule another pass.
+[The scheduler](../packages/notebook/jobs.go) groups edits and backs off
+after a failure. The polling interval runs from the end of each attempt.
+The worker takes a snapshot before pushing so users can keep editing.
+Edits made after the snapshot schedule another pass.
+See [sync timing](sync.md#when-updates-run).
 
 ### Version history
 
@@ -508,7 +511,7 @@ timestamps, digests, sizes and image paths. The clients request full
 versions for one note at a time. Restoring reads the authenticated record
 again, verifies the expected live revision under the notebook lock and
 keeps its ID, creation time and conflict link. The usual save path dates
-the new edit and notifies the workers.
+the new edit and schedules sync.
 
 [Git history sync](../packages/notebook/git_history.go) stores version
 trees at `notes/history/<note-id>/`. Each entry names the Git object
@@ -546,47 +549,6 @@ upload can fall back to a normal encrypted Git blob.
 [auth]: https://github.com/git-lfs/git-lfs/blob/main/docs/api/authentication.md
 [batch]: https://github.com/git-lfs/git-lfs/blob/main/docs/api/batch.md
 
-## How backup stays independent
-
-[The scheduler](../packages/notebook/jobs.go) runs separate Git and Drive
-workers with their own timers, signals and status messages. A local edit
-schedules both. A change received from Git also schedules a backup. Failed
-or stalled uploads leave the Git worker free to run. Each worker resets
-its polling deadline at completion, coalesces pending edits and backs off
-independently on failure. Edits made during a transfer schedule a new
-pass. See [sync timing](sync.md#when-updates-run).
-
-The backup worker writes a ZIP of encrypted notes and the vault header.
-It verifies each file against the snapshot before reusing its ciphertext.
-A concurrent edit triggers encryption of the captured version. The
-[shared uploader](../packages/notebook/drive.go) separates installations
-with a random local identifier and updates a dated archive. It locates
-the folder and ZIP by metadata and uses the [Drive upload API][up] over
-HTTPS. It rejects redirects and upload sessions on other hosts.
-
-[Desktop OAuth](../packages/notebook/drive_oauth.go) opens the system
-browser and uses PKCE and a random state. A temporary loopback listener
-on 127.0.0.1 accepts the sign-in callback only, with a three-minute
-deadline. It carries no note data. The client exchanges the code directly
-with Google. A local refresh grant is sealed with the notebook key and
-bound to its registration and random ID. It lives outside the notebook
-files, Git cache and backups. New account choices use separate grants
-until Settings is saved or cancelled.
-
-Android uses the system account chooser and the Google authenticator.
-Only the selected account's identifier hash enters settings. Silent
-token requests never start consent UI. On an expired token, the worker
-invalidates that token and retries once. Both sign-in paths request
-`drive.file` access. See [registration](build.md#google-drive-registration).
-
-The [GNOME integration](../packages/notebook/drive_linux.go) can also
-obtain a token from the OS. A local Drive folder uses a temporary file
-and rename. The desktop Drive client handles the upload. Android's
-optional document provider replaces one selected ZIP. Neither client
-reads a backup into the sync process. See [manual recovery][recover].
-
-[recover]: sync.md#restore-a-zip-safely
-
 ## Plaintext export
 
 [Export](../packages/notebook/export.go) runs only on a user's explicit
@@ -621,7 +583,7 @@ An unfamiliar ID is added as supplied. A differing version of an existing
 ID gets a fresh ID linked to the existing conflict group. Matching copies
 are skipped. Git image downloads and imports check for competing writes
 under the same lock. The app installs images before notes, then publishes
-the new list and wakes the existing Git and backup workers.
+the new list and wakes the Git worker.
 
 If a rename fails, the importer removes the files it just installed.
 A crash during publication can leave part of the batch on disk. Reopening
@@ -644,8 +606,7 @@ pins the upstream runtime by version and SHA-256. See [build options][pkg].
 - The parser preserves nested lists after quoted items, checkbox labels
   wrapped in paragraphs, escaped entities and code spans with CRLF endings.
 - Android preserves keyboard composition while typing. A white background
-  clears the previous screen on older renderers. Backup opens the completed
-  archive before truncating the destination.
+  clears the previous screen on older renderers.
 - Git host checks handle hosts offering several key types. An explicit pin
   prefers Ed25519. A missing branch or a history reset cannot silently
   remove the local notebook.
@@ -660,7 +621,6 @@ keep the source lines within 80 characters.
 
 [source]: https://github.com/standardnotes/app/tree/9cd8ddcf6aca
 [mobile]: https://go.dev/wiki/Mobile
-[up]: https://developers.google.com/workspace/drive/api/guides/manage-uploads
 [pkg]: build.md#build-a-linux-appimage
 
 [argon]: https://www.rfc-editor.org/rfc/rfc9106.html#section-4

@@ -6,43 +6,10 @@ The first build downloads dependencies. The [Go module](../go.mod) pins
 for Android. Both clients compile the same notebook, Markdown parser
 and Git over SSH implementation.
 
-You can build and run the app without a Git server, SSH key or Google
-account. The client includes Git support. For optional Google Drive
-backup, see [Connect Google Drive](sync.md#optional-google-drive-backup).
-For packaged downloads, see [Versioned releases](releases.md).
-
-## Google Drive registration
-
-Release maintainers can enable direct sign-in for everyone using a build.
-The default source build includes no Google project credentials. Sign-in
-for backup is optional. Other features work without this setup.
-
-1. Create a Google Cloud project, enable the Google Drive API and configure
-   Google Auth Platform branding, audience and consent. Request only the
-   [Drive file scope][scope] for files the app creates. While testing,
-   add the Google accounts that will exercise backup.
-2. For desktop, register a [Desktop app][oauth] client. Pass its client ID
-   as `DENSE_NOTES_GOOGLE_CLIENT_ID` and the matching desktop client secret
-   if supplied as `DENSE_NOTES_GOOGLE_CLIENT_SECRET` to `make desktop`,
-   `make appimage` or the desktop packaging tool. A local build can read
-   these variables at launch instead. Desktop app registration values
-   are visible in a distributed binary. Never supply a web server secret,
-   service account key or user tokens. Keep the same client across updates.
-3. For [Android][android-auth], register an Android client for each package
-   and SHA-1 signing certificate pair. Use `app.densenotes` for release
-   and debug and `app.densenotes.testbuild` for trial builds. To inspect
-   an APK, use `apksigner verify --print-certs`. Register the actual
-   distribution signature. The app uses Android's system account chooser.
-   It needs no embedded Android client secret or Google configuration file.
-4. Test consent, restart and a second backup on each registered build.
-   Check that the same daily ZIP updates and that turning backup off works.
-   Check the Google project's publishing status before distribution.
-   Google can expire refresh tokens for external projects in testing.
-
-[scope]:
-  https://developers.google.com/workspace/drive/api/guides/api-specific-auth
-[oauth]: https://developers.google.com/identity/protocols/oauth2/native-app
-[android-auth]: https://developer.android.com/identity/authorization
+Both apps include Git support. You can build and run them without a Git
+server or SSH key. See [Set up Git sync](sync.md#set-up-git-sync) to
+connect a repository. For packaged downloads, see
+[Versioned releases](releases.md).
 
 ## Linux
 

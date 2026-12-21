@@ -67,11 +67,8 @@ Linux amd64 and arm64 builds additionally enable Go's experimental
 
 The OS, UI toolkit, password manager, keyboard, clipboard, JNI, D-Bus,
 SSH signer, crypto implementation and HTTP stack can keep other copies.
-The app clears the private key input after parsing and discards Drive
-access tokens and LFS credentials after each job. Desktop browser sign-in
-stores an encrypted refresh grant in a local `drive-<uuid>.oauth` file
-outside `notes/`. Android leaves token management to the system. The OS
-can supply immutable strings. HTTP headers and signed URLs also
+The app clears the private key input after parsing and discards LFS
+credentials after each sync. HTTP headers and signed URLs still
 require ordinary text at the network boundary. Password protection
 cannot hide an unlocked session, the search index, decrypted note text
 or exported files from someone with access to the running process.

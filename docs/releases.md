@@ -77,8 +77,10 @@ architectures. The same environment variables work with
   requires a matching signing key and a higher Android version code.
 - With no secrets, each build generates a disposable key and produces
   `app.densenotes.testbuild`. This can coexist with the regular app.
-  A new test build cannot update the previous one. **Back up your notes
-  before uninstalling.** Uninstalling erases the app's local data.
+  A new test build cannot update the previous one. **Sync or export
+  your notes before uninstalling.** Uninstalling erases the app's local
+  data. Keep [plaintext exports](sync.md#export-all-notes-as-plaintext)
+  private.
 - Partial credentials or signing errors stop the build.
 
 ## Publish and recover

@@ -9,11 +9,12 @@ opens the destination notebook.
 3. Check the totals. Close Settings and look in **All notes**, **Archived**
    or **Trash**. If you see **Conflict**, [review both versions][conflict].
 
-Dense Notes encrypts the imported files on this device. They follow your
-existing Git sync and backup settings. **The original ZIP stays readable.**
-Keep it private, outside your notebook. For a password-protected notebook
-backup, use [encrypted recovery](sync.md#restore-a-zip-safely).
+Dense Notes encrypts the imported files on this device and syncs the
+new notes if you have configured Git. **The original ZIP stays readable.**
+Keep it private, outside your notebook. For a copy protected by the
+notebook password, see [local files and recovery][local].
 
+[local]: sync.md#local-files-and-recovery
 [conflict]: sync.md#resolve-a-conflict
 
 ## What happens to my notes?

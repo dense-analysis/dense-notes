@@ -2,8 +2,8 @@
 
 Dense Notes is an offline Markdown notebook for Linux, Windows, macOS and
 Android. You can keep your notes on one device or sync them directly to
-your own Git repository over SSH. Google Drive backups are optional.
-Writing needs no account, service or subscription.
+your own Git repository over SSH. Writing needs no account, service or
+subscription.
 
 ![Dense Notes with an image, tasks and a table](docs/desktop.png)
 
@@ -22,14 +22,14 @@ Drop in an image or choose **… → Insert image**.
 On desktop, browse tags on the left, search notes in the middle and edit
 on the right. On Android, tap a note to open it and use Back for the list.
 
-Dense Notes encrypts notes and images on the device, in Git and in
-automatic backups. **Manual plaintext exports are readable by anyone.**
+Dense Notes encrypts notes and images on the device and in Git.
+**Anyone with a plaintext ZIP export can read the notes and images.**
 
 ## Guides
 
 - [Write, paste and organize notes](docs/writing.md)
 - [Import a ZIP or convert notes from another app](docs/import.md)
-- [Set up Git, back up to Drive and restore notes](docs/sync.md)
+- [Set up Git and recover notes](docs/sync.md)
 - [Build and install the native apps](docs/build.md)
 - [Explore the implementation and project history](docs/implementation.md)
 - [Run the tests and review platform results](docs/verification.md)
