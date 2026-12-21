@@ -163,10 +163,11 @@ func TestDriveUpload(t *testing.T) {
 	api := &driveFixture{t: t}
 	server := httptest.NewTLSServer(api)
 	defer server.Close()
+	id := NewID()
 	var issued *secret.SecretString
-	token := func(ctx context.Context, id string) (*secret.SecretString, error) {
-		if id != "fixture" {
-			t.Fatalf("unexpected account %s", id)
+	token := func(ctx context.Context, account string) (*secret.SecretString, error) {
+		if account != id {
+			t.Fatalf("unexpected account %s", account)
 		}
 		issued = secret.FromString("fixture-only")
 		return issued, nil
@@ -179,7 +180,7 @@ func TestDriveUpload(t *testing.T) {
 		return err
 	}
 	s, remote := sshRepository(t)
-	s.Drive = "google-drive:fixture"
+	s.Drive = "google-oauth:" + id
 	b := testBook(t, s)
 	n := New("test")
 	for i, body := range []string{"first", "second with **new** content"} {
@@ -211,7 +212,7 @@ func TestDriveUpload(t *testing.T) {
 	if !same(readGitNote(t, remote, "main", n.ID), n) {
 		t.Fatal("Git sync did not preserve edits after Drive failure")
 	}
-	if err := uploadDrive("other", ""); err == nil {
+	if err := b.uploadDrive("other", ""); err == nil {
 		t.Fatal("accepted a non-Drive remote")
 	}
 }
@@ -247,7 +248,7 @@ func TestDriveFolder(t *testing.T) {
 		}
 	}
 	missing := filepath.Join(folder, "missing")
-	if err := uploadDrive("folder:"+missing, archive); err == nil {
+	if err := new(Book).uploadDrive("folder:"+missing, archive); err == nil {
 		t.Fatal("missing mount accepted")
 	}
 	if _, err := os.Stat(missing); !os.IsNotExist(err) {
@@ -358,5 +359,33 @@ func TestAutomaticFolderBackupWithoutGit(t *testing.T) {
 			t.Fatalf("no automatic backup, status %#v", b.Status())
 		}
 		time.Sleep(25 * time.Millisecond)
+	}
+}
+
+func TestDriveTargetsAndExpiry(t *testing.T) {
+	for target, want := range map[string]bool{
+		"android-drive:" + strings.Repeat("a", 64): true,
+		"android-drive:" + strings.Repeat("0", 63): false,
+		"android-drive:" + strings.Repeat("A", 64): false,
+		"google-oauth:" + NewID():                  true,
+		"google-oauth:../file":                     false,
+	} {
+		if validDrive(target) != want {
+			t.Error("unexpected target validation", target)
+		}
+	}
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer server.Close()
+	path := filepath.Join(t.TempDir(), ".backup-1.zip")
+	if err := os.WriteFile(path, []byte("fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	token := secret.FromString("expired")
+	defer token.Destroy()
+	err := uploadGoogle(t.Context(), path, token, server.Client(), server.URL, time.Now())
+	if err == nil || err.Error() != "Google Drive authorization expired" {
+		t.Fatal(err)
 	}
 }

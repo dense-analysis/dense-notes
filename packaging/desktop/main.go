@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 )
@@ -86,6 +87,21 @@ func patchWaylandGL(path string) error {
 	return os.WriteFile(path, src, 0644)
 }
 
+// Only the public registration for an installed desktop app belongs
+// in a build. Reject shell or linker syntax in the build environment.
+func driveFlags() (string, error) {
+	id, secret := os.Getenv("DENSE_NOTES_GOOGLE_CLIENT_ID"), os.Getenv("DENSE_NOTES_GOOGLE_CLIENT_SECRET")
+	if id == "" && secret == "" {
+		return "", nil
+	}
+	if !regexp.MustCompile(`^[a-zA-Z0-9_-]+\.apps\.googleusercontent\.com$`).MatchString(id) ||
+		!regexp.MustCompile(`^[a-zA-Z0-9_-]*$`).MatchString(secret) {
+		return "", fmt.Errorf("invalid Google desktop OAuth registration")
+	}
+	const prefix = " -X dense.notes/packages/notebook.desktopGoogleClient"
+	return prefix + "ID=" + id + prefix + "Secret=" + secret, nil
+}
+
 func build(target, arch, output string) error {
 	if err := os.MkdirAll("out", 0755); err != nil {
 		return err
@@ -139,7 +155,11 @@ func build(target, arch, output string) error {
 		return err
 	}
 
-	ld := "-s -w"
+	flags, err := driveFlags()
+	if err != nil {
+		return err
+	}
+	ld := "-s -w" + flags
 	if target == "windows" {
 		ld += " -H windowsgui"
 	}

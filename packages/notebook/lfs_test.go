@@ -139,7 +139,7 @@ func TestLFSGrant(t *testing.T) {
 
 const testLFSEndpoint = "https://github.com/team/notes.git/info/lfs"
 
-func hasLFSValue(value lfsSecret, expected string) bool {
+func hasLFSValue(value jsonSecret, expected string) bool {
 	var ok bool
 	err := value.WithBytes(func(raw []byte) error {
 		ok = bytes.Equal(raw, []byte(expected))
@@ -148,7 +148,7 @@ func hasLFSValue(value lfsSecret, expected string) bool {
 	return err == nil && ok
 }
 
-func lfsValue(s string) lfsSecret { return lfsSecret{*secret.FromString(s)} }
+func lfsValue(s string) jsonSecret { return jsonSecret{*secret.FromString(s)} }
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
@@ -159,7 +159,7 @@ func lfsClient(t *testing.T, transport roundTripFunc) *githubImages {
 	for _, op := range []string{"upload", "download"} {
 		g.grants[op] = lfsAction{
 			Href:   lfsValue(testLFSEndpoint + "/objects/batch"),
-			Header: map[string]lfsSecret{"Authorization": lfsValue("RemoteAuth " + op)},
+			Header: map[string]jsonSecret{"Authorization": lfsValue("RemoteAuth " + op)},
 		}
 	}
 	t.Cleanup(func() { releaseLFS(g) })

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"strconv"
 	"testing"
 
@@ -87,5 +89,59 @@ func TestOfflineSyncPanel(t *testing.T) {
 		if c.Overlays().Top() != nil || ui.details != nil {
 			t.Fatal("stale modal overlay")
 		}
+	}
+}
+
+func TestDriveSettingsSelectsBrowserBeforeFolders(t *testing.T) {
+	t.Setenv("DENSE_NOTES_GOOGLE_CLIENT_ID", "fixture.apps.googleusercontent.com")
+	ui, _ := testWindow(t)
+	ui.w.Resize(fyne.NewSize(808, 510))
+	ui.settings()
+	tapViewerButton(t, ui, "Connect Google Drive")
+	c := ui.w.Canvas()
+	var connect *widget.Button
+	for _, o := range test.LaidOutObjects(c.Overlays().Top()) {
+		if b, ok := o.(*widget.Button); ok {
+			switch b.Text {
+			case "Sign in with Google":
+				connect = b
+			case "Choose Drive folder":
+				t.Error("direct connection requires no folder")
+			}
+		}
+	}
+	if connect == nil || connect.Disabled() || connect.Importance != widget.HighImportance {
+		t.Fatal("missing Google browser sign-in")
+	}
+	tapViewerButton(t, ui, "Cancel")
+	tapViewerButton(t, ui, "Cancel")
+	if c.Overlays().Top() != nil || ui.book.Settings().Drive != "" {
+		t.Fatal("cancel changed Drive or left a dialog open")
+	}
+}
+
+func TestDisconnectRequiresSavingSettings(t *testing.T) {
+	ui, home := testWindow(t)
+	id := notebook.NewID()
+	path := filepath.Join(home, "drive-"+id+".oauth")
+	if err := os.WriteFile(path, []byte("test only"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	settings := ui.book.Settings()
+	settings.Drive = "google-oauth:" + id
+	if err := ui.book.Configure(settings); err != nil {
+		t.Fatal(err)
+	}
+	ui.settings()
+	tapViewerButton(t, ui, "Turn off")
+	tapViewerButton(t, ui, "Cancel")
+	if _, err := os.Stat(path); err != nil || ui.book.Settings().Drive != settings.Drive {
+		t.Fatal("cancel discarded an active connection")
+	}
+	ui.settings()
+	tapViewerButton(t, ui, "Turn off")
+	tapViewerButton(t, ui, "Save settings")
+	if _, err := os.Stat(path); !os.IsNotExist(err) || ui.book.Settings().Drive != "" {
+		t.Fatal("disconnect kept a local grant")
 	}
 }

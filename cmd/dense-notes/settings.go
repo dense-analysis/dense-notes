@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -117,6 +118,7 @@ func localPath(u fyne.URI) string {
 
 func (ui *notesWindow) settings() {
 	next := ui.book.Settings()
+	originalDrive := next.Drive
 	repo := field(next.Repository, "git@host:owner/notes.git")
 	branch := field(next.Branch, "main")
 	key := field(next.KeyPath, "~/.ssh/id_ed25519")
@@ -179,7 +181,15 @@ func (ui *notesWindow) settings() {
 	scroll := container.NewVScroll(content)
 	scroll.SetMinSize(fyne.NewSize(420, 130))
 	d := newPanel(ui.w, "Settings", scroll)
-	d.closed = ui.poll
+	d.closed = func() {
+		if originalDrive != next.Drive {
+			// Save discards the old grant. Cancel discards the provisional
+			// grant. ForgetDrive never removes the active connection.
+			ui.forgetDrive(originalDrive)
+			ui.forgetDrive(next.Drive)
+		}
+		ui.poll()
+	}
 	save := widget.NewButton("Save settings", func() {
 		n, err := strconv.Atoi(strings.TrimSpace(days.Text))
 		if err != nil || n < notebook.MinTrashDays {
@@ -205,12 +215,21 @@ func (ui *notesWindow) settings() {
 	d.Show()
 }
 
+func (ui *notesWindow) forgetDrive(target string) {
+	if err := ui.book.ForgetDrive(target); err != nil {
+		dialog.ShowError(err, ui.w)
+	}
+}
+
 func (ui *notesWindow) driveSettings(next *notebook.Settings) fyne.CanvasObject {
 	status := caption("")
 	status.Selectable = true
 	connect := widget.NewButton("Connect Google Drive", nil)
 	off := widget.NewButton("Turn off", nil)
 	set := func(account notebook.DriveAccount) {
+		if next.Drive != account.Target {
+			ui.forgetDrive(next.Drive)
+		}
 		next.Drive = account.Target
 		status.SetText(account.Label)
 		if account.Target == "" {
@@ -226,6 +245,8 @@ func (ui *notesWindow) driveSettings(next *notebook.Settings) fyne.CanvasObject 
 	switch {
 	case strings.HasPrefix(next.Drive, "folder:"):
 		set(notebook.DriveAccount{Label: strings.TrimPrefix(next.Drive, "folder:"), Target: next.Drive})
+	case strings.HasPrefix(next.Drive, "google-oauth:"):
+		set(notebook.DriveAccount{Label: "Google Drive connected", Target: next.Drive})
 	case strings.HasPrefix(next.Drive, "google-drive:"):
 		set(notebook.DriveAccount{Label: "Google account selected", Target: next.Drive})
 		target := next.Drive
@@ -256,6 +277,55 @@ func (ui *notesWindow) driveSettings(next *notebook.Settings) fyne.CanvasObject 
 }
 
 func (ui *notesWindow) chooseDrive(set func(notebook.DriveAccount)) {
+	if !notebook.DriveOAuthConfigured() {
+		ui.systemDrive(set)
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	status := hint("Sign in through your browser to back up encrypted ZIPs. Dense Notes creates its own folder in Google Drive.")
+	status.Resize(fyne.NewSize(min(420, ui.w.Canvas().Size().Width-80), 1))
+	d := newPanel(ui.w, "Connect Google Drive", minimum(status.Size().Width, 0, status))
+	d.closed = cancel
+	other := widget.NewButton("Other options", func() {
+		d.Hide()
+		ui.systemDrive(set)
+	})
+	other.Importance = widget.LowImportance
+	connect := widget.NewButton("Sign in with Google", nil)
+	connect.Importance = widget.HighImportance
+	connect.OnTapped = func() {
+		connect.Disable()
+		other.Disable()
+		status.SetText("Finish signing in through your browser. Return here to save your settings.")
+		go func() {
+			target, err := ui.book.ConnectDrive(ctx, func(raw string) error {
+				u, err := url.Parse(raw)
+				if err != nil {
+					return err
+				}
+				return fyne.CurrentApp().OpenURL(u)
+			})
+			fyne.Do(func() {
+				if ctx.Err() != nil {
+					ui.forgetDrive(target)
+					return
+				}
+				if err != nil {
+					status.SetText(err.Error())
+					connect.Enable()
+					other.Enable()
+					return
+				}
+				set(notebook.DriveAccount{Label: "Google Drive connected", Target: target})
+				d.Hide()
+			})
+		}()
+	}
+	d.actions(other, layout.NewSpacer(), widget.NewButton("Cancel", d.Hide), connect)
+	d.Show()
+}
+
+func (ui *notesWindow) systemDrive(set func(notebook.DriveAccount)) {
 	ctx, stop := context.WithCancel(context.Background())
 	options := container.New(layout.NewCustomPaddedVBoxLayout(buttonGap))
 	view := container.NewVScroll(options)
@@ -296,6 +366,9 @@ func (ui *notesWindow) chooseDrive(set func(notebook.DriveAccount)) {
 		}()
 	}
 	description, signIn := ui.driveHelp()
+	if !notebook.DriveOAuthConfigured() {
+		description = "This build has no Google browser sign-in ID. " + description
+	}
 	folder := widget.NewButton("Choose Drive folder", func() {
 		dialog.ShowFolderOpen(func(dir fyne.ListableURI, err error) {
 			if err != nil {

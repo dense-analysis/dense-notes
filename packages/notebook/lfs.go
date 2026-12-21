@@ -28,9 +28,9 @@ var errLFS = errors.New("GitHub LFS transfer failed")
 
 // Only LFS input can unmarshal these fields. Neither signed URLs nor
 // authorization values should be printable, serializable or persisted.
-type lfsSecret struct{ secret.SecretString }
+type jsonSecret struct{ secret.SecretString }
 
-func (v *lfsSecret) UnmarshalJSON(raw []byte) error {
+func (v *jsonSecret) UnmarshalJSON(raw []byte) error {
 	v.Destroy()
 	if len(raw) < 2 || raw[0] != '"' {
 		return errLFS
@@ -50,8 +50,8 @@ func (v *lfsSecret) UnmarshalJSON(raw []byte) error {
 }
 
 type lfsAction struct {
-	Href   lfsSecret
-	Header map[string]lfsSecret
+	Href   jsonSecret
+	Header map[string]jsonSecret
 }
 
 // A failed UnmarshalJSON can prevent an action from being inserted in
@@ -206,7 +206,7 @@ func (g *githubImages) grant(ctx context.Context, operation string) (lfsAction, 
 		}
 	}
 	a.Href.Destroy()
-	a.Href = lfsSecret{*secret.FromString("https://github.com" + path + "/objects/batch")}
+	a.Href = jsonSecret{*secret.FromString("https://github.com" + path + "/objects/batch")}
 	g.grants[operation] = a
 	return a, nil
 }

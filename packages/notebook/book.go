@@ -160,6 +160,10 @@ func validDrive(target string) bool {
 		return strings.HasPrefix(value, "//") && len(value) > 2
 	case "folder":
 		return filepath.IsAbs(value)
+	case "android-drive":
+		return len(value) == 2*sha256.Size && strings.Trim(value, "0123456789abcdef") == ""
+	case "google-oauth":
+		return validID(value)
 	case "google-drive":
 		return strings.TrimSpace(value) != ""
 	}

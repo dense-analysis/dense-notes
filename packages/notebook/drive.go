@@ -1,5 +1,3 @@
-//go:build !android
-
 package notebook
 
 import (
@@ -25,10 +23,14 @@ type DriveAccount struct {
 	Label, Target string
 }
 
-func uploadDrive(target, archive string) error {
+const googleDriveBase = "https://www.googleapis.com"
+
+// UploadDriveBackup borrows an Android system account token for one
+// encrypted snapshot. The caller owns the token and the temporary file.
+func UploadDriveBackup(archive string, token *secret.SecretString) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	return backupToDrive(ctx, target, archive, driveToken, &http.Client{}, "https://www.googleapis.com", time.Now())
+	return uploadGoogle(ctx, archive, token, &http.Client{}, googleDriveBase, time.Now())
 }
 
 // Keep backups from different notebooks or devices separate, even if they
@@ -57,15 +59,14 @@ func backupToDrive(ctx context.Context, target, archive string, getToken account
 	if !ok || !validDrive(target) {
 		return errors.New("choose Google Drive in Settings")
 	}
-	id, err := backupID(filepath.Dir(archive))
-	if err != nil {
-		return err
-	}
-	name := now.Format("2006-01-02") + ".zip"
 	if kind == "folder" {
-		return copyToDriveFolder(value, id, name, archive)
+		id, err := backupID(filepath.Dir(archive))
+		if err != nil {
+			return err
+		}
+		return copyToDriveFolder(value, id, now.Format("2006-01-02")+".zip", archive)
 	}
-	if kind != "google-drive" {
+	if kind != "google-drive" && kind != "google-oauth" {
 		return errors.New("choose a desktop Drive destination")
 	}
 	token, err := getToken(ctx, value)
@@ -73,9 +74,18 @@ func backupToDrive(ctx context.Context, target, archive string, getToken account
 	if err != nil {
 		return err
 	}
+	return uploadGoogle(ctx, archive, token, client, base, now)
+}
+
+func uploadGoogle(ctx context.Context, archive string, token *secret.SecretString, client *http.Client, base string, now time.Time) error {
 	if token.Len() == 0 {
 		return errors.New("sign in to Google again")
 	}
+	id, err := backupID(filepath.Dir(archive))
+	if err != nil {
+		return err
+	}
+	name := now.Format("2006-01-02") + ".zip"
 	// Never forward credentials to an HTTP redirect.
 	c := *client
 	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
@@ -157,7 +167,10 @@ func (d *driveAPI) send(req *http.Request, size int64, result any) error {
 		return errors.New("could not reach Google Drive. Check the connection and try again")
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode == 401 || resp.StatusCode == 403 {
+	if resp.StatusCode == http.StatusUnauthorized {
+		return errors.New("Google Drive authorization expired")
+	}
+	if resp.StatusCode == http.StatusForbidden {
 		return errors.New("Google Drive denied access. Check storage and reconnect the account")
 	}
 	if resp.StatusCode/100 != 2 {

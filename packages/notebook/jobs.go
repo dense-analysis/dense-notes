@@ -217,6 +217,14 @@ func (b *Book) backup(s Settings, upload Upload) error {
 }
 
 func OpenApp(dir string, password *secret.SecretString, setup bool, upload Upload) (*Book, error) {
+	b, err := openAppBook(dir, password, setup)
+	if err == nil {
+		b.Start(upload)
+	}
+	return b, err
+}
+
+func openAppBook(dir string, password *secret.SecretString, setup bool) (*Book, error) {
 	b, err := Open(dir, password, setup)
 	if err != nil {
 		return nil, err
@@ -229,7 +237,6 @@ func OpenApp(dir string, password *secret.SecretString, setup bool, upload Uploa
 			return nil, err
 		}
 	}
-	b.Start(upload)
 	return b, nil
 }
 

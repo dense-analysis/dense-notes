@@ -72,3 +72,20 @@ func TestPackFonts(t *testing.T) {
 		t.Fatal("did not detect unexpected embed syntax")
 	}
 }
+
+func TestDesktopGoogleRegistration(t *testing.T) {
+	t.Setenv("DENSE_NOTES_GOOGLE_CLIENT_ID", "")
+	t.Setenv("DENSE_NOTES_GOOGLE_CLIENT_SECRET", "")
+	if got, err := driveFlags(); err != nil || got != "" {
+		t.Fatal("unconfigured build needs no registration")
+	}
+	t.Setenv("DENSE_NOTES_GOOGLE_CLIENT_ID", "client-123.apps.googleusercontent.com")
+	t.Setenv("DENSE_NOTES_GOOGLE_CLIENT_SECRET", "GOCSPX-example")
+	if got, err := driveFlags(); err != nil || got != " -X dense.notes/packages/notebook.desktopGoogleClientID=client-123.apps.googleusercontent.com -X dense.notes/packages/notebook.desktopGoogleClientSecret=GOCSPX-example" {
+		t.Fatal("invalid desktop registration flags")
+	}
+	t.Setenv("DENSE_NOTES_GOOGLE_CLIENT_SECRET", "invalid -X more")
+	if _, err := driveFlags(); err == nil {
+		t.Fatal("unsafe flag accepted")
+	}
+}
