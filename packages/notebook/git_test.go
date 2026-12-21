@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -87,15 +88,24 @@ func testRemote(t *testing.T, knownHosts bool) (Settings, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { ln.Close() })
-	go func() {
+	// A canceled sync can return while Git is still using the bare repo.
+	// Join the accept loop and its pack commands before TempDir removes it.
+	ctx := t.Context()
+	var server sync.WaitGroup
+	t.Cleanup(func() {
+		ln.Close()
+		server.Wait()
+	})
+	server.Go(func() {
 		for {
 			socket, err := ln.Accept()
 			if err != nil {
 				return
 			}
-			go func() {
+			server.Go(func() {
 				defer socket.Close()
+				stop := context.AfterFunc(ctx, func() { socket.Close() })
+				defer stop()
 				_ = socket.SetDeadline(time.Now().Add(60 * time.Second))
 				conn, channels, requests, err := ssh.NewServerConn(socket, cfg)
 				if err != nil {
@@ -114,9 +124,9 @@ func testRemote(t *testing.T, knownHosts bool) (Settings, string) {
 					}
 					servePack(channel, reqs, dir)
 				}
-			}()
+			})
 		}
-	}()
+	})
 	s := Settings{Repository: "ssh://git@" + ln.Addr().String() + "/notes.git", Branch: "main", TrashDays: DefaultTrashDays, KeyPath: keyPath, Fingerprint: ssh.FingerprintSHA256(host.PublicKey())}
 	if knownHosts {
 		s.Fingerprint = ""

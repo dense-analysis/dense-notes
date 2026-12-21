@@ -4,6 +4,21 @@ This page records which checks ran for each Dense Notes build and how
 to repeat the checks. See [Build Dense Notes](build.md) for the required
 tools and [How Dense Notes works](implementation.md) for the source history.
 
+## SSH test cleanup
+
+On December 21, 2026 Git traces showed pack commands accessing a deleted
+test repository after a canceled sync. The [SSH fixture][fixture] now
+closes active connections and waits for Git before removing the repository.
+
+On Linux, `TestLFSReleasesGrantsAfterSync` passed 100 times with no
+missing-repository errors. An extra check left a Git session open at
+teardown. It failed before the fix and passed ten times afterward.
+The full Go suite, Go vet and ten race-detector runs of the affected
+LFS and SSH tests passed. The notebook tests cross-compiled for Apple
+silicon. We did not run them on macOS.
+
+[fixture]: ../packages/notebook/git_test.go
+
 ## Hosted runner checks
 
 On December 21, 2026 we checked the updated workflows locally.
