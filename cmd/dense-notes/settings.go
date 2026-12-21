@@ -145,12 +145,12 @@ func (ui *notesWindow) settings() {
 		hint("Choose a dedicated SSH key without a passphrase. The first connection remembers the host."),
 	)
 	backup := ui.driveSettings(&next)
-	trash := container.NewBorder(nil, nil, heading("Keep trash for", 15, ink), container.NewHBox(minimum(82, 0, days), widget.NewLabel("days")))
+	trash := container.NewBorder(nil, nil, heading("Trash retention (days)", 15, ink), minimum(82, 0, days))
 	other := container.NewVBox(
 		backup,
 		inset(10, 8, 0, 0, widget.NewSeparator()),
 		trash,
-		hint(fmt.Sprintf("Minimum %d days. Older notes in Trash are permanently deleted when you save.", notebook.MinTrashDays)),
+		hint("Minimum 1 day. Older notes in Trash are permanently deleted when you save."),
 		inset(10, 8, 0, 0, widget.NewSeparator()),
 		heading("Local notes", 15, ink),
 		container.New(layout.NewRowWrapLayoutWithCustomPadding(buttonGap, buttonGap), ui.importButton, ui.exportButton),
@@ -184,7 +184,7 @@ func (ui *notesWindow) settings() {
 		n, err := strconv.Atoi(strings.TrimSpace(days.Text))
 		if err != nil || n < notebook.MinTrashDays {
 			ui.w.Canvas().Focus(days)
-			dialog.ShowError(fmt.Errorf("keep notes in Trash for at least %d days", notebook.MinTrashDays), ui.w)
+			dialog.ShowError(fmt.Errorf("keep notes in Trash for at least one day"), ui.w)
 			return
 		}
 		next.TrashDays = n

@@ -25,16 +25,16 @@ func TestTrashRetention(t *testing.T) {
 	if days := b.Settings().TrashDays; days != 30 {
 		t.Fatalf("default is %d days", days)
 	}
-	for _, days := range []int{-1, 1, 9} {
+	for _, days := range []int{-100, -1} {
 		if b.Configure(Settings{TrashDays: days}) == nil || b.Settings().TrashDays != 30 {
 			t.Fatalf("accepted %d days", days)
 		}
 	}
-	if err := b.Configure(Settings{TrashDays: 10}); err != nil {
+	if err := b.Configure(Settings{TrashDays: 1}); err != nil {
 		t.Fatal(err)
 	}
 	b = reopen(t, b)
-	if b.Settings().TrashDays != 10 {
+	if b.Settings().TrashDays != 1 {
 		t.Fatal("retention not persisted")
 	}
 	n := New()
@@ -43,7 +43,7 @@ func TestTrashRetention(t *testing.T) {
 	if n.TrashedAt != n.Updated {
 		t.Fatal("moving to Trash did not set its own timestamp")
 	}
-	deadline := time.UnixMilli(n.TrashedAt).Add(10 * 24 * time.Hour)
+	deadline := time.UnixMilli(n.TrashedAt).Add(24 * time.Hour)
 	if err := b.pruneTrash(deadline.Add(-time.Millisecond)); err != nil || len(b.List("Trash", "")) != 1 {
 		t.Fatal("expired too soon", err)
 	}
@@ -62,7 +62,7 @@ func TestTrashRetention(t *testing.T) {
 	}
 	n.Text = "another change"
 	n = save(t, b, n)
-	deadline = time.UnixMilli(n.Updated).Add(10 * 24 * time.Hour)
+	deadline = time.UnixMilli(n.Updated).Add(24 * time.Hour)
 	if err := b.pruneTrash(deadline); err != nil || len(b.List("Trash", "")) != 0 {
 		t.Fatal("failed to expire", err)
 	}

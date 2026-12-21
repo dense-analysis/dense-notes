@@ -137,11 +137,10 @@ internal class Preferences(private val host: MainActivity, private val settings:
             addView(host.row().apply {
                 pad(0, 12)
                 fill(host.column().apply {
-                    addView(host.label("Empty trash after", 18, bold = true))
-                    addView(host.label("Minimum 10 days", 14, neutral))
+                    addView(host.label("Days to keep notes in Trash", 18, bold = true))
+                    addView(host.label("Minimum 1 day", 14, neutral))
                 })
                 addView(days, LayoutParams(host.dp(72), -2))
-                addView(host.label("days", 15).apply { pad(8, 0) })
             })
             divider()
             addView(host.column().apply {
@@ -188,9 +187,9 @@ internal class Preferences(private val host: MainActivity, private val settings:
 
     private fun save() {
         val retention = days.text.toString().toIntOrNull()
-        if (retention == null || retention < 10) {
+        if (retention == null || retention < 1) {
             days.requestFocus()
-            days.error = "Enter at least 10 days"
+            days.error = "Enter at least 1 day"
             return
         }
         try {

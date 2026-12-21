@@ -40,7 +40,7 @@ type Note struct {
 
 const (
 	DefaultTrashDays = 30
-	MinTrashDays     = 10
+	MinTrashDays     = 1
 )
 
 type Settings struct {
@@ -118,7 +118,7 @@ func (b *Book) Configure(s Settings) error {
 		s.TrashDays = DefaultTrashDays
 	}
 	if s.TrashDays < MinTrashDays {
-		return fmt.Errorf("keep trash for at least %d days", MinTrashDays)
+		return errors.New("keep notes in Trash for at least one day")
 	}
 	if s.Drive != "" && !validDrive(s.Drive) {
 		return errors.New("select a Google Drive backup destination")

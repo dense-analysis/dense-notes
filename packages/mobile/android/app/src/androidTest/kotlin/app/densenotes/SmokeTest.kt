@@ -1206,8 +1206,8 @@ class SmokeTest : Instrumentation() {
                 check(!output.exists())
                 val settings = JSONObject(client.settings())
                 check(settings.getInt("TrashDays") == 30)
-                check(runCatching { client.configure(settings.put("TrashDays", 9).toString()) }.isFailure)
-                settings.put("TrashDays", 14)
+                check(runCatching { client.configure(settings.put("TrashDays", -1).toString()) }.isFailure)
+                settings.put("TrashDays", 1)
                 if (Build.VERSION.SDK_INT >= 29) {
                     output.writeBytes(ByteArray(65536))
                     val uri = DocumentsContract.buildDocumentUri(AUTHORITY, "backup.zip")
@@ -1239,7 +1239,7 @@ class SmokeTest : Instrumentation() {
             check(wrong.all { it == 0.toByte() })
             val reopened = Mobile.open(folder.absolutePath, PASSWORD.toByteArray(), false, uploader)
             try {
-                check(JSONObject(reopened.settings()).getInt("TrashDays") == 14)
+                check(JSONObject(reopened.settings()).getInt("TrashDays") == 1)
                 val found = JSONArray(reopened.list("#test", "Offline check"))
                 check(found.length() == 1 && found.getJSONObject(0).getString("Text") == edited)
                 check(JSONObject(reopened.note("All notes", found.getJSONObject(0).getString("ID"))).getString("Text") == edited)

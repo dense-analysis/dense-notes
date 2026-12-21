@@ -47,7 +47,7 @@ These instructions apply throughout this repository.
   checklist progress visible in the note list. Avoid rebuilding the editor
   on resize. Keep settings compact on all platforms.
 - Keep notes in Trash for 30 days by default. Allow users to set retention
-  to any whole number of days from 10 up. Preserve the grace period for
+  to any whole number of days from 1 up. Preserve the grace period for
   older notes without a trash date.
 - Keep the Linux app ID, desktop entry and icon in sync. Support AppImage
   builds and exercise native Wayland behavior when changing the Linux UI.

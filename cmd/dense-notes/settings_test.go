@@ -11,7 +11,7 @@ import (
 )
 
 func TestTrashSettings(t *testing.T) {
-	for _, days := range []string{"9", "0", "oops", "10", "60"} {
+	for _, days := range []string{"-1", "0", "oops", "1", "9", "10", "60"} {
 		t.Run(days, func(t *testing.T) {
 			ui, _ := testWindow(t)
 			ui.settings()

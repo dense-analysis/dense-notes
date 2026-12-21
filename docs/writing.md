@@ -310,7 +310,7 @@ is missing from **All notes**, check **Archived** and **Trash** separately.
   and existing backup copies intact.
 
 Trash keeps notes for **30 days** by default. Change **Settings** to keep
-them for at least **10 days**. Shortening the period can delete old notes
+them for at least **1 day**. Shortening the period can delete old notes
 as soon as you save. Editing a trashed note restarts its timer. Cleanup
 runs locally and the deletion travels to other devices through Git.
 
