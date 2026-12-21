@@ -1065,6 +1065,37 @@ class SmokeTest : Instrumentation() {
             val md = requireNotNull(zip.getEntry("notes/" + saved.getString("ID") + ".md"))
             check(zip.getInputStream(md).bufferedReader().use { it.readText() }.endsWith(text))
         }
+        plaintextImport(archive, saved, path)
+    }
+
+    // Import the Android export into an independent vault. Keep ownership of
+    // the read-only descriptor just as the document picker does.
+    private fun plaintextImport(archive: File, saved: JSONObject, path: String) {
+        check("notes/<id>.md" in Mobile.importPrompt())
+        val folder = Files.createTempDirectory(archive.parentFile!!.toPath(), "import-").toFile()
+        val client = Mobile.open(folder.absolutePath, PASSWORD.toByteArray(), true, Uploader { _, _ -> error("Unexpected backup") })
+        try {
+            val settings = client.settings()
+            val id = saved.getString("ID")
+            repeat(2) {
+                ParcelFileDescriptor.open(archive, ParcelFileDescriptor.MODE_READ_ONLY).use { source ->
+                    var finished = false
+                    val summary = client.importFrom(source) { done, total ->
+                        finished = done == total && total > 0
+                    }
+                    check(finished && summary.isNotBlank() && source.statSize == archive.length())
+                }
+                check(JSONArray(client.list("#pictures", "")).length() == 1)
+                check(JSONObject(client.note("All notes", id)).getString("Text") == saved.getString("Text"))
+                check(JSONArray(client.list("Archived", "Older note")).length() == 1)
+                check(JSONArray(client.list("Trash", "First version")).length() == 1)
+            }
+            check("flowchart" !in File(folder, "notes/$id.md").readText())
+            check(decodePicture(client.thumbnail(path), 1_000_000).width == 80)
+            check(client.settings() == settings)
+        } finally {
+            client.close()
+        }
     }
 
     private fun welcome(client: Client) {

@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.ParcelFileDescriptor
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowInsets
@@ -20,6 +21,7 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import android.window.OnBackInvokedDispatcher
 import mobile.Client
+import mobile.ImportProgress
 import mobile.Mobile
 import mobile.Uploader
 import org.json.JSONObject
@@ -27,7 +29,7 @@ import java.io.File
 import java.io.IOException
 import java.util.concurrent.Executors
 
-// Serialize opening, saving the device key and closing across activity recreation.
+// Serialize unlock, device key saving, import and close across recreation.
 private val opener = Executors.newSingleThreadExecutor()
 
 // Invoked by Go's independent backup worker. Open the completed archive before
@@ -47,9 +49,17 @@ internal fun documentBackup(resolver: ContentResolver) = Uploader { target, path
     }
 }
 
+// Keep the provider's descriptor open while Go borrows it. No ZIP contents
+// need to cross the binding or be copied to a plaintext file.
+internal fun Client.importFrom(source: ParcelFileDescriptor, progress: (Long, Long) -> Unit): String =
+    importPlaintext(source.fd.toLong(), ImportProgress { done, total -> progress(done, total) })
+
 class MainActivity : Activity() {
     internal val edits = SessionEdits()
     internal val export = PlaintextExport(this)
+    @Volatile
+    internal var importStatus: String? = null
+        private set
     internal lateinit var client: Client
         private set
     private val savedUnlock by lazy { DeviceUnlock(applicationContext) }
@@ -276,6 +286,34 @@ class MainActivity : Activity() {
                 else (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }
             (page as? Editor)?.pickedImages(uris) ?: message("Open the note and choose the image again.")
         } else data.data?.let { (page as? Preferences)?.picked(requestCode, it) }
+    }
+
+    internal fun importNotes(uri: Uri) {
+        if (importStatus != null) return
+        require(uri.scheme == ContentResolver.SCHEME_CONTENT) { "Choose a plaintext ZIP document." }
+        importStatus = "Checking ZIP…"
+        val resolver = applicationContext.contentResolver
+        opener.execute {
+            val result = runCatching {
+                // Provider exceptions can disclose private URLs.
+                val input = try {
+                    resolver.openFileDescriptor(uri, "r")
+                } catch (_: Exception) {
+                    null
+                } ?: error("Cannot read the selected ZIP. Check access and try again.")
+                input.use {
+                    client.importFrom(it) { done, total -> importStatus = "Importing $done of $total notes…" }
+                }
+            }
+            handler.post {
+                importStatus = null
+                if (isDestroyed || isFinishing) return@post
+                refresh()
+                AlertDialog.Builder(this).setTitle(if (result.isSuccess) "Import complete" else "Import failed")
+                    .setMessage(result.getOrElse { it.message ?: "Could not import this ZIP." })
+                    .setPositiveButton("OK", null).privateDialog().show()
+            }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {

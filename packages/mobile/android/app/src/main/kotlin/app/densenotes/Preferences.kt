@@ -2,6 +2,7 @@ package app.densenotes
 
 import android.app.AlertDialog
 import android.content.ActivityNotFoundException
+import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
 import android.text.InputType
@@ -18,6 +19,7 @@ import java.io.InputStream
 private const val KEY = 1
 private const val DRIVE = 2
 private const val EXPORT = 3
+private const val IMPORT = 5 // 4 is reserved for the image picker.
 
 // Read one extra byte to distinguish an exact 64 KiB key from an oversized
 // one. Wipe the scratch array even if the provider throws on read or close.
@@ -78,6 +80,21 @@ internal class Preferences(private val host: MainActivity, private val settings:
             .setPositiveButton("Choose file") { _, _ -> pick(EXPORT, Intent.ACTION_CREATE_DOCUMENT, "application/zip") }
             .show()
     }
+    private val importZip = host.button(host.getString(R.string.import_zip)) {
+        val dialog = AlertDialog.Builder(host).setTitle("Import notes from a ZIP?")
+            .setMessage("Choose a Dense Notes plaintext export. The ZIP stays readable. " +
+                "Imported notes follow your sync and backup settings.\n\n" +
+                "Identical notes are skipped. Different versions of the same note are kept as a conflict.\n\n" +
+                "Moving from another app? Copy a conversion prompt for your agent.")
+            .setNeutralButton("Copy prompt", null)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Choose file") { _, _ -> pick(IMPORT, Intent.ACTION_OPEN_DOCUMENT, "application/zip") }
+            .privateDialog()
+        dialog.show()
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+            host.copyToClipboard(ClipData.newPlainText("Dense Notes import instructions", Mobile.importPrompt()))
+        }
+    }
 
     init {
         orientation = VERTICAL
@@ -130,6 +147,7 @@ internal class Preferences(private val host: MainActivity, private val settings:
             addView(host.column().apply {
                 spaceActions()
                 addView(export)
+                addView(importZip)
                 addView(host.button("Credits and license") {
                     AlertDialog.Builder(host).setTitle("Credits and license")
                         .setMessage(Mobile.credits()).setPositiveButton("Close", null).show()
@@ -141,9 +159,12 @@ internal class Preferences(private val host: MainActivity, private val settings:
     }
 
     fun refresh(info: JSONObject) {
-        val status = host.export.status
-        export.isEnabled = status == null
-        export.text = status ?: host.getString(R.string.export_plaintext)
+        val exporting = host.export.status
+        val importing = host.importStatus
+        export.isEnabled = importing == null && exporting == null
+        importZip.isEnabled = export.isEnabled
+        export.text = exporting ?: host.getString(R.string.export_plaintext)
+        importZip.text = importing ?: host.getString(R.string.import_zip)
         git.text = info.optString("Git")
         drive.text = when {
             original.optString("Drive") == settings.optString("Drive") -> info.optString("Drive")
@@ -213,6 +234,8 @@ internal class Preferences(private val host: MainActivity, private val settings:
             } else if (request == EXPORT) {
                 putExtra(Intent.EXTRA_TITLE, "Dense Notes plaintext.zip")
                 addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            } else if (request == IMPORT) {
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
         }
         try {
@@ -226,6 +249,12 @@ internal class Preferences(private val host: MainActivity, private val settings:
         val resolver = host.contentResolver
         try {
             when (request) {
+                IMPORT -> {
+                    require(uri.toString() !in listOf(original.optString("Drive"), settings.optString("Drive"))) {
+                        "Automatic backups are encrypted. Choose a plaintext export."
+                    }
+                    host.importNotes(uri)
+                }
                 EXPORT -> {
                     require(uri.toString() !in listOf(original.optString("Drive"), settings.optString("Drive"))) {
                         "Choose a new ZIP separate from your automatic backup."
