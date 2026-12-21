@@ -35,6 +35,7 @@ internal class MarkdownEditor(
     private val keyboard = context.getSystemService(InputMethodManager::class.java)
     private val formatting = Formatting(context, ::format)
     val toolbar get() = formatting.view
+    var onHistory: ((redo: Boolean) -> Boolean)? = null
     private var tableCell: Cell? = null
     private var tableStart = 0
     private var tableEnd = 0
@@ -73,9 +74,12 @@ internal class MarkdownEditor(
         display()
     }
 
-    fun replace(value: String) {
+    fun replace(value: String, cursor: Int? = null) {
         source = value
-        display()
+        remembered = (cursor ?: remembered).coerceIn(0, source.length)
+        // History and sync replace the document. Leave pending edits from an
+        // old input connection bound to the old field.
+        display(cursor?.let { remembered })
     }
 
     fun restore(raw: Boolean, cursor: Int, focus: Boolean) {
@@ -95,6 +99,12 @@ internal class MarkdownEditor(
         if (markdown || active == null || source.isBlank() || removal != null) return
         remembered = caret
         display()
+    }
+
+    fun keyboardHidden() {
+        // Hiding the keyboard to see more of a selection must not dismiss
+        // the platform's handles and copy/cut menu along with it.
+        if (active?.hasSelection() != true) finishBlock()
     }
 
     override fun onDetachedFromWindow() {
@@ -198,7 +208,7 @@ internal class MarkdownEditor(
     // Android 9 and 10 do not expose keyboard visibility via WindowInsets.
     override fun dispatchKeyEventPreIme(event: KeyEvent): Boolean {
         if (Build.VERSION.SDK_INT < 30 && event.keyCode == KeyEvent.KEYCODE_BACK &&
-            event.action == KeyEvent.ACTION_UP && !event.isCanceled) post { finishBlock() }
+            event.action == KeyEvent.ACTION_UP && !event.isCanceled) post { keyboardHidden() }
         return super.dispatchKeyEventPreIme(event)
     }
 
@@ -210,7 +220,7 @@ internal class MarkdownEditor(
     // Parsing omits empty lines. Show each one, including the first paragraph
     // separator. Replace only the tapped line (or trailing append line) by a field.
     private fun gap(from: Int, to: Int, cursor: Int?, current: (Int) -> Int,
-                    leading: Boolean = false, trailing: Boolean = false, append: Boolean = false) {
+                    reuse: MarkdownInput?, leading: Boolean = false, trailing: Boolean = false, append: Boolean = false) {
         val lines = mutableListOf<Int>()
         if (leading && from < to) lines.add(from)
         for (i in from until to) {
@@ -228,26 +238,40 @@ internal class MarkdownEditor(
             val at = lines.indexOfLast { it <= cursor }.coerceAtLeast(0)
             blanks(0, at)
             dropPoints.add { Bounds(cursor) }
-            input(cursor, cursor, cursor)
+            input(cursor, cursor, cursor, reuse)
             blanks(at + 1, count)
         }
     }
 
-    private fun display(cursor: Int? = null, append: Boolean = false, target: Cell? = null) {
+    private fun display(cursor: Int? = null, append: Boolean = false, target: Cell? = null,
+                        reuse: MarkdownInput? = null) {
+        // Build beside the old blocks. A structured Enter moves the same
+        // focused field to its new row. When a different field is needed
+        // (e.g. Tab in a table), hand it focus *before* detaching the old
+        // one so the input method never sees a window without an editor.
+        val oldCount = childCount
+        val previous = active
+        render(cursor, append, target, reuse)
+        if (previous !== active) previous?.document = null
+        if (cursor != null || append) active?.let { focus(it, previous != null && previous !== it) }
+        val remove = oldCount - if (reuse != null && active === reuse) 1 else 0
+        if (remove > 0) removeViews(0, remove)
+    }
+
+    private fun render(cursor: Int?, append: Boolean, target: Cell?, reuse: MarkdownInput?) {
         active = null
         deferredBlockBreak = false
         tableCell = null
         formatting.normal()
         insertionLine = null
         dropPoints.clear()
-        removeAllViews()
         val blocks = if (markdown || source.isBlank()) JSONArray() else JSONArray(Mobile.parse(source))
         // The formatted view already has a tappable margin for adding a
         // paragraph. Leave scroll room when a field replaces that space.
         setPadding(0, context.dp(12), 0, context.dp(if (append || blocks.length() == 0) 80 else 12))
         if (blocks.length() == 0) {
             if (source.isBlank()) previews.clear()
-            input(0, source.length, cursor, full = true)
+            input(0, source.length, cursor, reuse, full = true)
             return
         }
 
@@ -286,7 +310,7 @@ internal class MarkdownEditor(
             val block = blocks.getJSONObject(index)
             val start = block.getInt("Start")
             val end = block.getInt("End")
-            gap(previous, start, cursor.takeIf { index == selectedGap }, ::current, leading = index == 0)
+            gap(previous, start, cursor.takeIf { index == selectedGap }, ::current, reuse, leading = index == 0)
             previous = end
             val kind = block.getString("Kind")
             // A restored caret at a block boundary needs a paragraph even if
@@ -295,7 +319,7 @@ internal class MarkdownEditor(
                 (kind == "image" && client != null || kind == "table" && cursor == start)
             if (beforeBlock) {
                 dropPoints.add { Bounds(start) }
-                input(start, start, start, beforeBlock = true)
+                input(start, start, start, reuse, beforeBlock = true)
             }
             dropPoints.add { Bounds(current(start), current(end).coerceIn(0, source.length)) }
             if (kind == "image" && client != null) {
@@ -365,7 +389,7 @@ internal class MarkdownEditor(
                     "task" -> if (task + 3 <= end && source[task + 2] in " \t") task + 3 - start else null
                     else -> null
                 }
-                input(start + (prefix ?: 0), end, cursor, block = if (prefix != null) block else null,
+                input(start + (prefix ?: 0), end, cursor, reuse, block = if (prefix != null) block else null,
                     literal = kind == "code" || kind == "mermaid" || kind == "table")
                 continue
             }
@@ -378,7 +402,7 @@ internal class MarkdownEditor(
                 display()
             }))
         }
-        gap(previous, source.length, cursor.takeIf { selectedGap == blocks.length() }, ::current,
+        gap(previous, source.length, cursor.takeIf { selectedGap == blocks.length() }, ::current, reuse,
             trailing = true, append = append)
         if (append) {
             // Delay the separator until text is actually entered.
@@ -387,7 +411,7 @@ internal class MarkdownEditor(
                 source.endsWith("\n") -> "\n"
                 else -> "\n\n"
             }
-            input(source.length, source.length, source.length, full = true, separator = separator)
+            input(source.length, source.length, source.length, reuse, full = true, separator = separator)
         } else {
             addView(View(context).apply {
                 minimumHeight = context.dp(96)
@@ -397,29 +421,34 @@ internal class MarkdownEditor(
         }
     }
 
-    private fun input(start: Int, end: Int, cursor: Int?, full: Boolean = false, separator: String = "",
+    private fun input(start: Int, end: Int, cursor: Int?, reuse: MarkdownInput?, full: Boolean = false, separator: String = "",
                       block: JSONObject? = null, literal: Boolean = false, beforeBlock: Boolean = false) {
         val after = source.substring(end)
         val kind = block?.getString("Kind")
         deferredBlockBreak = beforeBlock
         activeStart = start + separator.length
         activeEnd = end
-        val field = MarkdownInput(context).apply {
+        val field = reuse ?: MarkdownInput(context).apply {
             document = this@MarkdownEditor
             background = null
             pad(0, 0)
             setTextColor(ink)
             setHintTextColor(neutral)
             gravity = Gravity.TOP or Gravity.START
-            hint = if (markdown) "Write in Markdown…" else "Write a note…"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
                 InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-            if (markdown || literal) typeface = Typeface.MONOSPACE
+            imeOptions = EditorInfo.IME_ACTION_NONE or EditorInfo.IME_FLAG_NO_ENTER_ACTION or
+                EditorInfo.IME_FLAG_NO_FULLSCREEN
             setLineSpacing(0f, 1.15f)
+            enter = { active === this && applyFormat("enter") }
+        }
+        field.apply {
+            hint = if (markdown) "Write in Markdown…" else "Write a note…"
+            typeface = if (markdown || literal) Typeface.MONOSPACE else Typeface.DEFAULT
             textSize = if (markdown || literal) 16f else 17f
             minLines = if (full) 5 else 1
-            enter = { active === this && applyFormat("enter") }
-            if (block != null) listPrefix = { source.substring(block.getInt("Start"), start) }
+            showTaskCompletion(false)
+            listPrefix = block?.let { entry -> { source.substring(entry.getInt("Start"), start) } }
             bind(source.substring(start, end), (cursor ?: remembered) - start, !markdown && !literal,
                 headings = block == null) { raw ->
                 if (active === this) {
@@ -432,10 +461,13 @@ internal class MarkdownEditor(
         }
         active = field
         val list = kind == "task" || kind == "item"
-        val item = if (!list) field else context.row().apply {
-            setPadding(context.dp(block.getInt("Depth").coerceIn(0, 8) * 16), 0, 0, 0)
-            if (kind == "item") addView(context.label(block.getString("Marker") + "  ", 17))
-            else addView(CheckBox(context).apply {
+        val item = if (reuse == null) context.row().apply { fill(field) } else field.parent as LinearLayout
+        if (item.childCount > 1) item.removeViewAt(0)
+        item.setPadding(context.dp((block?.optInt("Depth") ?: 0).coerceIn(0, 8) * 16), 0, 0, 0)
+        if (list) {
+            field.hint = "List item"
+            if (kind == "item") item.addView(context.label(block.getString("Marker") + "  ", 17), 0)
+            else item.addView(CheckBox(context).apply {
                 contentDescription = "Check item"
                 isChecked = block.getBoolean("Checked")
                 field.showTaskCompletion(isChecked)
@@ -444,23 +476,25 @@ internal class MarkdownEditor(
                     if (field.selectedNote != null) field.setSelection(field.length())
                     update(Mobile.toggle(source, block.getLong("Offset")))
                 }
-            })
-            fill(field)
+            }, 0)
         }
-        if (list) field.hint = "List item"
-        addView(item, LayoutParams(-1, -2, if (full) 1f else 0f).apply {
+        item.layoutParams = LayoutParams(-1, -2, if (full) 1f else 0f).apply {
             bottomMargin = context.dp(if (list) 4 else 14)
-        })
-        if (cursor != null) focus(field)
+        }
+        if (reuse == null) addView(item) else bringChildToFront(item)
     }
 
-    private fun focus(field: MarkdownInput) {
-        field.post {
-            if (active === field && field.isAttachedToWindow) {
-                field.requestFocus()
+    private fun focus(field: MarkdownInput, handoff: Boolean) {
+        val pending = !field.isAttachedToWindow || !field.requestFocus()
+        // On Android 9, detaching the served view cancels even a pending
+        // change of focus. Ask the IME to serve the new field synchronously
+        // while both are attached. Retry after layout if necessary.
+        val requested = handoff && !pending && keyboard.showSoftInput(field, InputMethodManager.SHOW_IMPLICIT)
+        field.afterLayout {
+            if (active === field && field.isAttachedToWindow && (field.isFocused || pending && field.requestFocus())) {
                 field.requestRectangleOnScreen(Rect(0, 0, field.width, field.height))
                 field.bringPointIntoView(field.selectionEnd)
-                keyboard.showSoftInput(field, InputMethodManager.SHOW_IMPLICIT)
+                if (!requested) keyboard.showSoftInput(field, InputMethodManager.SHOW_IMPLICIT)
             }
         }
     }
@@ -491,11 +525,15 @@ internal class MarkdownEditor(
         val right = activeStart + field.sourceOffset(field.selectionEnd)
         val result = JSONObject(Mobile.format(value, left.toLong(), right.toLong(), action))
         val text = result.getString("Text")
-        if (text == value) return action == "enter" && field.insertBreak()
+        if (text == value) {
+            if (action != "enter") return false
+            field.insertBreak()
+            return true
+        }
         val start = result.getInt("Start")
         val end = result.getInt("End")
         update(text)
-        display(start)
+        display(start, reuse = field)
         active?.let {
             if (tableCell == null) it.setSelection(it.visibleOffset(start - activeStart), it.visibleOffset(end - activeStart))
         }
@@ -514,7 +552,7 @@ internal class MarkdownEditor(
         val field = MarkdownInput(context).apply {
             document = this@MarkdownEditor
             setSingleLine(true)
-            imeOptions = EditorInfo.IME_ACTION_NEXT
+            imeOptions = EditorInfo.IME_ACTION_NEXT or EditorInfo.IME_FLAG_NO_FULLSCREEN
             textSize = 15f
             setTextColor(ink)
             if (cell.row == 0) typeface = Typeface.DEFAULT_BOLD
@@ -535,7 +573,6 @@ internal class MarkdownEditor(
             }
         }
         active = field
-        focus(field)
         return field
     }
 

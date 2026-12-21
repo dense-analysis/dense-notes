@@ -94,6 +94,7 @@ class SmokeTest : Instrumentation() {
         }
         sendStatus(1, result)
         val failure = runCatching {
+            editorInputChecks()
             offlineMarkdown()
             if (params.getString("ssh") == "on") roundTrip()
         }.exceptionOrNull()

@@ -32,6 +32,11 @@ internal class InlineEditing(
         field.addTextChangedListener(this)
     }
 
+    fun detach() {
+        field.removeTextChangedListener(this)
+        styles.forEach(field.text::removeSpan)
+    }
+
     fun sourceOffset(offset: Int) = if (projected) Mobile.inlineOffset(source, (offset + prefix).toLong(), true).toInt()
         else offset.coerceIn(0, source.length)
 

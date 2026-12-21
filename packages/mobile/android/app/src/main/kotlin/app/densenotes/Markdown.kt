@@ -7,9 +7,12 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
+import android.os.Build
+import android.os.Bundle
 import android.text.Editable
 import android.text.Html
 import android.text.InputFilter
+import android.text.InputType
 import android.text.TextUtils
 import android.text.TextWatcher
 import android.text.SpannableString
@@ -24,11 +27,13 @@ import android.text.style.URLSpan
 import android.view.DragEvent
 import android.view.Gravity
 import android.view.KeyEvent
-import android.view.View
 import android.view.MotionEvent
+import android.view.View
+import android.view.accessibility.AccessibilityNodeInfo
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputConnectionWrapper
+import android.view.inputmethod.TextAttribute
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.HorizontalScrollView
@@ -42,9 +47,10 @@ import org.json.JSONObject
 import java.text.BreakIterator
 
 // Convert semantic HTML via the same parser as desktop. Drop style spans from IMEs and drag/drop.
-internal class MarkdownInput(context: Context) : EditText(context) {
+internal class MarkdownInput(context: Context) : EditText(context, null, 0, R.style.NoteField) {
     var enter: (() -> Boolean)? = null
     private var rich: InlineEditing? = null
+    private var plainChange: ((String) -> Unit)? = null
     var document: MarkdownEditor? = null
     var listPrefix: (() -> String)? = null
     var selectedNote: String? = null
@@ -57,18 +63,41 @@ internal class MarkdownInput(context: Context) : EditText(context) {
         private set
 
     fun bind(value: String, cursor: Int, formatted: Boolean, headings: Boolean = false, changed: (String) -> Unit) {
+        // A list split reuses this field and even the same Editable, so a
+        // keyboard can continue typing in one batch. Retire the previous
+        // block's spans and change callback before projecting the next.
+        selectedNote = null
+        rich?.detach()
+        rich = null
+        plainChange = null
+        clearComposingText()
         if (formatted) {
             rich = InlineEditing(this, value, cursor.coerceIn(0, value.length), headings, changed)
         } else {
-            setText(value)
+            text.replace(0, length(), value)
             setSelection(cursor.coerceIn(0, value.length))
-            watch { changed(text.toString()) }
+            plainChange = changed
         }
     }
 
     fun sourceOffset(offset: Int) = rich?.sourceOffset(offset.coerceAtLeast(0)) ?: offset.coerceAtLeast(0)
     fun visibleOffset(offset: Int) = rich?.visibleOffset(offset.coerceAtLeast(0)) ?: offset.coerceIn(0, length())
-    fun insertBreak() = rich?.insertBreak() != null
+    fun insertBreak() {
+        rich?.insertBreak() ?: insertMarkdown("\n")
+    }
+
+    // A freshly attached field can receive posted events before it has
+    // a text layout. Cursor positioning and handle placement need both.
+    fun afterLayout(action: () -> Unit) {
+        if (isLaidOut && !isLayoutRequested) post(action)
+        else addOnLayoutChangeListener(object : OnLayoutChangeListener {
+            override fun onLayoutChange(v: View, left: Int, top: Int, right: Int, bottom: Int,
+                                        oldLeft: Int, oldTop: Int, oldRight: Int, oldBottom: Int) {
+                removeOnLayoutChangeListener(this)
+                post(action)
+            }
+        })
+    }
 
     override fun onSelectionChanged(selStart: Int, selEnd: Int) {
         super.onSelectionChanged(selStart, selEnd)
@@ -81,17 +110,33 @@ internal class MarkdownInput(context: Context) : EditText(context) {
         return super.onKeyShortcut(keyCode, event)
     }
 
+    private fun enterLine(): Boolean {
+        clearComposingText()
+        return if (selectedNote != null) replaceNote("\n") else enter?.invoke() == true
+    }
+
+    override fun onEditorAction(actionCode: Int) {
+        if (inputType and InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0 &&
+            (actionCode == EditorInfo.IME_ACTION_NONE || actionCode == EditorInfo.IME_ACTION_UNSPECIFIED ||
+                actionCode == EditorInfo.IME_ACTION_DONE) && enterLine()) return
+        super.onEditorAction(actionCode)
+    }
+
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
-        if (event.hasNoModifiers() && selectedNote != null) {
-            when (keyCode) {
-                KeyEvent.KEYCODE_DEL, KeyEvent.KEYCODE_FORWARD_DEL -> return replaceNote("")
-                KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> return replaceNote("\n")
-            }
-        }
+        if (event.hasNoModifiers() && selectedNote != null &&
+            (keyCode == KeyEvent.KEYCODE_DEL || keyCode == KeyEvent.KEYCODE_FORWARD_DEL)) return replaceNote("")
         if (keyCode == KeyEvent.KEYCODE_DEL && event.hasNoModifiers() && rich?.clearHeading() == true) return true
         if ((keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER) &&
-            event.hasNoModifiers() && enter?.invoke() == true) return true
+            event.hasNoModifiers() && enterLine()) return true
         return super.onKeyDown(keyCode, event)
+    }
+
+    // TextView treats the matching key-up as a request to leave the field
+    // or hide the keyboard for IME actions, even if we handled key-down.
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        if ((keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER) &&
+            event.hasNoModifiers()) return true
+        return super.onKeyUp(keyCode, event)
     }
 
     // Some software keyboards commit a newline instead of sending Enter.
@@ -111,13 +156,19 @@ internal class MarkdownInput(context: Context) : EditText(context) {
                 return super.deleteSurroundingTextInCodePoints(beforeLength, afterLength)
             }
 
-            override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean {
+            private fun handleCommit(text: CharSequence?): Boolean {
                 if (selectedNote != null && text != null) return replaceNote(text.toString())
-                if (text?.toString() == "\n") {
-                    finishComposingText()
-                    if (enter?.invoke() == true) return true
-                }
-                return super.commitText(text, newCursorPosition)
+                if (text?.length != 1 || text[0] != '\n') return false
+                finishComposingText()
+                return enterLine()
+            }
+
+            override fun commitText(text: CharSequence?, newCursorPosition: Int) =
+                handleCommit(text) || super.commitText(text, newCursorPosition)
+
+            override fun commitText(text: CharSequence, newCursorPosition: Int, textAttribute: TextAttribute?): Boolean {
+                if (textAttribute == null || Build.VERSION.SDK_INT < 33) return commitText(text, newCursorPosition)
+                return handleCommit(text) || super.commitText(text, newCursorPosition, textAttribute)
             }
         }
     }
@@ -137,9 +188,10 @@ internal class MarkdownInput(context: Context) : EditText(context) {
             }
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
             override fun afterTextChanged(s: Editable) {
-                val snapshot = replacing ?: return
+                val snapshot = replacing
                 replacing = null
-                document?.replaceSelectedNote(this@MarkdownInput, snapshot, s.toString())
+                if (snapshot != null) document?.replaceSelectedNote(this@MarkdownInput, snapshot, s.toString())
+                else plainChange?.invoke(s.toString())
             }
         })
         filters = arrayOf(InputFilter { text, start, end, _, _, _ ->
@@ -162,12 +214,22 @@ internal class MarkdownInput(context: Context) : EditText(context) {
         if (at > 0 && text[at].isWhitespace()) at--
         val from = word.preceding(at + 1).coerceAtLeast(0)
         val to = word.following(at).takeIf { it > from } ?: length()
-        setSelection(from, to)
-        post {
-            if (isAttachedToWindow && isFocused && selectionStart == from && selectionEnd == to) {
-                performLongClick()
-                setSelection(from, to)
+        // The long press began on the rendered label. A second long click
+        // on the EditText would wait for an ACTION_UP it never receives.
+        // Request a real selection action after layout so Android supplies
+        // the native drag handles and floating copy/cut menu.
+        if (!isAttachedToWindow) {
+            setSelection(from, to)
+            return
+        }
+        val caret = selectionEnd
+        afterLayout {
+            if (!isAttachedToWindow || !isFocused || selectionEnd != caret || to > length()) return@afterLayout
+            val args = Bundle().apply {
+                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, from)
+                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, to)
             }
+            if (!performAccessibilityAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, args)) setSelection(from, to)
         }
     }
 
@@ -218,6 +280,9 @@ internal class MarkdownInput(context: Context) : EditText(context) {
     }
 
     override fun onTextContextMenuItem(id: Int): Boolean {
+        if (id == android.R.id.undo || id == android.R.id.redo) {
+            return document?.onHistory?.invoke(id == android.R.id.redo) == true
+        }
         if (id == android.R.id.selectAll && document?.markdown == false) {
             selectAll()
             selectedNote = document?.noteText
