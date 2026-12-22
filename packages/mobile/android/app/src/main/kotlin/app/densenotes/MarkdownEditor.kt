@@ -32,6 +32,7 @@ internal class MarkdownEditor(
     private var remembered = 0
     private var activeStart = 0
     private var activeEnd = 0
+    private var activeList: String? = null
     private var selecting = false
     private var selectionStarted = false
     private var backspaceLimit = 0
@@ -174,6 +175,34 @@ internal class MarkdownEditor(
                 if (field === active && selecting && !field.hasSelection()) display(caret, reuse = field)
             }
         }
+        showTools()
+    }
+
+    private fun showTools() {
+        if (tableCell != null) return
+        val field = active
+        val kind = when {
+            field == null || markdown || activeStart > source.length -> ""
+            selecting -> {
+                // Use the spans already drawn in this field. Dragging a
+                // handle should not reparse the note on every movement.
+                val at = minOf(field.selectionStart, field.selectionEnd).coerceAtLeast(0)
+                val line = field.text.lastIndexOf('\n', at - 1) + 1
+                when (field.text.getSpans(line, line, BlockMarker::class.java).firstOrNull()?.kind) {
+                    "task" -> "checklist"
+                    "item" -> "item"
+                    else -> ""
+                }
+            }
+            activeList != null -> activeList!!
+            else -> {
+                // Empty and freshly typed markers may lack a rendered row.
+                val first = source.getOrNull(activeStart)
+                if (first != null && (first in " \t>-+*" || first.isDigit()))
+                    Mobile.listAt(source, activeStart.toLong()) else ""
+            }
+        }
+        formatting.normal(kind)
     }
 
     // The note menu also works before any block has been tapped. Let
@@ -306,6 +335,7 @@ internal class MarkdownEditor(
         selecting = selection
         selectionStarted = false
         render(cursor, append, target, reuse)
+        showTools()
         if (previous !== active) previous?.document = null
         if (cursor != null || append) active?.let { focus(it, previous != null && previous !== it) }
         val remove = oldCount - if (reuse != null && active === reuse) 1 else 0
@@ -317,7 +347,7 @@ internal class MarkdownEditor(
         backspaceLimit = 0
         deferredBlockBreak = false
         tableCell = null
-        formatting.normal()
+        activeList = null
         insertionLine = null
         dropPoints.clear()
         val blocks = if (markdown || selecting || source.isBlank()) JSONArray() else JSONArray(Mobile.parse(source))
@@ -476,6 +506,11 @@ internal class MarkdownEditor(
                       block: JSONObject? = null, literal: Boolean = false, beforeBlock: Boolean = false) {
         val after = source.substring(end)
         val kind = block?.getString("Kind")
+        activeList = when (kind) {
+            "task" -> "checklist"
+            "item" -> "item"
+            else -> null
+        }
         val needsSpace = kind == "task" && start == block.getInt("Offset") + 2
         deferredBlockBreak = beforeBlock
         activeStart = start + separator.length
@@ -509,6 +544,7 @@ internal class MarkdownEditor(
                     deferredBlockBreak = beforeBlock && raw.isBlank()
                     val right = if (beforeBlock && !deferredBlockBreak) "\n\n" else ""
                     update(source.take(start) + left + raw + right + after)
+                    if (activeList == null) showTools()
                 }
             }
         }

@@ -22,6 +22,8 @@ The local fork commit has the upstream commit as its parent. We verified
 that 47 SVG icons, both Gradle launch scripts and the wrapper JAR match the
 upstream files byte for byte. We adapted the Android project, manifest and
 sharing workflow, converted icons for Android and added Dense Notes artwork.
+The two indent arrows are original Dense Notes artwork shared by the
+desktop SVGs and Android vector drawables.
 
 We replaced the web and mobile runtimes, account and subscription flows,
 storage and service integrations. The clients need no application server,
@@ -223,9 +225,16 @@ the preview. Toggling a checkbox only changes the task marker in the
 source. The clients keep explicit inline strikethrough independent of
 the checked state.
 
-The toolbar offers only checklists and tables. Checklist behavior follows
-the [Notes checklist][tasks] pattern. Table creation and keyboard
-navigation follow [Notes tables][tables]. As in
+The [list commands](../packages/markdown/lists.go) use parsed list items
+and their parent markers to shift indentation. A new numbered sublist
+starts at one. Clearing a checklist stops at a blank line or an ordinary
+sibling item. It promotes unchecked children and leaves other checklists
+alone. The clients submit each result through the same edit history used
+for typing and checkbox changes. Both show indent arrows in lists and
+reserve **Clear checked** for tasks.
+
+Checklist behavior follows the [Notes checklist][tasks] pattern.
+Table creation and keyboard navigation follow [Notes tables][tables]. As in
 [Google Docs][docs-tables], row and column actions use the selected cell.
 The controls appear while working in the grid. The first row is the
 Markdown header. The table editor maintains the alignment markers and

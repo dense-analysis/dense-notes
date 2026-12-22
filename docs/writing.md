@@ -139,6 +139,17 @@ To make tasks from existing text, select the lines and choose **Checklist**.
 Click or tap a checkbox to mark the task complete. The ring in the note
 list fills as you go. It disappears when there are no tasks.
 
+Place the cursor in a checklist, bulleted list or numbered list to see
+the indent controls. The right arrow nests the item under the previous
+item. The left arrow moves it out one level. Select several items to
+move them together. On narrow screens, swipe the Android toolbar sideways
+to reach the other controls.
+
+In a checklist, tap **Clear checked** to remove completed items in that
+checklist. A blank line separates checklists. Unchecked items under a
+removed task move up. **Undo** restores all the removed items in one
+step. Checking or unchecking a box also has its own undo and redo step.
+
 ## Edit a table
 
 Choose **Table** to insert a small grid. Type column names in the first

@@ -61,6 +61,7 @@ internal class Grid(val source: String, data: JSONObject) {
 // Cell actions may scroll on narrow screens. The editor keeps undo and redo fixed.
 internal class Formatting(private val context: Context, private val apply: (String) -> Unit) {
     private val row = context.actionRow()
+    private var list: String? = null
     val view = HorizontalScrollView(context).apply {
         isHorizontalScrollBarEnabled = false
         addView(row)
@@ -76,9 +77,22 @@ internal class Formatting(private val context: Context, private val apply: (Stri
         return button
     }
 
-    fun normal() {
+    fun normal(kind: String = "") {
+        if (list == kind) return
+        list = kind
         row.removeAllViews()
         view.scrollTo(0, 0)
+        if (kind.isNotEmpty()) {
+            row.addView(context.icon(R.drawable.ic_indent_decrease, "Decrease indent") { apply("outdent") })
+            row.addView(context.icon(R.drawable.ic_indent_increase, "Increase indent") { apply("indent") })
+            if (kind == "checklist") tool("Clear checked", "Clear checked", "clearChecked").apply {
+                pad(0, 0)
+                textSize = 13f
+            }
+            row.addView(context.icon(R.drawable.ic_list_check, "Checklist") { apply("checklist") })
+            row.addView(context.icon(R.drawable.ic_table, "Insert table") { apply("table") })
+            return
+        }
         tool("Checklist", "Checklist", "checklist").apply {
             symbol(R.drawable.ic_list_check, neutral)
             setTextColor(ink)
@@ -90,6 +104,7 @@ internal class Formatting(private val context: Context, private val apply: (Stri
     }
 
     fun table(cell: Cell, columns: Int) {
+        list = null
         row.removeAllViews()
         view.scrollTo(0, 0)
         tool("+ Row", "Insert row below", "addRow")

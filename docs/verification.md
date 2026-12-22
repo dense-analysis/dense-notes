@@ -4,6 +4,41 @@ This page records which checks ran for each Dense Notes build and how
 to repeat the checks. See [Build Dense Notes](build.md) for the required
 tools and [How Dense Notes works](implementation.md) for the source history.
 
+## List controls and Android selection
+
+On December 22, 2026 we tested the [list controls](writing.md#make-a-checklist)
+with bullets, numbers and tasks. Cases included nested lists, emoji, CRLF,
+empty labels, selections and examples in code and tables. We checked that
+clearing a checklist kept unchecked children and left a separate checklist
+alone. Both clients replayed checking, unchecking and clearing with Undo
+and Redo. The desktop spacing test caught overlapping buttons after the
+controls moved into the same order as on Android. It passed after we
+refreshed the row when **Clear checked** appeared or disappeared.
+
+On Android 9 we exercised both keyboard deletion APIs with empty tasks,
+including checked and unchecked markers saved without a trailing space.
+We typed and erased a label, removed the task and continued deleting in
+the previous row on the same input connection.
+
+In a temporary editor, a long press on **Tea** in a focused checklist
+initially selected those letters but later moved to the start of the
+note. Android delivered the old label offsets after the text expanded.
+Giving the selection a fresh field in this case kept the handles on
+**Tea** when the floating menu appeared. We dragged the end handle across
+an unchecked task into the paragraph below and tapped **Cut**. Three taps
+on the software keyboard's Backspace removed the empty checked row, the
+blank line and the last character of the paragraph above. The keyboard
+stayed open.
+
+The Go tests, vet, Android debug build and lint passed. The Android 9
+instrumentation and SSH round trip passed, including Select all, a
+cross-block cut, offline restart, conflict handling and ZIP import.
+The Linux AppImage passed the nested Wayland checks for resizing,
+encrypted saves, rich paste and Markdown copy. The desktop SSH round
+trip also passed.
+We did not run Windows, macOS, physical Android devices or third-party
+keyboards for this change.
+
 ## Android Backspace in formatted notes
 
 On December 22, 2026 an Android 9 emulator reproduced the problem in

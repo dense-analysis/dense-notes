@@ -190,3 +190,56 @@ internal fun editorUi(context: Context, client: Client) {
     check(list.performItemClick(list.adapter.getView(6, null, list), 6, 6L))
     check(closed && filter == "#Desk")
 }
+
+internal fun listTools(context: Context) {
+    val source = "- [ ] Tea\n- [x] Milk"
+    val note = JSONObject().put("Text", source)
+    val edits = NoteEdits("list")
+    val body = MarkdownEditor(context, source) { edits.change(note, "Text", it) }
+    val bar = EditorBar(context, body, {}, {}, { redo ->
+        val caret = edits.move(note, redo)
+        body.replace(note.getString("Text"), caret)
+    }, {})
+    fun tool(name: String) = bar.children().single { it.contentDescription == name }
+    fun checkboxes() = body.children().filterIsInstance<CheckBox>().toList()
+    fun state(value: String, vararg checked: Boolean) {
+        check(body.noteText == value && note.getString("Text") == value) { body.noteText }
+        check(checkboxes().map { it.isChecked } == checked.toList())
+        check(mobile.Mobile.checklistSummary(value) == "${checked.count { it }} of ${checked.size} checked")
+        bar.update(false, edits)
+    }
+    body.restore(false, 6, true)
+    bar.measureEditor(320)
+    check(tool("Clear checked").right <= body.toolbar.width)
+    check(checkboxes().first().performClick())
+    val both = "- [x] Tea\n- [x] Milk"
+    state(both, true, true)
+    check(checkboxes().first().performClick())
+    state(source, false, true)
+    check(tool("Clear checked").performClick())
+    state("- [ ] Tea", false)
+    for (action in listOf("Undo", "Redo")) {
+        check(tool(action).performClick())
+        if (action == "Undo") state(source, false, true) else state(both, true, true)
+        check(tool(action).performClick())
+        if (action == "Undo") state(both, true, true) else state(source, false, true)
+        check(tool(action).performClick())
+        if (action == "Undo") state(source, false, true) else state("- [ ] Tea", false)
+    }
+    for ((before, after) in listOf(
+        source to "- [ ] Tea\n  - [x] Milk",
+        "- Tea\n- Milk" to "- Tea\n  - Milk",
+        "1. Tea\n2. Milk" to "1. Tea\n   1. Milk"
+    )) {
+        note.put("Text", before)
+        body.replace(before, before.length)
+        check(bar.children().any { it.contentDescription == "Clear checked" } == (before == source))
+        for ((action, expected) in listOf("Increase indent" to after, "Decrease indent" to before)) {
+            val button = tool(action) as android.widget.ImageButton
+            check(button.drawable != null && button.performClick())
+            check(body.noteText == expected && body.caret == expected.length) { body.noteText }
+        }
+    }
+    body.replace("Paragraph", 0)
+    check(bar.children().none { it.contentDescription in listOf("Increase indent", "Decrease indent", "Clear checked") })
+}

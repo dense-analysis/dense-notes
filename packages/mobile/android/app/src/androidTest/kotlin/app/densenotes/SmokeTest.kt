@@ -1153,6 +1153,7 @@ class SmokeTest : Instrumentation() {
                     codeFences(themed)
                     newlines(themed)
                     formatting(themed)
+                    listTools(themed)
                     val page = MarkdownEditor(themed, source) { edited = it }
                     check(!page.markdown)
                     fun field() = page.descendants().filterIsInstance<MarkdownInput>().single()
