@@ -4,6 +4,49 @@ This page records which checks ran for each Dense Notes build and how
 to repeat the checks. See [Build Dense Notes](build.md) for the required
 tools and [How Dense Notes works](implementation.md) for the source history.
 
+## Version 1.2.0
+
+On December 22, 2026 we built the Android debug and instrumentation APKs
+for [image sharing](writing.md#add-and-view-pictures). The debug APK has
+version 1.2.0 and build number 5. We checked the offline version in both
+Android native libraries and the Linux executable. The debug certificate
+matches the previous local build. See the
+[release checks](releases.md#publish-and-recover) for tagged builds.
+
+Android lint reported no errors. It flagged the two new views along with
+other code-only views that lack constructors for the XML layout editor.
+`make test` passed, including offline reopen, Markdown paste and rendering,
+conflict preservation, ZIP import and export and Git over SSH. The Linux
+desktop SSH round trip passed under Xvfb.
+
+On an Android 9 x86-64 emulator, system services restarted during the
+first installation attempt. After restarting the emulator we installed
+1.1.0 and updated it in place to 1.2.0. A share sent before notebook
+setup opened the destination picker after setup. Without read access
+to the file, the import returned to the list without adding a note.
+
+We chose Dense Notes from Gallery's share menu for a screenshot, tapped
+**New note** and gave it a title. A second share while the editor was
+open offered that note. After selecting it, the Markdown showed both
+local image links in order. The first preview could push the second
+below the screen as it loaded. The editor now waits for the shared
+picture to load before scrolling to it. After a restart we shared
+another screenshot to the same note. The new image appeared on screen.
+Undo removed only that link and kept the earlier two.
+
+Android instrumentation checked intent resolution, single and multiple
+streams, the `ClipData` fallback, invalid URIs and cancellation.
+It exercised note search, a revision change before selection and a retry.
+We used a private test provider and temporary notebooks. The suite
+also passed offline reopen, ZIP transfer and a Git round trip over SSH.
+After we added the scrolling check, one run timed out waiting for the
+Markdown selection handles before reaching the image tests. A full
+rerun on the same APKs passed. The test added two images in order as
+one change to a long note and verified that the first one came into view.
+
+We did not test a physical phone, newer Android releases or the Windows
+and macOS clients for this change.
+
 ## Version 1.1.0
 
 On December 22, 2026 we tested Enter after a bare marker, a marker with
