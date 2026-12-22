@@ -1132,6 +1132,7 @@ class SmokeTest : Instrumentation() {
         targetContext.assets.open("THIRD-PARTY.txt").use { check(it.read() >= 0) }
         val folder = Files.createTempDirectory(targetContext.cacheDir.toPath(), "offline-").toFile()
         try {
+            check(!Mobile.screenCaptureBlocked(folder.absolutePath))
             val html = """<h2>Test</h2><table><tr><th>Field</th></tr>
                 <tr><td><font color="red">Plain text</font></td></tr></table>"""
             val source = "👋 café\n\n" + Mobile.paste("", html) + "\n\n- [ ] Done"
@@ -1199,19 +1200,25 @@ class SmokeTest : Instrumentation() {
                 check("Offline check" !in disk && "Simple text" !in disk && PASSWORD !in disk)
                 val settings = JSONObject(client.settings())
                 check(settings.getInt("TrashDays") == 30)
+                check(!settings.optBoolean("BlockScreenCapture"))
                 check(runCatching { client.configure(settings.put("TrashDays", -1).toString()) }.isFailure)
-                client.configure(settings.put("TrashDays", 1).toString())
+                client.configure(settings.put("TrashDays", 1).put("BlockScreenCapture", true).toString())
                 client.save(saved)
             } finally {
                 client.close()
             }
             check(!Mobile.needsSetup(folder.absolutePath))
+            // The unlock screen needs the device's choice before opening the book.
+            check(Mobile.screenCaptureBlocked(folder.absolutePath))
             val wrong = "incorrect password".toByteArray()
             check(runCatching { Mobile.open(folder.absolutePath, wrong, false).close() }.isFailure)
             check(wrong.all { it == 0.toByte() })
             val reopened = Mobile.open(folder.absolutePath, PASSWORD.toByteArray(), false)
             try {
-                check(JSONObject(reopened.settings()).getInt("TrashDays") == 1)
+                val settings = JSONObject(reopened.settings())
+                check(settings.getInt("TrashDays") == 1 && settings.getBoolean("BlockScreenCapture"))
+                reopened.configure(settings.put("BlockScreenCapture", false).toString())
+                check(!Mobile.screenCaptureBlocked(folder.absolutePath))
                 val found = JSONArray(reopened.list("#test", "Offline check"))
                 check(found.length() == 1 && found.getJSONObject(0).getString("Text") == edited)
                 check(JSONObject(reopened.note("All notes", found.getJSONObject(0).getString("ID"))).getString("Text") == edited)

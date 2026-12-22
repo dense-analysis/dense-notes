@@ -309,6 +309,17 @@ Plain Markdown stays editable. A pasted HTML fragment such as
   **Dense Notes**, review the excerpt and tap **Add note**. To send the
   Markdown body to another app, open **…** and choose **Share Markdown**.
 
+## Screenshots and screen recordings
+
+Dense Notes allows screenshots and screen recordings by default, including
+after an upgrade. Check which notes are visible before sharing your screen.
+
+On Android and Windows, open **Settings**, tick **Block screenshots and
+screen recordings** and choose **Save**. Clear the checkbox and save to
+allow capture again. This choice stays on this device. Protection depends
+on the operating system and the recording tool. Linux and macOS have no
+equivalent switch in Dense Notes.
+
 ## Find and organize notes
 
 **Search notes** matches text in titles, bodies and tags within the current

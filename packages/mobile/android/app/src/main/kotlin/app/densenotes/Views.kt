@@ -1,7 +1,9 @@
 package app.densenotes
 
+import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
+import android.content.ContextWrapper
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
@@ -15,7 +17,8 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
-import android.view.WindowManager
+import android.view.Window
+import android.view.WindowManager.LayoutParams.FLAG_SECURE
 import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.LinearLayout
@@ -141,9 +144,20 @@ internal fun TextView.symbol(image: Int, color: Int, size: Int = 20) {
 
 internal fun Context.message(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
 
-// Dialogs showing notes or tags have their own windows, separate from the activity.
+internal fun Window.setCaptureBlocked(blocked: Boolean) {
+    if (blocked) addFlags(FLAG_SECURE) else clearFlags(FLAG_SECURE)
+}
+
+// Dialogs have independent windows. Their themes can wrap the activity
+// in several contexts, including for a confirmation over another dialog.
+internal fun Window.inheritCapturePolicy() {
+    val host = generateSequence(context) { (it as? ContextWrapper)?.baseContext }
+        .filterIsInstance<Activity>().firstOrNull() ?: return
+    setCaptureBlocked(host.window.attributes.flags and FLAG_SECURE != 0)
+}
+
 internal fun AlertDialog.Builder.privateDialog() = create().apply {
-    window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    window?.inheritCapturePolicy()
 }
 
 internal fun JSONObject.name() = optString("Title").ifBlank { "Untitled" }

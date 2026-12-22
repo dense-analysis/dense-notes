@@ -272,7 +272,7 @@ internal class PictureViewer(
 
     init {
         val window = requireNotNull(this.window)
-        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        window.inheritCapturePolicy()
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
         val root = FrameLayout(context).apply {
             setBackgroundColor(if (context.night) Color.BLACK else Color.WHITE)
@@ -312,7 +312,7 @@ internal class PictureViewer(
         dialog.setTitle(question)
         dialog.setCanceledOnTouchOutside(true)
         requireNotNull(dialog.window).apply {
-            addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            inheritCapturePolicy()
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             setDimAmount(.22f)
             setGravity(Gravity.BOTTOM)

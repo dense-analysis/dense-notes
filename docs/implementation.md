@@ -196,13 +196,26 @@ break in the note. The shared [line editor](../packages/markdown/editing.go)
 joins matching styles and returns the caret position. Android reuses the
 focused field for the result. An empty task loses its whole row and the
 caret moves to the preceding line when one exists.
-The navigation drawer and fixed editor controls live in the secure activity.
+The navigation drawer and fixed editor controls live in the main activity.
 Select all is available from the note menu and the native text menu.
 A formatted selection covers the Markdown snapshot across blocks.
 The editor can offer Copy and Cut even if the focused field is empty.
-The image viewer has its own secure window with a centered, uniformly
+The image viewer has its own window with a centered, uniformly
 scaled image and a floating bin above the system navigation area. The
 confirmation sheet closes before Back can dismiss the viewer.
+
+### Screen capture
+
+The local `BlockScreenCapture` setting defaults to false, including when
+an older settings file omits the field. Both clients can read it before
+unlock. Changing it alone leaves Git sync idle. See the
+[screen capture setting](writing.md#screenshots-and-screen-recordings).
+
+Android applies `FLAG_SECURE` to the activity when requested. Each dialog
+copies the flag from the activity because it has its own window. Windows
+uses `SetWindowDisplayAffinity` on the native window. If protection fails
+on startup, Windows users can close the app or continue for that session.
+Linux and macOS lack a reliable equivalent across supported capture tools.
 
 ### Formatting, checklists and tables
 
@@ -553,7 +566,7 @@ revision list with a read-only note. They reuse the ordinary note rows
 and the Go Markdown parser. The [desktop block view][blocks] and Android
 formatted views omit edit callbacks, resize handles and task changes
 when displaying history. Switching to source leaves the live editor
-untouched. A phone shows one pane at a time in the secure activity.
+untouched. A phone shows one pane at a time in the main activity.
 
 [blocks]: ../cmd/dense-notes/blocks.go
 

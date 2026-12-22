@@ -13,7 +13,7 @@ import android.widget.ImageView
 import android.widget.ListView
 import org.json.JSONObject
 
-// A modal drawer in the existing secure window, inside the system bar insets.
+// A modal drawer in the activity window, inside the system bar insets.
 // Keep the same ordering, icons and counts as the desktop navigation pane.
 internal class Navigation(
     context: Context,

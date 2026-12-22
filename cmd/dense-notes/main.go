@@ -40,12 +40,49 @@ func main() {
 	if len(os.Args) == 2 && os.Args[1] == "--password-stdin" {
 		method = pipeUnlock
 	}
-	requestPassword(w, method, nil)
-	w.ShowAndRun()
+	unlock := &unlockWindow{w: w, capture: windowCapture(w)}
+	unlock.requestPassword(method, nil)
+	w.Show()
+	// Fyne creates the native window in Show. Protect the unlock form
+	// before accepting input. showNotebook retries and handles any failure
+	// before displaying notes, using settings read under the notebook lock.
+	if unlock.capture.set != nil && notebook.DesktopScreenCaptureBlocked() {
+		_ = unlock.capture.apply(true)
+	}
+	a.Run()
 }
 
-func showNotebook(w fyne.Window, b *notebook.Book, unlockStatus string) {
+func (u *unlockWindow) showNotebook(b *notebook.Book, unlockStatus string) {
+	w := u.w
+	// Ask Windows before drawing the first note. Keep the saved preference
+	// if the OS declines it, so the next launch can try again.
+	if err := u.capture.apply(b.Settings().BlockScreenCapture); err != nil {
+		if u.capture.blocked {
+			// An earlier preference still protects this window.
+			startNotebook(w, b, unlockStatus, u.capture)
+			dialog.ShowError(err, w)
+			return
+		}
+		w.SetOnClosed(b.Close)
+		d := dialog.NewConfirm("Screen capture protection unavailable",
+			"Windows could not block screenshots and recordings.\nOpen notes without protection this time?", func(open bool) {
+				if open {
+					startNotebook(w, b, unlockStatus, u.capture)
+				} else {
+					w.Close()
+				}
+			}, w)
+		d.SetConfirmText("Open anyway")
+		d.SetDismissText("Close")
+		d.Show()
+		return
+	}
+	startNotebook(w, b, unlockStatus, u.capture)
+}
+
+func startNotebook(w fyne.Window, b *notebook.Book, unlockStatus string, capture captureControl) {
 	ui := newWindow(w, b)
+	ui.capture = capture
 	if unlockStatus != "" {
 		// Only report the fixed, user-facing summary. Provider errors may
 		// contain private details and must never reach the terminal.
@@ -118,6 +155,7 @@ type notesWindow struct {
 	saveErr  error
 	loading  bool
 	commands fyne.ShortcutHandler
+	capture  captureControl
 	navView  string
 	counts   map[string]int
 

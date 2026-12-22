@@ -44,11 +44,12 @@ const (
 )
 
 type Settings struct {
-	Repository  string
-	Branch      string
-	KeyPath     string
-	Fingerprint string `json:",omitempty"` // Trusted host pin from earlier versions.
-	TrashDays   int
+	Repository         string
+	Branch             string
+	KeyPath            string
+	Fingerprint        string `json:",omitempty"` // Trusted host pin from earlier versions.
+	TrashDays          int
+	BlockScreenCapture bool `json:",omitempty"`
 }
 
 type Book struct {
@@ -66,21 +67,37 @@ type Book struct {
 	closed        bool
 }
 
+func readSettings(dir string) (Settings, error) {
+	s := Settings{Branch: "main"}
+	data, err := os.ReadFile(filepath.Join(dir, "settings.json"))
+	if err == nil {
+		if err = json.Unmarshal(data, &s); err != nil {
+			return Settings{}, fmt.Errorf("settings: %w", err)
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return Settings{}, err
+	}
+	if s.TrashDays < MinTrashDays {
+		s.TrashDays = DefaultTrashDays
+	}
+	return s, nil
+}
+
+// ScreenCaptureBlocked reads the local preference before displaying the
+// unlock form. Open reports any settings error before displaying notes.
+func ScreenCaptureBlocked(dir string) bool {
+	s, _ := readSettings(dir)
+	return s.BlockScreenCapture
+}
+
 // The caller owns password. The book keeps a separate session buffer that
 // is cleared on close. Automatic unlock never needs an immutable string.
 func Open(dir string, password *secret.SecretString, setup bool) (*Book, error) {
-	b := &Book{dir: dir, notes: make(map[string]Note), settings: Settings{Branch: "main"}, git: newJob()}
-	data, err := os.ReadFile(filepath.Join(dir, "settings.json"))
-	if err == nil {
-		if err = json.Unmarshal(data, &b.settings); err != nil {
-			return nil, fmt.Errorf("settings: %w", err)
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
+	settings, err := readSettings(dir)
+	if err != nil {
 		return nil, err
 	}
-	if b.settings.TrashDays < MinTrashDays {
-		b.settings.TrashDays = DefaultTrashDays
-	}
+	b := &Book{dir: dir, notes: make(map[string]Note), settings: settings, git: newJob()}
 	b.password, err = password.Clone()
 	if err != nil {
 		return nil, err

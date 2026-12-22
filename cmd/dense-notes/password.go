@@ -42,7 +42,13 @@ func pipedPassword(input *os.File) (*secret.SecretString, error) {
 	return password, err
 }
 
-func requestPassword(w fyne.Window, method unlockMethod, previous error) {
+type unlockWindow struct {
+	w       fyne.Window
+	capture captureControl
+}
+
+func (u *unlockWindow) requestPassword(method unlockMethod, previous error) {
+	w := u.w
 	setup, err := notebook.DesktopNeedsSetup()
 	if err != nil {
 		w.SetContent(widget.NewLabel("Could not open your notes."))
@@ -53,9 +59,9 @@ func requestPassword(w fyne.Window, method unlockMethod, previous error) {
 	if method == savedUnlock {
 		if !setup {
 			sizeUnlockWindow(w, fyne.NewSize(510, 310))
-			openNotebook(w, "Opening notes…", savedUnlock, notebook.TryOpenRememberedDesktop,
+			u.openNotebook("Opening notes…", savedUnlock, notebook.TryOpenRememberedDesktop,
 				func(err error) {
-					requestPassword(w, recoveryMethod(err), err)
+					u.requestPassword(recoveryMethod(err), err)
 				})
 			return
 		}
@@ -67,11 +73,11 @@ func requestPassword(w fyne.Window, method unlockMethod, previous error) {
 		if setup {
 			progress = "Creating notebook…"
 		}
-		openNotebook(w, progress, method, func() (*notebook.Book, error) {
+		u.openNotebook(progress, method, func() (*notebook.Book, error) {
 			defer password.Destroy()
 			return notebook.OpenDesktop(password, setup)
 		}, func(err error) {
-			requestPassword(w, method, err)
+			u.requestPassword(method, err)
 		})
 	}
 	if method == pipeUnlock && !setup && previous == nil {
@@ -83,7 +89,7 @@ func requestPassword(w fyne.Window, method unlockMethod, previous error) {
 		}
 		previous = err
 	}
-	passwordForm(w, setup, previous, open)
+	u.passwordForm(setup, previous, open)
 }
 
 type unlockMethod int
@@ -143,8 +149,9 @@ func (method unlockMethod) try(open func() (*notebook.Book, error), remember fun
 	return b, "", nil
 }
 
-func openNotebook(w fyne.Window, progress string, method unlockMethod,
+func (u *unlockWindow) openNotebook(progress string, method unlockMethod,
 	open func() (*notebook.Book, error), retry func(error)) {
+	w := u.w
 	// Finish any encryption or system keychain write before closing.
 	closing := false
 	w.SetCloseIntercept(func() { closing = true })
@@ -162,13 +169,14 @@ func openNotebook(w fyne.Window, progress string, method unlockMethod,
 			case err != nil || b == nil:
 				retry(err)
 			default:
-				showNotebook(w, b, status)
+				u.showNotebook(b, status)
 			}
 		})
 	}()
 }
 
-func passwordForm(w fyne.Window, setup bool, previous error, submit func(*secret.SecretString)) {
+func (u *unlockWindow) passwordForm(setup bool, previous error, submit func(*secret.SecretString)) {
+	w := u.w
 	title, action := "Unlock Dense Notes", "Unlock"
 	description := "Enter your notebook password or paste it from your password manager."
 	height := float32(345)
@@ -235,7 +243,7 @@ func passwordForm(w fyne.Window, setup bool, previous error, submit func(*secret
 	if retry {
 		form.Add(buttonRow(widget.NewButton("Retry automatic unlock", func() {
 			reset()
-			requestPassword(w, savedUnlock, nil)
+			u.requestPassword(savedUnlock, nil)
 		}), send))
 	} else {
 		form.Add(send)

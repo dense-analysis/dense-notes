@@ -1,17 +1,18 @@
 package app.densenotes
 
+import android.app.AlertDialog
 import android.app.Dialog
 import android.app.Instrumentation
 import android.graphics.Bitmap
 import android.graphics.RectF
 import android.os.Build
 import android.os.SystemClock
+import android.view.ContextThemeWrapper
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
-import android.view.WindowManager
 import android.widget.ImageView
 import android.widget.TextView
 import java.io.ByteArrayOutputStream
@@ -35,14 +36,20 @@ internal fun Instrumentation.pictureViewerChecks() = withEditorWindow { host ->
         Bitmap.createBitmap(400, 80, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, this)
     }.toByteArray()
     var removed = 0
-    fun open() = ui { host.mediaDialog("Picture", 1f, { png }, remove = { removed++ }) as PictureViewer }
+    fun open(blocked: Boolean) = ui {
+        host.window.checkCaptureBlocked(blocked)
+        // An alert's themed context wraps the activity.
+        val themed = ContextThemeWrapper(host, R.style.AppTheme)
+        checkNotNull(AlertDialog.Builder(themed).privateDialog().window).checkCaptureBlocked(blocked)
+        host.mediaDialog("Picture", 1f, { png }, remove = { removed++ }) as PictureViewer
+    }
     fun PictureViewer.ask(): Dialog {
         check(window!!.decorView.find("Remove image")!!.performClick())
         return checkNotNull(confirmation).also { check(it.isShowing) }
     }
     @Suppress("DEPRECATION")
     fun back(dialog: Dialog) = dialog.onBackPressed()
-    val dialog = open()
+    val dialog = open(false)
     try {
         val window = checkNotNull(dialog.window)
         val root = window.decorView
@@ -53,7 +60,8 @@ internal fun Instrumentation.pictureViewerChecks() = withEditorWindow { host ->
             SystemClock.sleep(50)
         }
         ui {
-            check(!window.isFloating && window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
+            check(!window.isFloating)
+            window.checkCaptureBlocked(false)
             check(root.find("Close") == null)
             @Suppress("DEPRECATION")
             check(root.systemUiVisibility and View.SYSTEM_UI_FLAG_HIDE_NAVIGATION == 0)
@@ -103,14 +111,21 @@ internal fun Instrumentation.pictureViewerChecks() = withEditorWindow { host ->
     } finally {
         ui { dialog.dismiss() }
     }
-    val tap = open()
+    ui {
+        host.window.setCaptureBlocked(true)
+        // Detached previews have no activity window to inherit from.
+        val detached = ContextThemeWrapper(targetContext, R.style.AppTheme)
+        checkNotNull(AlertDialog.Builder(detached).privateDialog().window).checkCaptureBlocked(false)
+    }
+    val tap = open(true)
     try {
         val prompt = ui { tap.ask() }
         waitForIdleSync()
         ui {
             val window = checkNotNull(prompt.window)
             check(removed == 0 && tap.isShowing && prompt.isShowing)
-            check(window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
+            checkNotNull(tap.window).checkCaptureBlocked(true)
+            window.checkCaptureBlocked(true)
             check(window.attributes.gravity and android.view.Gravity.BOTTOM == android.view.Gravity.BOTTOM)
             val cancel = checkNotNull(window.decorView.find("Cancel"))
             val confirm = checkNotNull(window.decorView.find("Remove from note"))
@@ -126,12 +141,15 @@ internal fun Instrumentation.pictureViewerChecks() = withEditorWindow { host ->
     } finally {
         ui { tap.dismiss() }
     }
-    val key = open()
+    ui { host.window.setCaptureBlocked(false) }
+    val key = open(false)
     ui {
         for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
             check(key.dispatchKeyEvent(KeyEvent(action, KeyEvent.KEYCODE_FORWARD_DEL)))
         }
         val prompt = checkNotNull(key.confirmation)
+        checkNotNull(key.window).checkCaptureBlocked(false)
+        checkNotNull(prompt.window).checkCaptureBlocked(false)
         check(removed == 1 && key.isShowing && prompt.isShowing)
         key.dismiss()
         check(!prompt.isShowing && removed == 1)

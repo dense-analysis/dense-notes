@@ -7,6 +7,7 @@ import android.content.Intent
 import android.net.Uri
 import android.text.InputType
 import android.view.Gravity
+import android.widget.CheckBox
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import mobile.Client
@@ -55,6 +56,12 @@ internal class Preferences(private val host: MainActivity, private val settings:
         contentDescription = "Days to keep notes in Trash"
         gravity = Gravity.CENTER
     }
+    private val blockCapture = CheckBox(host).apply {
+        setText(R.string.block_screen_capture)
+        setTextColor(ink)
+        minHeight = host.dp(48)
+        isChecked = settings.optBoolean("BlockScreenCapture")
+    }
     private val key = host.button("Import SSH key") {
         pick(KEY, Intent.ACTION_OPEN_DOCUMENT, "*/*")
     }
@@ -68,7 +75,7 @@ internal class Preferences(private val host: MainActivity, private val settings:
                 "Choose a secure location for this one-time export.")
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Choose file") { _, _ -> pick(EXPORT, Intent.ACTION_CREATE_DOCUMENT, "application/zip") }
-            .show()
+            .privateDialog().show()
     }
     private val importZip = host.button(host.getString(R.string.import_zip)) {
         val dialog = AlertDialog.Builder(host).setTitle("Import notes from a ZIP?")
@@ -126,13 +133,15 @@ internal class Preferences(private val host: MainActivity, private val settings:
                 addView(days, LayoutParams(host.dp(72), -2))
             })
             divider()
+            addView(blockCapture)
+            divider()
             addView(host.column().apply {
                 spaceActions()
                 addView(export)
                 addView(importZip)
                 addView(host.button("Credits and license") {
                     AlertDialog.Builder(host).setTitle("Credits and license")
-                        .setMessage(Mobile.credits()).setPositiveButton("Close", null).show()
+                        .setMessage(Mobile.credits()).setPositiveButton("Close", null).privateDialog().show()
                 })
             })
         }
@@ -152,6 +161,7 @@ internal class Preferences(private val host: MainActivity, private val settings:
 
     fun draft(): JSONObject = settings.put("Repository", repo.text.toString())
         .put("Branch", branch.text.toString()).put("TrashDays", days.text.toString())
+        .put("BlockScreenCapture", blockCapture.isChecked)
 
     private fun labels() {
         val imported = settings.getString("KeyPath").isNotEmpty()
@@ -168,7 +178,12 @@ internal class Preferences(private val host: MainActivity, private val settings:
             return
         }
         try {
-            client.configure(draft().put("TrashDays", retention).toString())
+            try {
+                client.configure(draft().put("TrashDays", retention).toString())
+            } finally {
+                // Trash cleanup can report an error after settings were saved.
+                host.window.setCaptureBlocked(JSONObject(client.settings()).optBoolean("BlockScreenCapture"))
+            }
             releaseKey(originalKey, settings.getString("KeyPath"))
             host.goBack()
         } catch (e: Exception) {

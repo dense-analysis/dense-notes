@@ -15,7 +15,6 @@ import android.os.ParcelFileDescriptor
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowInsets
-import android.view.WindowManager
 import android.view.autofill.AutofillManager
 import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
@@ -55,7 +54,6 @@ class MainActivity : Activity() {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
-        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         root = FrameLayout(this).apply {
             // Keep plaintext fields out of Android's saved view hierarchy.
             isSaveFromParentEnabled = false
@@ -92,6 +90,7 @@ class MainActivity : Activity() {
 
     private fun prompt(state: Bundle?, error: String? = null) {
         opener.execute {
+            val blockCapture = Mobile.screenCaptureBlocked(filesDir.absolutePath)
             val setup = runCatching { Mobile.needsSetup(filesDir.absolutePath) }
             val remembered = if (error == null && setup.getOrNull() == false) {
                 savedUnlock.openIfSaved(filesDir.absolutePath)
@@ -101,6 +100,7 @@ class MainActivity : Activity() {
                     remembered?.close()
                     return@post
                 }
+                window.setCaptureBlocked(blockCapture)
                 if (remembered != null) {
                     client = remembered
                     showNotes(state)
@@ -150,6 +150,7 @@ class MainActivity : Activity() {
     }
 
     private fun showNotes(state: Bundle?) {
+        window.setCaptureBlocked(JSONObject(client.settings()).optBoolean("BlockScreenCapture"))
         root.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
         list = NoteList(this)
         show(list)

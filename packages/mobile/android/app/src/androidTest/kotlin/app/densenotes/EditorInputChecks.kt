@@ -30,13 +30,17 @@ internal fun <T> Instrumentation.ui(block: () -> T): T {
     return task.get()
 }
 
+internal fun Window.checkCaptureBlocked(expected: Boolean) {
+    val blocked = attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0
+    check(blocked == expected) { "Expected capture blocking $expected on $this" }
+}
+
 // Use an actual window and Android's normal views without touching MainActivity
 // or any user data. The empty activity is declared in the debug variant only.
 internal fun Instrumentation.withEditorWindow(block: (Activity) -> Unit) {
     val intent = Intent(targetContext, Activity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     val host = startActivitySync(intent)
     try {
-        ui { host.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE) }
         await("editor window focus") { host.hasWindowFocus() }
         block(host)
     } finally {

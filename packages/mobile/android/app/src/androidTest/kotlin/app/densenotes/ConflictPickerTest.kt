@@ -5,7 +5,6 @@ import android.content.res.Configuration
 import android.view.ContextThemeWrapper
 import android.view.View
 import android.view.ViewGroup
-import android.view.WindowManager
 import android.widget.CheckBox
 import android.widget.ScrollView
 import android.widget.TextView
@@ -104,7 +103,8 @@ internal fun Instrumentation.conflictPickerChecks() = withEditorWindow { host ->
         waitForIdleSync()
         ui {
             val window = checkNotNull(dialog.window)
-            check(!window.isFloating && window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
+            check(!window.isFloating)
+            window.checkCaptureBlocked(false)
             check(picker.width > 0 && picker.height > 0 && !picker.isSaveFromParentEnabled)
             val selected = picker.conflictViews().filterIsInstance<CheckBox>().single { it.isChecked }
             selected.performClick()
@@ -114,8 +114,10 @@ internal fun Instrumentation.conflictPickerChecks() = withEditorWindow { host ->
             keep.performClick()
             check(result == setOf("one") && !dialog.isShowing)
             result = null
+            host.window.setCaptureBlocked(true)
             val cancelled = ConflictPicker(host, versions, "one")
             val second = cancelled.dialog { result = it }.apply { show() }
+            checkNotNull(second.window).checkCaptureBlocked(true)
             cancelled.conflictViews().single { it.contentDescription == "Cancel" }.performClick()
             check(result == null && !second.isShowing)
         }

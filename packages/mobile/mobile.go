@@ -50,6 +50,8 @@ type Client struct {
 
 func NeedsSetup(dir string) (bool, error) { return notebook.NeedsSetup(dir) }
 
+func ScreenCaptureBlocked(dir string) bool { return notebook.ScreenCaptureBlocked(dir) }
+
 // Open consumes and wipes the caller's UTF-8 password, including on failure.
 func Open(dir string, password []byte, setup bool) (*Client, error) {
 	p := secret.Take(password)

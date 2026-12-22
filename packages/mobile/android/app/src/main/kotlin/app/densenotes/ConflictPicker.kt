@@ -222,12 +222,11 @@ internal class ConflictPicker(context: Context, versions: JSONArray, current: St
         }
     }
 
-    // AppTheme is non-floating. Draw within the same safe area as the editor
-    // and protect this window independently from screenshots and Recents.
+    // AppTheme is non-floating. Use the editor's safe area and capture policy.
     fun dialog(keep: (Set<String>) -> Unit): Dialog {
         val dialog = Dialog(context, R.style.AppTheme)
         val window = requireNotNull(dialog.window)
-        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        window.inheritCapturePolicy()
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
         if (Build.VERSION.SDK_INT >= 30) {
             if (Build.VERSION.SDK_INT < 35) {

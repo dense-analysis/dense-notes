@@ -722,7 +722,7 @@ internal class MarkdownEditor(
                 .setMessage("This will remove the text in these cells.")
                 .setNegativeButton("Cancel", null)
                 .setOnDismissListener { removal = null }
-                .setPositiveButton("Remove") { _, _ -> apply() }.show()
+                .setPositiveButton("Remove") { _, _ -> apply() }.privateDialog().apply { show() }
         } else apply()
         return true
     }

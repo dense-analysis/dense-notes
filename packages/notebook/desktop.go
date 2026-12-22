@@ -27,6 +27,11 @@ func desktopDir() (string, error) {
 	return dir, nil
 }
 
+func DesktopScreenCaptureBlocked() bool {
+	dir, err := desktopDir()
+	return err == nil && ScreenCaptureBlocked(dir)
+}
+
 func DesktopNeedsSetup() (bool, error) {
 	dir, err := desktopDir()
 	if err != nil {

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"runtime"
 	"strconv"
@@ -59,6 +60,42 @@ func shortcuts() fyne.CanvasObject {
 	return container.New(layout.NewCustomPaddedVBoxLayout(8), heading("Keyboard shortcuts", 14, colors.ink), keys)
 }
 
+type captureControl struct {
+	set     func(bool) error
+	blocked bool
+}
+
+func (c *captureControl) apply(block bool) error {
+	if c.set == nil || block == c.blocked {
+		return nil
+	}
+	if err := c.set(block); err != nil {
+		return err
+	}
+	c.blocked = block
+	return nil
+}
+
+func (ui *notesWindow) saveSettings(next notebook.Settings) error {
+	// Enable protection first, but never lift it for a rejected save.
+	if next.BlockScreenCapture {
+		if err := ui.capture.apply(true); err != nil {
+			return err
+		}
+	}
+	// Trash cleanup can fail after writing. Match the saved preference
+	// even when Configure returns an error.
+	err := ui.book.Configure(next)
+	saved := ui.book.Settings()
+	if !saved.BlockScreenCapture {
+		if releaseErr := ui.capture.apply(false); releaseErr != nil {
+			saved.BlockScreenCapture = true
+			return errors.Join(err, releaseErr, ui.book.Configure(saved))
+		}
+	}
+	return err
+}
+
 func (ui *notesWindow) settings() {
 	next := ui.book.Settings()
 	repo := field(next.Repository, "git@host:owner/notes.git")
@@ -98,8 +135,18 @@ func (ui *notesWindow) settings() {
 			actionControl(ui.importButton), actionControl(ui.exportButton)),
 		widget.NewSeparator(), trash,
 		help("Minimum 1 day. Saving permanently deletes notes that have been in Trash longer than this limit."),
-		widget.NewSeparator(), shortcuts(),
 	)
+	if ui.capture.set != nil {
+		block := widget.NewCheck("Block screenshots and screen recordings", func(on bool) {
+			next.BlockScreenCapture = on
+		})
+		block.SetChecked(next.BlockScreenCapture)
+		local.Add(widget.NewSeparator())
+		local.Add(block)
+		local.Add(help("Windows hides this window from supported capture tools."))
+	}
+	local.Add(widget.NewSeparator())
+	local.Add(shortcuts())
 	if ui.unlockWarning != "" {
 		local.Add(help(ui.unlockWarning))
 	}
@@ -131,7 +178,7 @@ func (ui *notesWindow) settings() {
 		next.Repository = repo.Text
 		next.Branch = branch.Text
 		next.KeyPath = strings.TrimSpace(key.Text)
-		if err := ui.book.Configure(next); err != nil {
+		if err := ui.saveSettings(next); err != nil {
 			dialog.ShowError(err, ui.w)
 			return
 		}

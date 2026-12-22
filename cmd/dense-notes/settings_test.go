@@ -1,6 +1,10 @@
 package main
 
 import (
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"testing"
 
@@ -10,6 +14,136 @@ import (
 	"fyne.io/fyne/v2/test"
 	"fyne.io/fyne/v2/widget"
 )
+
+func captureCheckbox(ui *notesWindow) *widget.Check {
+	for _, obj := range test.LaidOutObjects(ui.w.Canvas().Overlays().Top()) {
+		if c, ok := obj.(*widget.Check); ok && c.Text == "Block screenshots and screen recordings" {
+			return c
+		}
+	}
+	return nil
+}
+
+func TestScreenCaptureSettings(t *testing.T) {
+	ui, home := testWindow(t)
+	var calls []bool
+	ui.capture.set = func(block bool) error {
+		calls = append(calls, block)
+		return nil
+	}
+	toggle := func(want bool, action string) {
+		t.Helper()
+		ui.settings()
+		c := captureCheckbox(ui)
+		if c == nil || c.Checked != want {
+			t.Fatalf("expected screen capture checkbox with checked = %v", want)
+		}
+		if c.Size().Width < c.MinSize().Width {
+			t.Fatalf("capture checkbox clipped to %v, need %v", c.Size(), c.MinSize())
+		}
+		test.Tap(c)
+		tapViewerButton(t, ui, action)
+	}
+	toggle(false, "Cancel")
+	if len(calls) != 0 || ui.book.Settings().BlockScreenCapture {
+		t.Fatal("cancel changed screen capture")
+	}
+	ui.w.Resize(fyne.NewSize(808, 510))
+	toggle(false, "Save settings")
+	if !slices.Equal(calls, []bool{true}) || !notebook.ScreenCaptureBlocked(home) {
+		t.Fatal("did not apply and save capture protection")
+	}
+	toggle(true, "Save settings")
+	if !slices.Equal(calls, []bool{true, false}) || notebook.ScreenCaptureBlocked(home) {
+		t.Fatal("did not remove capture protection")
+	}
+}
+
+func TestScreenCaptureUnsupported(t *testing.T) {
+	ui, home := testWindow(t)
+	s := ui.book.Settings()
+	s.BlockScreenCapture = true
+	if err := ui.book.Configure(s); err != nil {
+		t.Fatal(err)
+	}
+	ui.settings()
+	if captureCheckbox(ui) != nil {
+		t.Fatal("offered unsupported screen capture control")
+	}
+	tapViewerButton(t, ui, "Save settings")
+	if !notebook.ScreenCaptureBlocked(home) {
+		t.Fatal("lost saved preference on an unsupported platform")
+	}
+}
+
+func TestScreenCaptureFailureBeforeShowingNotes(t *testing.T) {
+	ui, home := testWindow(t)
+	settings := ui.book.Settings()
+	settings.BlockScreenCapture = true
+	if err := ui.book.Configure(settings); err != nil {
+		t.Fatal(err)
+	}
+	w := fyne.CurrentApp().NewWindow("Unlock")
+	progress := widget.NewLabel("Opening notes…")
+	w.SetContent(progress)
+	u := &unlockWindow{w: w, capture: captureControl{set: func(bool) error {
+		return errors.New("unavailable")
+	}}}
+	u.showNotebook(ui.book, "")
+	if w.Content() != progress || w.Canvas().Overlays().Top() == nil {
+		t.Fatal("expected a warning before replacing the unlock screen")
+	}
+	tapViewerButton(t, &notesWindow{w: w}, "Close")
+	if !notebook.ScreenCaptureBlocked(home) {
+		t.Fatal("opening failure cleared the saved preference")
+	}
+}
+
+func TestScreenCaptureSaveFailures(t *testing.T) {
+	ui, home := testWindow(t)
+	next := ui.book.Settings()
+	next.BlockScreenCapture = true
+	denied := errors.New("capture setting unavailable")
+	ui.capture.set = func(bool) error { return denied }
+	if err := ui.saveSettings(next); !errors.Is(err, denied) || ui.book.Settings().BlockScreenCapture {
+		t.Fatalf("expected platform error without saving, got %v", err)
+	}
+	if err := os.Mkdir(filepath.Join(home, "settings.json"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	var calls []bool
+	ui.capture.set = func(block bool) error {
+		calls = append(calls, block)
+		return nil
+	}
+	if err := ui.saveSettings(next); err == nil || !slices.Equal(calls, []bool{true, false}) || ui.capture.blocked {
+		t.Fatalf("expected to restore previous capture setting on failure, got calls %v, error %v", calls, err)
+	}
+}
+
+func TestScreenCaptureStaysBlockedOnFailure(t *testing.T) {
+	ui, home := testWindow(t)
+	ui.capture.set = func(bool) error { return nil }
+	next := ui.book.Settings()
+	next.BlockScreenCapture = true
+	if err := ui.saveSettings(next); err != nil {
+		t.Fatal(err)
+	}
+	next.BlockScreenCapture = false
+	denied := errors.New("cannot lift protection")
+	ui.capture.set = func(bool) error { return denied }
+	if err := ui.saveSettings(next); !errors.Is(err, denied) || !notebook.ScreenCaptureBlocked(home) {
+		t.Fatalf("expected native failure and restored preference, got %v", err)
+	}
+	ui.capture.set = func(bool) error {
+		t.Fatal("lifted protection before validating settings")
+		return nil
+	}
+	next.Repository = "https://example.org/invalid"
+	if err := ui.saveSettings(next); err == nil || !notebook.ScreenCaptureBlocked(home) {
+		t.Fatal("expected invalid repository to leave capture blocked")
+	}
+}
 
 func TestTrashSettings(t *testing.T) {
 	for _, days := range []string{"-1", "0", "oops", "1", "9", "10", "60"} {

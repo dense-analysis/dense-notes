@@ -20,7 +20,7 @@ import org.json.JSONObject
 import java.text.DateFormat
 import java.util.Date
 
-// One page inside the secure activity. On a phone Back walks from the
+// One page inside the main activity. On a phone Back walks from the
 // preview to the list, then back to the same editor and its undo stack.
 internal class VersionPicker(
     context: Context, private val client: Client, private val current: JSONObject, private val close: () -> Unit

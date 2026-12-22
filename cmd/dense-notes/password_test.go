@@ -109,7 +109,7 @@ func TestWalletRefusalGivesOneRecoveryPrompt(t *testing.T) {
 		err   error
 		retry bool
 	}{{credentials.ErrDenied, true}, {credentials.ErrUnavailable, true}, {nil, false}, {errors.New("incorrect password"), false}} {
-		passwordForm(w, false, tc.err, func(p *secret.SecretString) { p.Destroy() })
+		(&unlockWindow{w: w}).passwordForm(false, tc.err, func(p *secret.SecretString) { p.Destroy() })
 		retry := false
 		for _, item := range test.LaidOutObjects(w.Content()) {
 			if button, ok := item.(*widget.Button); ok && button.Text == "Retry automatic unlock" {
@@ -219,7 +219,7 @@ func TestPasswordForm(t *testing.T) {
 		return e
 	}
 	enter := func() { focused().TypedKey(&fyne.KeyEvent{Name: fyne.KeyReturn}) }
-	passwordForm(w, true, nil, submit)
+	(&unlockWindow{w: w}).passwordForm(true, nil, submit)
 	first := focused()
 	first.SetText("short")
 	enter()
@@ -250,7 +250,7 @@ func TestPasswordForm(t *testing.T) {
 		t.Fatal("setup changed the password or retained field contents")
 	}
 
-	passwordForm(w, false, errors.New("Try again"), submit)
+	(&unlockWindow{w: w}).passwordForm(false, errors.New("Try again"), submit)
 	unlock := focused()
 	unlock.TypedShortcut(&fyne.ShortcutPaste{Clipboard: a.Clipboard()})
 	enter()
