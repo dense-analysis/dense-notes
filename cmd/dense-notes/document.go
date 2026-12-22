@@ -37,6 +37,8 @@ type document struct {
 	literal               bool
 	cell                  *tableCell
 	formatBar, cellBar    *fyne.Container
+	listBar               *fyne.Container
+	clearChecked          *widget.Button
 	importing             bool
 	rendered              map[int]renderedBlock
 	source, loading       bool
@@ -149,17 +151,10 @@ func (d *document) placeAt(pos int, tail bool, target *tableCell) {
 					switch b.Kind {
 					case "code", "image", "rule", "mermaid":
 						d.literal = true
-					case "item", "heading":
-						if prefix := activePrefix.FindString(text[b.Start:b.End]); prefix != "" {
+					case "item", "heading", "task":
+						if b.Prefix > 0 {
 							d.marker = &b
-							d.from += len(prefix)
-						}
-					case "task":
-						// Keep the checkbox live and edit only its label.
-						d.marker = &b
-						d.from = b.Offset + 2
-						if d.from < d.to && (text[d.from] == ' ' || text[d.from] == '\t') {
-							d.from++
+							d.from += b.Prefix
 						}
 					case "table":
 						d.cell = activeCell(text, b, pos, target)
@@ -196,12 +191,8 @@ func (d *document) mount(text string, pos int, blocks []markdown.Block) {
 		if c.row == 0 {
 			placeholder = "Heading"
 		}
-		d.formatBar.Hide()
-		d.cellBar.Show()
-	} else {
-		d.cellBar.Hide()
-		d.formatBar.Show()
 	}
+	d.showTools(value)
 	d.inline = nil
 	if !d.literal {
 		d.inline = markdown.Inline(value)
@@ -437,6 +428,11 @@ func (d *document) changed(value string) {
 	if d.cell == nil && d.newMarker(edit) {
 		d.place(d.from+edit.End, false)
 		return
+	}
+	if d.marker == nil && d.listBar.Visible() {
+		// An empty bullet has no rendered label. Erasing its marker
+		// can leave the list without switching the active block.
+		d.showTools(edit.Text)
 	}
 	d.applyInline(edit)
 }

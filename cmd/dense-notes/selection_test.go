@@ -146,6 +146,55 @@ func TestSelectAcrossParagraphs(t *testing.T) {
 	}
 }
 
+func TestSelectAcrossList(t *testing.T) {
+	const text = "Lead words\n\n- [ ] Parent\n- [x] Tea\n- [ ] Coffee\n\nEnd"
+	ui := selectionWindow(t, text)
+	d := ui.doc
+	checkRange := func(anchor, caret int) {
+		t.Helper()
+		if d.span == nil || *d.span != (textRange{anchor, caret}) || len(d.highlights.Objects) == 0 {
+			t.Fatalf("want %d to %d, got %+v in %q", anchor, caret, d.span, ui.selected.Text)
+		}
+	}
+	tea, coffee := strings.Index(text, "Tea")+1, strings.Index(text, "Coffee")+3
+	a := selectionPoint(t, d, strings.Index(text, "- [x]"), tea)
+	b := selectionPoint(t, d, strings.Index(text, "- [ ] Coffee"), coffee)
+	dragSelection(t, ui, b, a)
+	checkRange(coffee, tea)
+	tapTool(t, ui, "Increase indent")
+	if d.marker == nil || d.marker.Depth != 1 {
+		t.Fatalf("selected items remained at the top level in %q", ui.selected.Text)
+	}
+	checkRange(strings.Index(ui.selected.Text, "Coffee")+3, strings.Index(ui.selected.Text, "Tea")+1)
+	tapTool(t, ui, "Decrease indent")
+	checkRange(coffee, tea)
+	if ui.selected.Text != text {
+		t.Fatal("lost list structure", ui.selected.Text)
+	}
+	for _, fromList := range []bool{true, false} {
+		d.reset()
+		a := selectionPoint(t, d, 0, len("Lead "))
+		b := selectionPoint(t, d, strings.Index(text, "- [ ] Coffee"), coffee)
+		if fromList {
+			dragSelection(t, ui, b, a)
+			checkRange(coffee, len("Lead "))
+		} else {
+			dragSelection(t, ui, a, b)
+			checkRange(len("Lead "), coffee)
+		}
+		ui.body.TypedShortcut(&fyne.ShortcutSelectAll{})
+		checkRange(0, len(text))
+		ui.body.TypedKey(&fyne.KeyEvent{Name: fyne.KeyBackspace})
+		if ui.selected.Text != "" || d.listBar.Visible() {
+			t.Fatalf("Select all and Backspace left %q", ui.selected.Text)
+		}
+		ui.body.TypedShortcut(&fyne.ShortcutUndo{})
+		if ui.selected.Text != text {
+			t.Fatal("undo did not restore list", ui.selected.Text)
+		}
+	}
+}
+
 func TestShiftSelectAcrossParagraphs(t *testing.T) {
 	const text = "First\n\nSecond"
 	ui := selectionWindow(t, text)

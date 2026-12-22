@@ -243,6 +243,21 @@ func button(label, symbol string, action func()) *widget.Button {
 	return b
 }
 
+// Give buttons without their own visible text a screen reader label.
+type namedButton struct {
+	widget.Button
+	name string
+}
+
+func (b *namedButton) AccessibilityLabel() string { return b.name }
+
+func newNamedButton(name string, icon fyne.Resource, action func()) *namedButton {
+	b := &namedButton{name: name}
+	b.Icon, b.OnTapped, b.Importance = icon, action, widget.LowImportance
+	b.ExtendBaseWidget(b)
+	return b
+}
+
 func menuItem(label, symbol string, action func()) *fyne.MenuItem {
 	item := fyne.NewMenuItem(label, action)
 	item.Icon = icon(symbol)

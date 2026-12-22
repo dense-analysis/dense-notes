@@ -48,9 +48,54 @@ func (d *document) toolbar() fyne.CanvasObject {
 	table := widget.NewButtonWithIcon("Table", theme.GridIcon(), action("table"))
 	table.Importance = widget.LowImportance
 	d.formatBar = buttonRow(button("Checklist", "list-check", action("checklist")), table)
+	// Keep the insertion actions available as icons in a narrow list row.
+	d.clearChecked = widget.NewButton("Clear checked", action("clearChecked"))
+	d.clearChecked.Importance = widget.LowImportance
+	d.listBar = buttonRow(
+		newNamedButton("Decrease indent", icon("indent-decrease"), action("outdent")),
+		newNamedButton("Increase indent", icon("indent-increase"), action("indent")),
+		d.clearChecked,
+		newNamedButton("Checklist", icon("list-check"), action("checklist")),
+		newNamedButton("Table", theme.GridIcon(), action("table")),
+	)
+	d.listBar.Hide()
 	d.cellBar = d.tableToolbar()
 	d.cellBar.Hide()
-	return container.NewStack(d.formatBar, d.cellBar)
+	return container.NewStack(d.formatBar, d.listBar, d.cellBar)
+}
+
+func (d *document) showTools(value string) {
+	bar := d.formatBar
+	task := false
+	switch {
+	case d.cell != nil:
+		bar = d.cellBar
+	case d.marker != nil && (d.marker.Kind == "task" || d.marker.Kind == "item"):
+		bar = d.listBar
+		task = d.marker.Kind == "task"
+	case !d.literal && d.marker == nil && value != "" && activePrefix.FindString(value) == value:
+		// Empty bullets and numbers have no rendered label yet.
+		if kind := markdown.ListAt(d.ui.selected.Text, d.from); kind != "" {
+			bar = d.listBar
+			task = kind == "checklist"
+		}
+	}
+	if task != d.clearChecked.Visible() {
+		if task {
+			d.clearChecked.Show()
+		} else {
+			d.clearChecked.Hide()
+		}
+		// Move the following insertion buttons when the middle action changes.
+		d.listBar.Refresh()
+	}
+	for _, row := range []*fyne.Container{d.formatBar, d.listBar, d.cellBar} {
+		if row == bar {
+			row.Show()
+		} else {
+			row.Hide()
+		}
+	}
 }
 
 // Collapse to the left edge regardless of which way the selection was made.
@@ -68,7 +113,11 @@ func (d *document) format(action string) bool {
 		return false
 	}
 	e := d.ui.body
-	d.editRange()
+	// List commands operate on the original Markdown offsets. Expanding
+	// a cross-block selection first would discard the focused list item.
+	if action != "indent" && action != "outdent" && action != "clearChecked" {
+		d.editRange()
+	}
 	start, end := e.selection()
 	text := d.ui.selected.Text
 	if d.inline != nil && (action == "bold" || action == "italic" || action == "strike" || action == "code") {
@@ -85,7 +134,13 @@ func (d *document) format(action string) bool {
 		}
 		text += d.gap
 		from := d.from + len(d.gap)
-		edit := markdown.Format(text, from+start, from+end, action)
+		a, b := from+start, from+end
+		// Clearing always targets the active checklist, even if a
+		// backwards drag also selected text in an earlier list.
+		if d.span != nil && action != "clearChecked" {
+			a, b = d.span.bounds()
+		}
+		edit := markdown.Format(text, a, b, action)
 		if action == "enter" && edit.Text == text && d.inline != nil {
 			// Ordinary paragraphs still need an explicit source caret. A
 			// native newline can otherwise land on a hidden delimiter or
@@ -96,13 +151,18 @@ func (d *document) format(action string) bool {
 			edit = markdown.Edit{Text: text[:from] + part.Text + text[to:], Start: pos, End: pos}
 		} else if edit.Text == text {
 			d.selectSource(start, end)
+			d.ui.focusBody()
 			return false
 		}
 		d.lastEdit = time.Time{}
 		d.record(edit.Text, false)
-		d.place(edit.End, false)
-		if edit.Start < edit.End && d.from <= edit.Start && d.cell == nil {
-			d.selectSource(edit.Start-d.from, edit.End-d.from)
+		anchor, caret := edit.Start, edit.End
+		if d.span != nil && d.span.anchor > d.span.caret {
+			anchor, caret = caret, anchor
+		}
+		d.place(caret, false)
+		if anchor != caret && d.cell == nil {
+			d.selectRange(anchor, caret)
 		}
 	}
 	d.lastEdit = time.Time{}

@@ -15,15 +15,6 @@ import (
 	"fyne.io/fyne/v2/widget"
 )
 
-// The visible label and count sit over the button so long tag names can
-// truncate without forcing a wider sidebar.
-type navButton struct {
-	widget.Button
-	name string
-}
-
-func (b *navButton) AccessibilityLabel() string { return b.name }
-
 func (ui *notesWindow) navigation() {
 	// Compute every count in a single pass through the active notes.
 	counts := map[string]int{"Archived": len(ui.book.List("Archived", "")), "Trash": len(ui.book.List("Trash", ""))}
@@ -71,10 +62,8 @@ func (ui *notesWindow) navigation() {
 			bg.FillColor = colors.paper
 		}
 		bg.CornerRadius = 6
-		hit := &navButton{name: name}
-		hit.Importance = widget.LowImportance
-		hit.OnTapped = func() { ui.changeView(view) }
-		hit.ExtendBaseWidget(hit)
+		// Overlay the label and count so long names can truncate.
+		hit := newNamedButton(name, nil, func() { ui.changeView(view) })
 		return container.NewStack(bg, hit, inset(2, 2, 9, 11, row))
 	}
 	nav.Add(link("All notes", "notes"))

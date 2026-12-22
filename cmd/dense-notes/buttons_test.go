@@ -21,13 +21,13 @@ func TestDesktopActionSpacing(t *testing.T) {
 	}
 	checkBar := func(bar *fyne.Container) {
 		t.Helper()
-		var last *widget.Button
+		var last fyne.CanvasObject
 		for _, obj := range bar.Objects {
-			if b, ok := obj.(*widget.Button); ok {
+			if obj.Visible() {
 				if last != nil {
-					gap(last, b)
+					gap(last, obj)
 				}
-				last = b
+				last = obj
 			}
 		}
 		if last == nil || position(last).X+last.Size().Width > canvas.Size().Width-12 {
@@ -55,6 +55,9 @@ func TestDesktopActionSpacing(t *testing.T) {
 		tapTool(t, ui, "Table")
 		checkBar(ui.doc.cellBar)
 		ui.doc.leaveTable()
+		tapTool(t, ui, "Checklist")
+		checkBar(ui.doc.listBar)
+		ui.doc.finishBlock()
 	}
 	ui.settings()
 	var cancel, save *widget.Button

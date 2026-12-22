@@ -13,13 +13,117 @@ import (
 
 func tapTool(t *testing.T, ui *notesWindow, name string) {
 	t.Helper()
+	type tool interface {
+		fyne.Tappable
+		fyne.Accessible
+	}
 	for _, obj := range test.LaidOutObjects(ui.editor) {
-		if b, ok := obj.(*widget.Button); ok && b.Text == name {
+		if b, ok := obj.(tool); ok && b.AccessibilityLabel() == name {
 			test.Tap(b)
 			return
 		}
 	}
 	t.Fatalf("missing %q button", name)
+}
+
+func TestListTools(t *testing.T) {
+	for _, markers := range [][2]string{{"- ", "- "}, {"1. ", "2. "}, {"- [ ] ", "- [x] "}} {
+		text := markers[0] + "Parent\n" + markers[1] + "Tea 🍵"
+		ui := selectionWindow(t, text)
+		d := ui.doc
+		d.edit(len(text))
+		if !d.listBar.Visible() || d.formatBar.Visible() || d.cellBar.Visible() ||
+			d.clearChecked.Visible() != strings.Contains(markers[1], "[x]") {
+			t.Fatalf("wrong list tools for %q", text)
+		}
+		ui.body.selectBytes(len("Tea "), len("Tea 🍵"))
+		for i, action := range []string{"Increase indent", "Decrease indent", "Decrease indent"} {
+			tapTool(t, ui, action)
+			if d.marker == nil || (d.marker.Depth > 0) != (i == 0) ||
+				ui.body.SelectedText() != "🍵" || ui.w.Canvas().Focused() != ui.body {
+				t.Fatalf("%s lost list level, focus or selection in %q", action, ui.selected.Text)
+			}
+		}
+		if ui.selected.Text != text || len(d.undoStack) != 2 {
+			t.Fatalf("indent round trip left %q and %d edits", ui.selected.Text, len(d.undoStack))
+		}
+		ui.toggleSource()
+		if d.listBar.Visible() || !d.formatBar.Visible() {
+			t.Fatal("list tools remained visible in source mode")
+		}
+	}
+}
+
+func TestListToolsOnEmptyItems(t *testing.T) {
+	ui := selectionWindow(t, "")
+	d := ui.doc
+	for _, marker := range []string{"- ", "1. "} {
+		test.Type(ui.body, marker)
+		if !d.listBar.Visible() || d.clearChecked.Visible() {
+			t.Fatalf("wrong tools on empty item %q", marker)
+		}
+		for range marker {
+			ui.body.TypedKey(&fyne.KeyEvent{Name: fyne.KeyBackspace})
+		}
+		if ui.selected.Text != "" || d.listBar.Visible() {
+			t.Fatalf("list tools remained after erasing %q", marker)
+		}
+	}
+	tapTool(t, ui, "Checklist")
+	if !d.clearChecked.Visible() {
+		t.Fatal("empty task has no Clear checked action")
+	}
+	box, _ := taskAppearance(t, d)
+	test.Tap(box)
+	tapTool(t, ui, "Clear checked")
+	if ui.selected.Text != "" || d.listBar.Visible() || ui.w.Canvas().Focused() != ui.body {
+		t.Fatal("clearing every task did not return to a blank editor")
+	}
+}
+
+func TestClearCheckedHistory(t *testing.T) {
+	const (
+		original = "- [ ] Tea\n- [x] Coffee\n- [ ] Cake"
+		checked  = "- [x] Tea\n- [x] Coffee\n- [ ] Cake"
+		cleared  = "- [ ] Cake"
+	)
+	ui := selectionWindow(t, original)
+	ui.doc.edit(len(original))
+	ui.body.selectBytes(1, 3)
+	var box *widget.Check
+	for _, o := range test.LaidOutObjects(ui.doc.column) {
+		if c, ok := o.(*widget.Check); ok {
+			box = c
+			break
+		}
+	}
+	if box == nil {
+		t.Fatal("missing checkbox")
+	}
+	check := func(want string) {
+		t.Helper()
+		if ui.selected.Text != want || ui.w.Canvas().Focused() != ui.body {
+			t.Fatalf("want %q with focus, got %q and focus %T", want, ui.selected.Text, ui.w.Canvas().Focused())
+		}
+	}
+	for _, want := range []string{checked, original, checked} {
+		test.Tap(box)
+		check(want)
+	}
+	tapTool(t, ui, "Clear checked")
+	check(cleared)
+	if ui.body.SelectedText() != "ak" {
+		t.Fatal("clearing completed items lost the selection in a remaining item")
+	}
+	tapTool(t, ui, "Clear checked")
+	for _, want := range []string{checked, original, checked, original} {
+		test.Tap(ui.undoButton)
+		check(want)
+	}
+	for _, want := range []string{checked, original, checked, cleared} {
+		test.Tap(ui.redoButton)
+		check(want)
+	}
 }
 
 func TestChecklistEditing(t *testing.T) {
