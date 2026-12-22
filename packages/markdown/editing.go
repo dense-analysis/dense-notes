@@ -73,11 +73,27 @@ func (e Edit) backspace() Edit {
 		return Edit{e.Text[:at] + e.Text[e.Start:], at, at}
 	}
 	match := linePrefix.FindStringSubmatch(prefix)
-	if match[2] != "" && from+len(match[0]) == e.Start &&
-		blockMarker(e.Text, from+len(match[1]), ast.KindListItem) != nil {
-		return e.formatLines(lineStyle(match))
+	if match[2] == "" || from+len(match[0]) != e.Start {
+		return e
 	}
-	return e
+	item := blockMarker(e.Text, from+len(match[1]), ast.KindListItem)
+	if item == nil {
+		return e
+	}
+	// An empty task has no label to turn into a paragraph. Remove its
+	// whole row, unless the label continues on the next line.
+	if match[3] != "" && item.FirstChild() != nil && item.FirstChild().Lines().Len() == 1 {
+		rest, after, more := strings.Cut(e.Text[e.Start:], "\n")
+		if strings.Trim(rest, " \t\r") == "" {
+			before := e.Text[:from]
+			caret := len(strings.TrimSuffix(strings.TrimSuffix(before, "\n"), "\r"))
+			if !more {
+				before = before[:caret]
+			}
+			return Edit{before + after, caret, caret}
+		}
+	}
+	return e.formatLines(lineStyle(match))
 }
 
 // JoinLine removes one line ending at a block boundary. Delete approaches

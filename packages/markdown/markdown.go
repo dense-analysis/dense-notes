@@ -39,6 +39,7 @@ type Block struct {
 	Level   int
 	Depth   int
 	Marker  string
+	Prefix  int // Length of the ASCII marker and indentation before a label.
 	Checked bool
 	Offset  int // Byte index of the space or x inside a task checkbox.
 	Runs    []Run
@@ -258,6 +259,19 @@ func renderBlocks(out *[]Block, data []byte, parent ast.Node, depth int, marker 
 			continue
 		}
 		block.Start, block.End = blockRange(data, node)
+		switch block.Kind {
+		case "task":
+			label := block.Offset + 2
+			if label < block.End && (data[label] == ' ' || data[label] == '\t') {
+				label++
+			}
+			block.Prefix = label - block.Start
+		case "item", "heading":
+			match := linePrefix.FindSubmatch(data[block.Start:block.End])
+			if len(match[2]) != 0 || len(match[4]) != 0 {
+				block.Prefix = len(match[0])
+			}
+		}
 		if block.Kind == "paragraph" || block.Kind == "task" || block.Kind == "item" {
 			block = separateImages(out, data, block)
 			if block.Start >= block.End {

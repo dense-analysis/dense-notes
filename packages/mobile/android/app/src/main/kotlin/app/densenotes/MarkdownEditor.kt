@@ -400,14 +400,9 @@ internal class MarkdownEditor(
                 }
             }
             if (cursor != null && index == focus) {
-                val task = block.getInt("Offset")
                 // The live field keeps a native bullet or checkbox beside it.
-                val prefix = when (kind) {
-                    "item" -> JSONObject(Mobile.inline(source.substring(start, end))).optInt("Prefix").takeIf { it > 0 }
-                    "task" -> if (task + 3 <= end && source[task + 2] in " \t") task + 3 - start else null
-                    else -> null
-                }
-                input(start + (prefix ?: 0), end, cursor, reuse, block = if (prefix != null) block else null,
+                val prefix = if (kind == "task" || kind == "item") block.getInt("Prefix") else 0
+                input(start + prefix, end, cursor, reuse, block = block.takeIf { prefix > 0 },
                     literal = kind == "code" || kind == "mermaid" || kind == "table")
                 continue
             }
@@ -443,6 +438,7 @@ internal class MarkdownEditor(
                       block: JSONObject? = null, literal: Boolean = false, beforeBlock: Boolean = false) {
         val after = source.substring(end)
         val kind = block?.getString("Kind")
+        val needsSpace = kind == "task" && start == block.getInt("Offset") + 2
         deferredBlockBreak = beforeBlock
         activeStart = start + separator.length
         activeEnd = end
@@ -466,11 +462,12 @@ internal class MarkdownEditor(
             textSize = if (markdown || literal) 16f else 17f
             minLines = if (full) 5 else 1
             showTaskCompletion(false)
-            listPrefix = block?.let { entry -> { source.substring(entry.getInt("Start"), start) } }
+            listPrefix = block?.let { entry -> { source.substring(entry.getInt("Start"), activeStart) } }
             bind(source.substring(start, end), (cursor ?: remembered) - start, !markdown && !literal,
                 headings = block == null) { raw ->
                 if (active === this) {
-                    val left = if (raw.isEmpty()) "" else separator
+                    val left = if (raw.isEmpty()) "" else if (needsSpace) " " else separator
+                    if (needsSpace) activeStart = start + left.length
                     deferredBlockBreak = beforeBlock && raw.isBlank()
                     val right = if (beforeBlock && !deferredBlockBreak) "\n\n" else ""
                     update(source.take(start) + left + raw + right + after)

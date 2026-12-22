@@ -192,10 +192,9 @@ paragraphs. At the start of a formatted field, Backspace key events and
 single backward deletions from the keyboard can reach the preceding line
 break in the note. The shared [line editor](../packages/markdown/editing.go)
 joins matching styles and returns the caret position. Android reuses the
-focused field for the result. A long press in rendered text starts native
-selection in the matching field.
-Android's selection handles and copy menu belong to that field. The
-navigation drawer and fixed editor controls live in the secure activity.
+focused field for the result. An empty task loses its whole row and the
+caret moves to the preceding line when one exists.
+The navigation drawer and fixed editor controls live in the secure activity.
 Select all is available from the note menu and the native text menu.
 A formatted selection covers the Markdown snapshot across blocks.
 The editor can offer Copy and Cut even if the focused field is empty.

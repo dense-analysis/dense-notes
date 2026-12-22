@@ -144,6 +144,27 @@ internal fun Instrumentation.editorInputChecks() = withEditorWindow { host ->
         await("software keyboard") { shown() }
     }
     val wasVisible = ui { shown() }
+    for (marker in listOf("- [ ] ", "- [x] ", "- [x]", "- [ ]")) {
+        val row = "- [x] Top\n$marker"
+        ui { body.replace("$row\n- [ ] Next", row.length) }
+        await("empty checklist input") { typing() && field().isLaidOut }
+        ui {
+            val input = field()
+            check(input.text.isEmpty()) { input.text }
+            val keyboardInput = checkNotNull(input.onCreateInputConnection(EditorInfo()))
+            keyboardInput.beginBatchEdit()
+            check(keyboardInput.commitText("A", 1))
+            check(source == "- [x] Top\n${marker.trimEnd()} A\n- [ ] Next") { source }
+            check(keyboardInput.deleteSurroundingText(1, 0))
+            check(keyboardInput.deleteSurroundingTextInCodePoints(1, 0))
+            check(source == "- [x] Top\n- [ ] Next" && body.caret == 9) { source }
+            check(keyboardInput.deleteSurroundingText(1, 0))
+            keyboardInput.endBatchEdit()
+            check(source == "- [x] To\n- [ ] Next" && field() === input && typing()) { source }
+        }
+    }
+    ui { body.replace(initial, initial.indexOf('\n')) }
+    await("original checklist input") { typing() && field().isLaidOut }
     ui {
         val input = field()
         val info = EditorInfo()

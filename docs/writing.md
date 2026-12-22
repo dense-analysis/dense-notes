@@ -63,7 +63,9 @@ there. Splitting a styled word keeps both parts formatted. Backspace at
 the start of the second half joins the word and keeps its formatting.
 On Android, keep pressing Backspace to delete blank lines and continue
 into the previous paragraph without reopening the keyboard. At the start
-of a heading or list item, the first press removes its formatting.
+of a heading or a list item with text, the first press removes its
+formatting. Backspace on an empty checklist item removes the row,
+whether the box is checked or unchecked.
 
 On desktop, the up and down arrows follow the visible lines, including
 wrapped headings. An unfinished marker stays visible until it pairs with
