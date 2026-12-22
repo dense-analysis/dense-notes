@@ -208,6 +208,12 @@ internal class Editor(
         return true
     }
 
+    fun appendImages(paths: List<String>) {
+        // Keep the title in reach when naming a new note.
+        body.insertImages(paths, note.getString("Text").length, reveal = !isNew())
+        flush()
+    }
+
     fun pickedImages(uris: List<Uri>, permissions: DragAndDropPermissions? = null) {
         val target = imageTarget
         imageTarget = null
@@ -217,24 +223,19 @@ internal class Editor(
             return
         }
         importing = true
-        val resolver = host.applicationContext.contentResolver
-        thread(name = "Import note images") {
-            val result = runCatching { uris.map { client.addImage(resolver.readImage(it)) } }
-            permissions?.release()
-            host.runOnUiThread {
-                importing = false
-                if (!isAttachedToWindow) return@runOnUiThread
-                val paths = result.getOrElse {
-                    host.message(it.message ?: "Could not add image")
-                    return@runOnUiThread
-                }
-                if (!target.matches(note)) {
-                    host.message("The note changed. Choose the image again.")
-                    return@runOnUiThread
-                }
-                body.insertImages(paths, target.offset)
-                flush()
+        host.importImages(client, uris, permissions) { result ->
+            importing = false
+            if (!isAttachedToWindow) return@importImages
+            val paths = result.getOrElse {
+                host.message(it.message ?: "Could not add image")
+                return@importImages
             }
+            if (!target.matches(note)) {
+                host.message("The note changed. Choose the image again.")
+                return@importImages
+            }
+            body.insertImages(paths, target.offset)
+            flush()
         }
     }
 

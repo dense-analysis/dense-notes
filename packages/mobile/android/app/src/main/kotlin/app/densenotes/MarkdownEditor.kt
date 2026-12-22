@@ -277,7 +277,7 @@ internal class MarkdownEditor(
         })
     }
 
-    fun insertImages(paths: List<String>, offset: Int) {
+    fun insertImages(paths: List<String>, offset: Int, reveal: Boolean = false) {
         var next = source
         var position = offset
         for (path in paths) {
@@ -287,7 +287,7 @@ internal class MarkdownEditor(
         }
         update(next)
         remembered = position
-        display(if (markdown) position else null)
+        display(if (markdown) position else null, revealImage = if (reveal) paths.firstOrNull() else null)
     }
 
     // Android 9 and 10 do not expose keyboard visibility via WindowInsets.
@@ -325,7 +325,7 @@ internal class MarkdownEditor(
     }
 
     private fun display(cursor: Int? = null, append: Boolean = false, target: Cell? = null,
-                        reuse: MarkdownInput? = null, selection: Boolean = false) {
+                        reuse: MarkdownInput? = null, selection: Boolean = false, revealImage: String? = null) {
         // Build beside the old blocks. Splitting or joining lines moves
         // the same focused field. When a different field is needed
         // (e.g. Tab in a table), hand it focus *before* detaching the old
@@ -334,7 +334,7 @@ internal class MarkdownEditor(
         val previous = active
         selecting = selection
         selectionStarted = false
-        render(cursor, append, target, reuse)
+        render(cursor, append, target, reuse, revealImage)
         showTools()
         if (previous !== active) previous?.document = null
         if (cursor != null || append) active?.let { focus(it, previous != null && previous !== it) }
@@ -342,7 +342,7 @@ internal class MarkdownEditor(
         if (remove > 0) removeViews(0, remove)
     }
 
-    private fun render(cursor: Int?, append: Boolean, target: Cell?, reuse: MarkdownInput?) {
+    private fun render(cursor: Int?, append: Boolean, target: Cell?, reuse: MarkdownInput?, revealImage: String?) {
         active = null
         backspaceLimit = 0
         deferredBlockBreak = false
@@ -415,7 +415,7 @@ internal class MarkdownEditor(
                 val path = block.getString("Image")
                 val width = block.getInt("Width")
                 addView(context.mediaBlock("View image", width, pixels, { client.thumbnail(path) },
-                    begin = { imageEdits(current(start)) }, cache = cached("image/$path")) { zoom ->
+                    begin = { imageEdits(current(start)) }, cache = cached("image/$path"), reveal = path == revealImage) { zoom ->
                     val snapshot = source
                     val from = current(start)
                     val to = current(end)

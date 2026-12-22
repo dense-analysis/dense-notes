@@ -176,6 +176,18 @@ the table as Markdown so you can fix the extra cells without losing data.
 
 ## Add and view pictures
 
+On Android, tap **Share** on a screenshot or select one or more pictures
+in another app. Choose **Dense Notes** and unlock your notebook if asked.
+Tap **New note** or search for a note in **All notes** and tap its row.
+To cancel, tap **×** or go back before choosing a note.
+
+Dense Notes saves the pictures locally and opens the editor. The pictures
+go at the end of the note or just before an unfinished code block.
+**Undo** removes the whole batch.
+
+If a note changes during import, choose a destination again. If Android
+cannot read a picture, check the file type and size, then share it again.
+
 Drop image files on the note or open the note menu **…** and choose
 **Insert image**. On Android, drag from an app that supports sharing files
 across windows or use the system picker. Dense Notes saves an encrypted
@@ -307,9 +319,10 @@ Plain Markdown stays editable. A pasted HTML fragment such as
   without the title or tags.
 - **Linux** needs `xclip` on X11 or `wl-paste` from `wl-clipboard` on
   Wayland to read the HTML clipboard format. Plain text works without them.
-- **Android** also accepts text from another app's share menu. Choose
-  **Dense Notes**, review the excerpt and tap **Add note**. To send the
-  Markdown body to another app, open **…** and choose **Share Markdown**.
+- **Android** accepts [pictures](#add-and-view-pictures) and text from
+  another app's share menu. For text, choose **Dense Notes**, review the
+  excerpt and tap **Add note**. To send the Markdown body to another app,
+  open **…** and choose **Share Markdown**.
 
 ## Screenshots and screen recordings
 

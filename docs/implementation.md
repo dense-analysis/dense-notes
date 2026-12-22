@@ -276,6 +276,21 @@ that file before inserting an ordinary Markdown image with a title such as
 `"width=75%"`. Resizing changes this percentage. It never resamples the
 stored original. Image file names omit the original name and directory.
 
+Android accepts `image/*` with `ACTION_SEND` and `ACTION_SEND_MULTIPLE`.
+The [destination picker][share] opens after unlock. It uses the normal
+note search in **All notes**. The receiver reads `content://` URIs from
+`EXTRA_STREAM`, falling back to `ClipData` to avoid importing the same
+files twice. The activity keeps pending shares out of saved view state.
+
+After a choice, a worker reads one image at a time using the same limits
+and encrypted storage as the document picker and drag and drop. The editor
+adds all the links in one undo step. If the selected revision changed,
+the picker asks again and reuses the encrypted copies. Cancelling or
+failing partway through can leave unreferenced encrypted images locally.
+
+[share]:
+../packages/mobile/android/app/src/main/kotlin/app/densenotes/ImageShare.kt
+
 [Dragging](../cmd/dense-notes/image_drag.go) previews a width or insertion
 point. Release commits a single Markdown change if the original note is
 still active and unchanged. Moving a link keeps its path, caption and

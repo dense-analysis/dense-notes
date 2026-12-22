@@ -10,11 +10,13 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.ImageDecoder
+import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.RippleDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
+import android.view.DragAndDropPermissions
 import android.view.GestureDetector
 import android.view.Gravity
 import android.view.KeyEvent
@@ -28,6 +30,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import mobile.Client
 import org.json.JSONArray
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
@@ -40,7 +43,7 @@ import kotlin.math.sqrt
 internal const val IMAGE = 4
 private const val MAX_BYTES = 20 * 1024 * 1024
 
-// Only content explicitly offered by a picker or a drop. Never fetch a link.
+// Only content explicitly offered by a picker, drop or share. Never fetch a link.
 internal fun ContentResolver.readImage(uri: Uri): ByteArray {
     require(uri.scheme == ContentResolver.SCHEME_CONTENT) { "Choose an image file." }
     val output = ByteArrayOutputStream()
@@ -50,11 +53,32 @@ internal fun ContentResolver.readImage(uri: Uri): ByteArray {
         while (true) {
             val count = it.read(buffer)
             if (count < 0) break
+            if (Thread.currentThread().isInterrupted) throw InterruptedException()
             require(output.size() + count <= MAX_BYTES) { "Choose an image no larger than 20 MiB." }
             output.write(buffer, 0, count)
         }
     }
     return output.toByteArray()
+}
+
+// Keep at most one source image in memory. Insert the links as a single
+// editor change only after every file passed the core's validation.
+internal fun Context.importImages(
+    client: Client, uris: List<Uri>, permissions: DragAndDropPermissions? = null,
+    complete: (Result<List<String>>) -> Unit
+): Thread {
+    val resolver = applicationContext.contentResolver
+    val handler = Handler(mainLooper)
+    return thread(name = "Import note images") {
+        val result = runCatching {
+            uris.map {
+                if (Thread.currentThread().isInterrupted) throw InterruptedException()
+                client.addImage(resolver.readImage(it))
+            }
+        }
+        permissions?.release()
+        handler.post { complete(result) }
+    }
 }
 
 // Decode one at a time. Size previews to fit a shared pixel budget per note.
@@ -116,7 +140,7 @@ private fun ImageView.load(
 internal fun Context.mediaBlock(
     description: String, width: Int, pixels: Int, data: () -> ByteArray,
     fallback: String? = null, edit: (() -> Unit)? = null, begin: (() -> ImageEdits)? = null,
-    cache: MediaPreview? = null, open: (Float) -> Unit
+    cache: MediaPreview? = null, reveal: Boolean = false, open: (Float) -> Unit
 ): View {
     val preview = if (begin == null) ImageView(this) else ImagePreview(this, width, begin)
     preview.apply {
@@ -133,7 +157,15 @@ internal fun Context.mediaBlock(
         setOnGenericMotionListener { _, event ->
             event.controlZoom { open(it.coerceIn(1f, 8f)) }
         }
-        preview.load(pixels, data, cache) {
+        // Earlier pictures can push this one off screen as they decode.
+        // Reveal the shared picture once it has its own measured height.
+        var revealOnce = reveal
+        preview.load(pixels, data, cache, loaded = {
+            if (revealOnce) {
+                revealOnce = false
+                post { requestRectangleOnScreen(Rect(0, 0, this.width, height), true) }
+            }
+        }) {
             removeView(preview)
             contentDescription = null
             val message = when {

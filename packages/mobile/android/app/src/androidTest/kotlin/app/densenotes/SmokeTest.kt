@@ -1008,7 +1008,7 @@ class SmokeTest : Instrumentation() {
             check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, out))
             out.toByteArray()
         }
-        val path = client.addImage(data)
+        val path = imageShareChecks(client, data)
         check(path.startsWith("images/") && path.endsWith(".png"))
         check(!File(folder, "notes/$path").readBytes().contentEquals(data))
         val preview = decodePicture(client.thumbnail(path), 1_000_000)

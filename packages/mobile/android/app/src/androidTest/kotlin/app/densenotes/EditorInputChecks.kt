@@ -37,12 +37,12 @@ internal fun Window.checkCaptureBlocked(expected: Boolean) {
 
 // Use an actual window and Android's normal views without touching MainActivity
 // or any user data. The empty activity is declared in the debug variant only.
-internal fun Instrumentation.withEditorWindow(block: (Activity) -> Unit) {
+internal fun <T> Instrumentation.withEditorWindow(block: (Activity) -> T): T {
     val intent = Intent(targetContext, Activity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     val host = startActivitySync(intent)
     try {
         await("editor window focus") { host.hasWindowFocus() }
-        block(host)
+        return block(host)
     } finally {
         ui { host.finish() }
         waitForIdleSync()

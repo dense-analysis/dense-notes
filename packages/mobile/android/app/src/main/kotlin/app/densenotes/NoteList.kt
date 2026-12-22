@@ -114,20 +114,14 @@ internal class NoteRow(context: Context) : LinearLayout(context) {
     }
 }
 
-// The mobile Standard Notes layout uses one pane at a time and a floating add button.
-internal class NoteList(private val host: MainActivity) : FrameLayout(host) {
-    private val client = host.client
-    private var filter = "All notes"
-    private var version = -1L
-    private val title = host.label(filter, 22, bold = true).lines()
-    private val status = host.label("", 12, neutral).lines()
-    private val search = host.field("", "Search notes")
+// The note list and share destination picker use the same search and rows.
+internal class NoteSearch(
+    host: Context, private val load: (String) -> String, bottomInset: Int = 0, open: (JSONObject) -> Unit
+) : LinearLayout(host) {
+    val search = host.field("", "Search notes")
     private val empty = host.label("", 16, neutral)
-    private val plus = host.icon(R.drawable.ic_add, host.getString(R.string.new_note), ::addNote)
     private var rows = JSONArray()
 
-    private val pane = host.column()
-    private var navigation: Navigation? = null
     private val adapter = object : BaseAdapter() {
         override fun getCount() = rows.length()
         override fun getItem(position: Int) = rows.getJSONObject(position)
@@ -137,28 +131,15 @@ internal class NoteList(private val host: MainActivity) : FrameLayout(host) {
     }
 
     private val list = ListView(host).apply {
-        adapter = this@NoteList.adapter
+        adapter = this@NoteSearch.adapter
         emptyView = empty
         clipToPadding = false
-        setPadding(0, 0, 0, host.dp(90))
-        setOnItemClickListener { _, _, index, _ -> host.show(Editor(host, rows.getJSONObject(index))) }
+        setPadding(0, 0, 0, host.dp(bottomInset))
+        setOnItemClickListener { _, _, index, _ -> open(rows.getJSONObject(index)) }
     }
 
     init {
-        val heading = host.column().apply {
-            minimumHeight = host.dp(48)
-            gravity = Gravity.CENTER_VERTICAL
-            addView(title)
-            addView(status)
-            setOnClickListener { chooseView() }
-        }
-        val bar = host.actionRow().apply {
-            pad(4, 8)
-            addView(host.icon(R.drawable.ic_menu_open, "Views and tags", ::chooseView))
-            fill(heading)
-            addView(host.icon(R.drawable.ic_sync, "Sync now", ::syncNow))
-            addView(host.icon(R.drawable.ic_settings, "Settings", ::preferences))
-        }
+        orientation = VERTICAL
         val clear = host.icon(R.drawable.ic_close, "Clear search") { search.text.clear() }
         clear.visibility = GONE
         search.apply {
@@ -181,13 +162,58 @@ internal class NoteList(private val host: MainActivity) : FrameLayout(host) {
             fill(search)
             addView(clear)
         }
+        addView(searchBar, LinearLayout.LayoutParams(-1, host.dp(48)).apply {
+            setMargins(host.dp(16), 0, host.dp(16), host.dp(12))
+        })
+        divider()
+        fill(FrameLayout(host).apply { addView(list); addView(empty.apply { gravity = Gravity.CENTER }) })
+    }
+
+    fun reset() {
+        search.clearFocus()
+        if (search.text.isEmpty()) {
+            reload()
+            list.setSelection(0)
+        } else search.text.clear()
+    }
+
+    fun reload() {
+        rows = JSONArray(load(search.text.toString()))
+        empty.text = if (search.text.isNotEmpty()) "No matching notes" else "No notes here"
+        adapter.notifyDataSetChanged()
+    }
+}
+
+// The mobile Standard Notes layout uses one pane at a time and a floating add button.
+internal class NoteList(private val host: MainActivity) : FrameLayout(host) {
+    private val client = host.client
+    private var filter = "All notes"
+    private var version = -1L
+    private val title = host.label(filter, 22, bold = true).lines()
+    private val status = host.label("", 12, neutral).lines()
+    private val plus = host.icon(R.drawable.ic_add, host.getString(R.string.new_note), ::addNote)
+    private val pane = host.column()
+    private var navigation: Navigation? = null
+    private val results = NoteSearch(host, { client.list(filter, it) }, 90) { host.show(Editor(host, it)) }
+
+    init {
+        val heading = host.column().apply {
+            minimumHeight = host.dp(48)
+            gravity = Gravity.CENTER_VERTICAL
+            addView(title)
+            addView(status)
+            setOnClickListener { chooseView() }
+        }
+        val bar = host.actionRow().apply {
+            pad(4, 8)
+            addView(host.icon(R.drawable.ic_menu_open, "Views and tags", ::chooseView))
+            fill(heading)
+            addView(host.icon(R.drawable.ic_sync, "Sync now", ::syncNow))
+            addView(host.icon(R.drawable.ic_settings, "Settings", ::preferences))
+        }
         addView(pane.apply {
             addView(bar)
-            addView(searchBar, LinearLayout.LayoutParams(-1, host.dp(48)).apply {
-                setMargins(host.dp(16), 0, host.dp(16), host.dp(12))
-            })
-            divider()
-            fill(FrameLayout(host).apply { addView(list); addView(empty.apply { gravity = Gravity.CENTER }) })
+            fill(results)
         })
         plus.apply {
             background = host.rounded(blue, 30)
@@ -214,7 +240,7 @@ internal class NoteList(private val host: MainActivity) : FrameLayout(host) {
     private fun chooseView() {
         if (navigation != null) return
         host.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(windowToken, 0)
-        search.clearFocus()
+        results.search.clearFocus()
         val panel = Navigation(host, filter, JSONObject(client.counts()), ::select,
             ::closeNavigation, ::preferences, ::syncNow)
         pane.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
@@ -244,18 +270,14 @@ internal class NoteList(private val host: MainActivity) : FrameLayout(host) {
         filter = view
         title.text = view
         plus.visibility = if (view == "Trash" || view == "Archived") GONE else VISIBLE
-        search.clearFocus()
-        if (search.text.isEmpty()) {
-            reload()
-            list.setSelection(0)
-        } else search.text.clear()
+        results.reset()
     }
 
     // Back stops at All notes. Home remains the explicit way to leave the app.
     fun goBack() {
         when {
             navigation != null -> closeNavigation()
-            search.text.isNotEmpty() -> search.text.clear()
+            results.search.text.isNotEmpty() -> results.search.text.clear()
             filter != "All notes" -> select("All notes")
         }
     }
@@ -266,19 +288,13 @@ internal class NoteList(private val host: MainActivity) : FrameLayout(host) {
         host.show(Editor(host, note))
     }
 
-    private fun reload() {
-        rows = JSONArray(client.list(filter, search.text.toString()))
-        empty.text = if (search.text.isNotEmpty()) "No matching notes" else "No notes here"
-        adapter.notifyDataSetChanged()
-    }
-
     fun refresh(info: JSONObject) {
         val git = info.optString("Git")
         status.text = if (git == "Off" || git.isBlank()) "On this device" else "Git · $git"
         val current = info.getLong("Version")
         if (current != version) {
             version = current
-            reload()
+            results.reload()
             navigation?.refresh(JSONObject(client.counts()))
         }
     }

@@ -50,6 +50,7 @@ class MainActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
     private var resumed = false
     private var pendingShare: Intent? = null
+    private var shareOrigin: View? = null
     private var pendingPick: Pair<Int, Intent>? = null
 
     override fun onCreate(state: Bundle?) {
@@ -82,9 +83,9 @@ class MainActivity : Activity() {
             onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, ::goBack)
         }
 
-        if (state == null || state.getBoolean("pendingShare")) {
-            pendingShare = intent.takeIf { it.action == Intent.ACTION_SEND }
-        }
+        val fresh = state == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0
+        pendingShare = lastNonConfigurationInstance as? Intent
+            ?: intent.takeIf { (fresh || state?.getBoolean("pendingShare") == true) && it.isShare() }
         prompt(state)
     }
 
@@ -160,14 +161,18 @@ class MainActivity : Activity() {
         pendingPick?.let { (code, data) -> deliverPick(code, data) }
         pendingPick = null
         pendingShare?.let(::receive)
-        pendingShare = null
         if (resumed) handler.post(poll)
     }
 
     internal fun show(view: View) {
-        getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(root.windowToken, 0)
-        (page as? Preferences)?.discard()
+        ((shareOrigin ?: page) as? Preferences)?.discard()
+        shareOrigin = null
         historyEditor = if (view is VersionPicker) page as? Editor else null
+        display(view)
+    }
+
+    private fun display(view: View) {
+        getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(root.windowToken, 0)
         root.removeAllViews()
         root.addView(view)
         refresh()
@@ -175,6 +180,7 @@ class MainActivity : Activity() {
 
     internal fun goBack() {
         when (val current = page) {
+            is ImageSharePicker -> cancelShare()
             is VersionPicker -> current.goBack()
             is Editor -> if (current.flush()) show(list)
             is Preferences -> show(list)
@@ -241,16 +247,21 @@ class MainActivity : Activity() {
         // A replacement activity waits on the same worker. Let an already
         // submitted unlock finish and save its Keystore entry across rotation.
         (page as? Unlock)?.clearSecrets(discardPending = !isChangingConfigurations)
-        if (isFinishing) (page as? Preferences)?.discard()
+        if (isFinishing) ((shareOrigin ?: page) as? Preferences)?.discard()
         if (::client.isInitialized) opener.execute { client.close() }
         super.onDestroy()
     }
 
+    // A share delivered to a running activity can differ from the launch
+    // intent. Keep it in memory across recreation, never in the state Bundle.
+    override fun onRetainNonConfigurationInstance(): Any? = pendingShare
+
     override fun onSaveInstanceState(out: Bundle) {
-        out.putBoolean("pendingShare", pendingShare != null)
-        (page as? Preferences)?.let { out.putString("settings", it.draft().toString()) }
+        out.putBoolean("pendingShare", pendingShare === intent)
+        val current = shareOrigin ?: page
+        (current as? Preferences)?.let { out.putString("settings", it.draft().toString()) }
         // Save the original navigation position, never a preview snapshot.
-        (historyEditor ?: page as? Editor)?.saveState(out)
+        (historyEditor ?: current as? Editor)?.saveState(out)
         super.onSaveInstanceState(out)
     }
 
@@ -303,12 +314,33 @@ class MainActivity : Activity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (!intent.isShare()) return
         if (::client.isInitialized) receive(intent)
-        else if (intent.action == Intent.ACTION_SEND) pendingShare = intent
+        else pendingShare = intent
     }
 
+    private fun Intent.isShare() = action == Intent.ACTION_SEND || action == Intent.ACTION_SEND_MULTIPLE
+
     private fun receive(intent: Intent) {
-        if (intent.action != Intent.ACTION_SEND || (page as? Editor)?.flush() == false) return
+        cancelShare()
+        if ((page as? Editor)?.flush() == false) return
+        if (intent.type?.startsWith("image/") == true) {
+            val uris = intent.sharedImages()
+            if (uris.isEmpty()) {
+                message("Cannot read this share. Share the image file again.")
+                return
+            }
+            pendingShare = intent
+            shareOrigin = page
+            display(ImageSharePicker(this, client, uris, ::cancelShare) { note, paths ->
+                pendingShare = null
+                val editor = Editor(this, note)
+                editor.appendImages(paths)
+                show(editor)
+            })
+            return
+        }
+        if (intent.action != Intent.ACTION_SEND) return
         val plain = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString().orEmpty()
         val html = intent.getStringExtra(Intent.EXTRA_HTML_TEXT) ?: if (intent.type == "text/html") plain else ""
         val text = Mobile.paste(plain, html)
@@ -320,5 +352,12 @@ class MainActivity : Activity() {
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Add note") { _, _ -> show(Editor(this, note)) }
             .privateDialog().show()
+    }
+
+    private fun cancelShare() {
+        pendingShare = null
+        val previous = shareOrigin ?: return
+        shareOrigin = null
+        display(previous)
     }
 }
