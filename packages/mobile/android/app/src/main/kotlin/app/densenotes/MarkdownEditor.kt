@@ -32,6 +32,8 @@ internal class MarkdownEditor(
     private var remembered = 0
     private var activeStart = 0
     private var activeEnd = 0
+    private var selecting = false
+    private var selectionStarted = false
     private var backspaceLimit = 0
     private var deferredBlockBreak = false
     private val keyboard = context.getSystemService(InputMethodManager::class.java)
@@ -138,7 +140,41 @@ internal class MarkdownEditor(
 
     val noteText get() = source
 
-    fun selectWord() = active?.selectWord()
+    fun selectWord() {
+        val field = active ?: return
+        expandSelection(field)
+        field.selectWord()
+    }
+
+    // Android's selection handles are confined to a single EditText.
+    // Give the handles the whole document while dragging.
+    fun expandSelection(field: MarkdownInput, handles: Boolean = false) {
+        if (field !== active || markdown || selecting || tableCell != null || deferredBlockBreak ||
+            !field.isAttachedToWindow || activeStart == 0 && activeEnd == source.length) return
+        val from = activeStart + field.sourceOffset(field.selectionStart)
+        val to = activeStart + field.sourceOffset(field.selectionEnd)
+        // A native word selection can still deliver a delayed result at
+        // the old block offsets. Leave it attached to the retired field.
+        display(to.coerceAtMost(source.length), reuse = field.takeUnless { handles }, selection = true)
+        val target = active ?: return
+        if (handles) target.afterLayout {
+            if (target === active && selecting && target.isFocused && !target.hasSelection())
+                target.showSelection(target.visibleOffset(from), target.visibleOffset(to))
+        }
+    }
+
+    fun selectionChanged(field: MarkdownInput) {
+        if (field !== active || !selecting) return
+        if (field.hasSelection()) {
+            selectionStarted = true
+        } else if (selectionStarted) {
+            // The selection may be moving or the IME may be replacing it.
+            // Wait for the final caret and the text watcher's source update.
+            field.post {
+                if (field === active && selecting && !field.hasSelection()) display(caret, reuse = field)
+            }
+        }
+    }
 
     // The note menu also works before any block has been tapped. Let
     // the popup close and the focused field lay out before showing handles.
@@ -166,7 +202,7 @@ internal class MarkdownEditor(
 
     override fun dispatchDraw(canvas: Canvas) {
         super.dispatchDraw(canvas)
-        if (active?.selectedNote != null) canvas.drawColor(0x33086dd6)
+        if (!selecting && active?.selectedNote != null) canvas.drawColor(0x33086dd6)
         insertionLine?.toFloat()?.let { canvas.drawLine(0f, it, width.toFloat(), it, insertionPaint) }
     }
 
@@ -260,13 +296,15 @@ internal class MarkdownEditor(
     }
 
     private fun display(cursor: Int? = null, append: Boolean = false, target: Cell? = null,
-                        reuse: MarkdownInput? = null) {
+                        reuse: MarkdownInput? = null, selection: Boolean = false) {
         // Build beside the old blocks. Splitting or joining lines moves
         // the same focused field. When a different field is needed
         // (e.g. Tab in a table), hand it focus *before* detaching the old
         // one so the input method never sees a window without an editor.
         val oldCount = childCount
         val previous = active
+        selecting = selection
+        selectionStarted = false
         render(cursor, append, target, reuse)
         if (previous !== active) previous?.document = null
         if (cursor != null || append) active?.let { focus(it, previous != null && previous !== it) }
@@ -282,7 +320,7 @@ internal class MarkdownEditor(
         formatting.normal()
         insertionLine = null
         dropPoints.clear()
-        val blocks = if (markdown || source.isBlank()) JSONArray() else JSONArray(Mobile.parse(source))
+        val blocks = if (markdown || selecting || source.isBlank()) JSONArray() else JSONArray(Mobile.parse(source))
         // The formatted view already has a tappable margin for adding a
         // paragraph. Leave scroll room when a field replaces that space.
         setPadding(0, context.dp(12), 0, context.dp(if (append || blocks.length() == 0) 80 else 12))
@@ -464,7 +502,7 @@ internal class MarkdownEditor(
             showTaskCompletion(false)
             listPrefix = block?.let { entry -> { source.substring(entry.getInt("Start"), activeStart) } }
             bind(source.substring(start, end), (cursor ?: remembered) - start, !markdown && !literal,
-                headings = block == null) { raw ->
+                headings = block == null && !selecting, selection = selecting) { raw ->
                 if (active === this) {
                     val left = if (raw.isEmpty()) "" else if (needsSpace) " " else separator
                     if (needsSpace) activeStart = start + left.length
@@ -566,7 +604,7 @@ internal class MarkdownEditor(
         val start = result.getInt("Start")
         val end = result.getInt("End")
         update(text)
-        display(start, reuse = field)
+        display(start, reuse = field, selection = selecting && start != end)
         active?.let {
             if (tableCell == null) it.setSelection(it.visibleOffset(start - activeStart), it.visibleOffset(end - activeStart))
         }

@@ -24,8 +24,7 @@ internal fun Instrumentation.selectAllChecks() = withEditorWindow { host ->
     fun first() = page.tree().filterIsInstance<TextView>().first { it.text.toString() == "First" }
     fun copyReady() = menu?.menu?.findItem(android.R.id.copy)?.isVisible == true
 
-    // Selecting one word already covers the entire active field. Android
-    // normally removes Select all here, even with more paragraphs below.
+    // Selecting one word already covers the entire first paragraph.
     await("one-word block") { first().isLaidOut }
     longPress(ui { first() }, 2)
     await("visible Select all action") {
@@ -40,11 +39,40 @@ internal fun Instrumentation.selectAllChecks() = withEditorWindow { host ->
     ui {
         val html = field().selectedClip()!!.getItemAt(0).htmlText.orEmpty()
         check("<strong>First</strong>" in html && "checkbox" in html && "<h2>Last</h2>" in html)
+        check(field().selectionStart == 0 && field().selectionEnd == field().length())
+        check(field().text.endsWith("Last"))
         field().setSelection(1, 4)
         check(field().selectedNote == null)
         page.finishBlock()
     }
     await("selection closed") { menu == null && first().isLaidOut }
+
+    // Open selection handles in an already focused checklist label. Both
+    // endpoints must be free to move into other rows and surrounding prose.
+    val mixed = "Before\n\n- [x] **Tea** and milk\n- [ ] Bread\n\nAfter"
+    ui { page.replace(mixed, mixed.indexOf("Tea")) }
+    await("focused task") { field().text.toString() == "Tea and milk" && field().isLaidOut && field().isFocused }
+    longPress(ui { field() }, 2)
+    await("list selection in the whole note") { field().text.startsWith("Before") && field().text.endsWith("After") }
+    await("range in the list label") { field().hasSelection() }
+    await("copy action in the list", ::copyReady)
+    ui {
+        val input = field()
+        val visible = input.text
+        check(visible.substring(input.selectionStart, input.selectionEnd) == "Tea")
+        check(visible.getSpans(0, visible.length, BlockMarker::class.java).size == 2)
+        input.setSelection(visible.indexOf("Bread") + 5, 2)
+        val html = input.selectedClip()!!.getItemAt(0).htmlText.orEmpty()
+        check("fore" in html && "checkbox" in html && "<strong>Tea</strong>" in html && "Bread" in html)
+        check(input.onTextContextMenuItem(android.R.id.selectAll))
+        check(input.selectedNote == mixed)
+        input.setSelection(visible.indexOf("and"), visible.indexOf("After") + 2)
+        check(input.selectedNote == null && input.copySelection(true) { true })
+        check(page.noteText == "Before\n\n- [x] **Tea** ter") { page.noteText }
+    }
+    await("task after cross-block cut") { field().text.toString() == "Tea ter" && !field().hasSelection() }
+    ui { page.replace(note) }
+    await("restored note") { menu == null && first().isLaidOut }
 
     // The persistent note action can start a selection without prior focus.
     ui { page.selectAll() }

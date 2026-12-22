@@ -79,9 +79,9 @@ Click or tap a different block to finish editing the previous one. On
 desktop press Escape to finish and move to the end of the note. On
 Android dismiss the keyboard.
 
-Choose **Markdown** to edit the whole file as source. Use it to select
-text across blocks. Choose **Formatted** to return. Both modes save the
-same Markdown. Opening a different note starts in formatted mode.
+Choose **Markdown** to edit the whole file as source. Choose **Formatted**
+to return. Both modes save the same Markdown. Opening a different note
+starts in formatted mode.
 You can scroll past the last line to leave room for the cursor above
 the bottom edge. The extra space adds no text to your note.
 
@@ -269,10 +269,10 @@ as a link using its description unless it is a local Dense Notes image.
 Drag over text on desktop, or hold Shift and click or use the arrow
 keys to extend the selection. On Android, press and hold a word, then
 adjust the selection handles. Delete, cut or type over selected text.
-Android handles work within one block or cell. To select the entire
-note body, use **… → Select all** or **Select all** on the text menu.
-The note menu works even before you place the cursor. Use **Markdown**
-to select a range across several paragraphs on Android.
+Drag a handle across list items and paragraphs in either direction.
+A selection started inside a table cell stays in that cell. To select
+the entire note body, use **… → Select all** or **Select all** on the
+text menu. The note menu works even before you place the cursor.
 
 **Formatted** copies HTML for rich text destinations, including emphasis,
 lists and tables. A selection containing a diagram embeds its drawing in

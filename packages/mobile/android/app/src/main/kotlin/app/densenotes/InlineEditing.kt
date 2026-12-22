@@ -1,13 +1,33 @@
 package app.densenotes
 
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.graphics.Typeface
 import android.text.Editable
 import android.text.Spanned
 import android.text.TextUtils
 import android.text.TextWatcher
 import android.text.style.CharacterStyle
+import android.text.style.RelativeSizeSpan
+import android.text.style.ReplacementSpan
+import android.text.style.StrikethroughSpan
+import android.text.style.StyleSpan
 import mobile.Mobile
+import org.json.JSONArray
 import org.json.JSONObject
+import kotlin.math.ceil
+
+// Keep markers atomic for Android's drag handles. Their original characters
+// are still present for source offsets, copy, cut and replacement.
+internal class BlockMarker(
+    val kind: String, private val label: String, private val indent: Int
+) : ReplacementSpan() {
+    override fun getSize(paint: Paint, text: CharSequence, start: Int, end: Int, fm: Paint.FontMetricsInt?) =
+        indent + ceil(paint.measureText(label)).toInt()
+
+    override fun draw(canvas: Canvas, text: CharSequence, start: Int, end: Int, x: Float, top: Int, y: Int,
+                      bottom: Int, paint: Paint) = canvas.drawText(label, x + indent, y.toFloat(), paint)
+}
 
 // Edit the visible text in place. Go owns the Markdown, including delimiters
 // hidden between runs. Keep the same Editable and the IME's composing spans.
@@ -37,6 +57,40 @@ internal class InlineEditing(
         styles.forEach(field.text::removeSpan)
     }
 
+    // During a cross-block selection the native field replaces the rows.
+    // Parse the visible text so offsets already exclude inline delimiters.
+    fun styleBlocks() {
+        val text = field.text
+        val blocks = JSONArray(Mobile.parse(text.toString()))
+        for (i in 0 until blocks.length()) {
+            val block = blocks.getJSONObject(i)
+            val start = block.getInt("Start")
+            val label = start + block.getInt("Prefix")
+            val end = block.getInt("End")
+            fun span(style: CharacterStyle, from: Int = label, to: Int = end) {
+                if (from >= to) return
+                styles.add(style)
+                text.setSpan(style, from, to, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            val kind = block.getString("Kind")
+            val marker = when (kind) {
+                "task" -> if (block.getBoolean("Checked")) {
+                    span(StrikethroughSpan())
+                    "☑  "
+                } else "☐  "
+                "item" -> block.getString("Marker") + "  "
+                "heading" -> {
+                    span(StyleSpan(Typeface.BOLD))
+                    span(RelativeSizeSpan((29 - 3 * block.getInt("Level")).coerceAtLeast(17) / 17f))
+                    ""
+                }
+                else -> continue
+            }
+            val indent = field.context.dp(block.getInt("Depth").coerceIn(0, 8) * 16)
+            span(BlockMarker(kind, marker, indent), start, label)
+        }
+    }
+
     fun sourceOffset(offset: Int) = if (projected) Mobile.inlineOffset(source, (offset + prefix).toLong(), true).toInt()
         else offset.coerceIn(0, source.length)
 
@@ -46,7 +100,13 @@ internal class InlineEditing(
 
     fun selection(from: Int, to: Int): String {
         if (from == 0 && to == field.length()) return source
-        return Mobile.inlineSelection(source, (from + prefix).toLong(), (to + prefix).toLong())
+        // Copying a complete label should still include its checkbox,
+        // bullet or heading after the field expands to the whole note.
+        val text = field.text
+        val marker = text.getSpans(from, from, BlockMarker::class.java).firstOrNull()
+        val start = if (marker != null && text.getSpanEnd(marker) == from &&
+            (to == text.length || text[to] == '\n')) text.getSpanStart(marker) else from
+        return Mobile.inlineSelection(source, (start + prefix).toLong(), (to + prefix).toLong())
     }
 
     override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}

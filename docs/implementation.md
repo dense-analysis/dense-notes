@@ -287,8 +287,14 @@ we build a visual diagram editor in the future.
 The desktop [selection](../cmd/dense-notes/selection.go) stores cross-block
 endpoints in Markdown bytes. Dragging uses rendered glyph positions.
 The selected blocks stay in place until a replacement needs the native
-text entry. Android uses native selection handles in the active field
-and UTF-16 offsets through the Go bridge.
+text entry. On Android, long pressing a label or selecting all expands
+the active field to hold the note. Native handles can then move between
+rows. When the word was already in an editable block, a fresh field keeps
+delayed text classification results in the old block. Spans draw list
+markers as single units and preserve the original characters for edits.
+The Go bridge maps visible UTF-16 offsets back to the source. Collapsing
+the selection restores the individual blocks and their native checkboxes.
+Table cells keep their own inputs.
 
 [Copy conversion](../packages/markdown/copy.go) balances partial inline
 styles, renders safe HTML and embeds local Mermaid drawings in mixed

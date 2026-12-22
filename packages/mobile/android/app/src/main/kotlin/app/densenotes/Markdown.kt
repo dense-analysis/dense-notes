@@ -67,7 +67,8 @@ internal class MarkdownInput(context: Context) : EditText(context, null, 0, R.st
     var pasting = false
         private set
 
-    fun bind(value: String, cursor: Int, formatted: Boolean, headings: Boolean = false, changed: (String) -> Unit) {
+    fun bind(value: String, cursor: Int, formatted: Boolean, headings: Boolean = false,
+             selection: Boolean = false, changed: (String) -> Unit) {
         // A list split reuses this field and even the same Editable, so a
         // keyboard can continue typing in one batch. Retire the previous
         // block's spans and change callback before projecting the next.
@@ -78,6 +79,7 @@ internal class MarkdownInput(context: Context) : EditText(context, null, 0, R.st
         clearComposingText()
         if (formatted) {
             rich = InlineEditing(this, value, cursor.coerceIn(0, value.length), headings, changed)
+            if (selection) rich?.styleBlocks()
         } else {
             text.replace(0, length(), value)
             setSelection(cursor.coerceIn(0, value.length))
@@ -107,6 +109,7 @@ internal class MarkdownInput(context: Context) : EditText(context, null, 0, R.st
     override fun onSelectionChanged(selStart: Int, selEnd: Int) {
         super.onSelectionChanged(selStart, selEnd)
         if (selectedNote != null && (selStart != 0 || selEnd != length())) selectedNote = null
+        document?.selectionChanged(this)
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
@@ -206,6 +209,13 @@ internal class MarkdownInput(context: Context) : EditText(context, null, 0, R.st
         }
 
         override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
+            // Wait until Android has finished selecting a word in the
+            // focused block. Its asynchronous selection result still
+            // uses offsets local to that block.
+            post {
+                if (hasSelection() && isFocused && selectedNote == null)
+                    document?.expandSelection(this@MarkdownInput, handles = true)
+            }
             if (length() == 0 && selectedNote != null) {
                 // An empty paragraph or cell has no characters for native
                 // handles. Still offer the normal whole-note operations.
@@ -285,7 +295,7 @@ internal class MarkdownInput(context: Context) : EditText(context, null, 0, R.st
         }
     }
 
-    private fun showSelection(from: Int, to: Int) {
+    fun showSelection(from: Int, to: Int) {
         val args = Bundle().apply {
             putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, from)
             putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, to)
@@ -297,6 +307,7 @@ internal class MarkdownInput(context: Context) : EditText(context, null, 0, R.st
         val page = document ?: return false
         if (page.noteText.isEmpty()) return false
         clearComposingText()
+        page.expandSelection(this)
         if (length() > 0 && isAttachedToWindow && (showHandles || !hasSelection())) {
             // Android only opens a new floating menu when the range changes.
             if (selectionStart == 0 && selectionEnd == length()) setSelection(0)
@@ -336,7 +347,8 @@ internal class MarkdownInput(context: Context) : EditText(context, null, 0, R.st
             }
             val html = if (source != null) Mobile.copyHTML(source)
                 else "<pre><code>" + TextUtils.htmlEncode(visible) + "</code></pre>"
-            val plain = if (note == null) visible else Html.fromHtml(html, Html.FROM_HTML_MODE_COMPACT)
+            val plain = if (note == null && text.getSpans(from, to, BlockMarker::class.java).isEmpty()) visible
+                else Html.fromHtml(html, Html.FROM_HTML_MODE_COMPACT)
                 .toString().trimEnd('\n')
             ClipData.newHtmlText(label, plain, html)
         }
