@@ -17,7 +17,7 @@ if [[ ! $run =~ ^[1-9][0-9]{0,9}$ ]] || (( run > 2099999997 )); then
     exit 1
 fi
 
-# Local builds already use build 3. A rerun of the same release keeps its ID.
+# Build 3 preceded the first release. A rerun of the same release keeps its ID.
 build=$((run + 3))
 # The short version in a Mac bundle must contain only three numeric parts.
 short=${version%%-*}

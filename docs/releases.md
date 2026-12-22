@@ -1,14 +1,17 @@
 # Versioned releases
 
-**1.0.0** is the first official Dense Notes version. Local Android and
-macOS packages use build 3. Install the Android update over build 2 with
-the same application ID and signing key to keep the existing notebook.
-We verified the debug APK signing certificates and upgraded from build
-2 to build 3 on an Android 9 emulator. App data survived the update.
-`bash packaging/check-release.sh` verified version 1.0.0 and build 4
-for the first possible workflow run in a temporary directory.
+**1.1.0** adds list indentation controls and a way to clear checked tasks.
+In formatted mode, Enter keeps an empty first item and starts the next.
+Android users can keep the keyboard open while deleting across lines.
+Screenshots and screen recordings are allowed by default. Android and
+Windows users can turn on capture blocking in Settings.
 
-Pushing a new tag such as `v1.0.0` or `1.0.0` starts the
+Local Android and macOS packages use build 4. To keep the notebook on
+Android, install the update over the existing app with the same application
+ID and signing key. Tagged builds follow the
+[release build sequence](#publish-and-recover).
+
+Pushing a new tag such as `1.1.0` or `v1.1.0` starts the
 [Release workflow](../.github/workflows/release.yml) on GitHub. A tag
 such as `v1.2.3-rc.1` produces a prerelease. Use three numeric components
 with no leading zeros and an optional prerelease suffix. Build metadata
@@ -105,6 +108,13 @@ notice, Android version name and numeric Mac version. The Android version
 code and Mac build number start at 4 and use the workflow run number
 plus three. Rerunning the same workflow run keeps the number. Preserve this
 sequence when migrating the workflow or repository.
+
+We verified the first official version, 1.0.0, on an Android 9 emulator.
+The debug signing certificates matched and app data survived the local
+upgrade from build 2 to build 3. For 1.1.0, `bash packaging/check-release.sh`
+checked the local versions and simulated the first two release runs in a
+temporary directory. It verified build 4 for `v1.0.0` and build 5 for
+`1.1.0`. The script does not publish a tag or release.
 
 The publishing job alone has write access to repository contents. It checks
 for five nonempty downloads, generates checksums and verifies that the tag

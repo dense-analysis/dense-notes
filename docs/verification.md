@@ -4,6 +4,46 @@ This page records which checks ran for each Dense Notes build and how
 to repeat the checks. See [Build Dense Notes](build.md) for the required
 tools and [How Dense Notes works](implementation.md) for the source history.
 
+## Version 1.1.0
+
+On December 22, 2026 we tested Enter after a bare marker, a marker with
+a trailing space and a checked or unchecked task. The first row stayed
+empty, the cursor moved to the next row and a further Enter left the
+list. The tests also cover typing into a bare first row, nested lists,
+numbering, CRLF and the existing Markdown source behavior.
+
+We checked [screen capture](writing.md#screenshots-and-screen-recordings)
+with missing settings, older settings, a rejected save and a restart.
+Desktop tests used a simulated Windows control to check cancel, save,
+the warning before revealing notes and failures to change protection.
+
+`make test` passed, including offline reopen, conflict preservation, ZIP
+import and export, Markdown and Git over SSH. The Linux AppImage passed
+`make wayland-check`. The Linux client on Weston and the Windows build
+under Wine both synced temporary notebooks over SSH. We checked both
+architectures, resources and ad hoc signatures in the macOS bundle. We
+could not test native Windows capture or run the app on macOS here.
+
+The Android debug and test APKs built and lint passed. On an Android 9
+emulator we upgraded from local build 3 to 4. The signing certificates
+matched and a local Trash setting survived. See the
+[release checks](releases.md#publish-and-recover) for tagged build numbers.
+
+The first Android instrumentation run timed out waiting for the native
+selection menu in Markdown mode. A full rerun with the same APKs passed,
+including selection handles, repeated keyboard input on empty markers,
+dialog capture flags, offline reopen and the temporary SSH sync test.
+In the installed app we typed `*` and tapped the on-screen Enter key.
+Two bullets appeared. The keyboard stayed open and the next letter went
+into the second row.
+
+We used Android's screenshot and screen recording tools with a temporary
+notebook. The note list was visible by default. Leaving Settings without
+saving kept capture available. After saving with blocking enabled,
+Android returned no screenshot and all recorded frames hid the app.
+The protected window flag survived a restart. Clearing the checkbox and
+saving restored screenshots, including an open note after another restart.
+
 ## List controls and Android selection
 
 On December 22, 2026 we tested the [list controls](writing.md#make-a-checklist)
