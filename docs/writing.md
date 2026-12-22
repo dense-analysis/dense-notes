@@ -130,10 +130,12 @@ Choose **Checklist** on a blank line and type a task. Ticking the checkbox
 crosses out the task, even while you edit it. Untick it to clear the strike.
 Any text you crossed out yourself with `~~` stays crossed out.
 
-Press Enter to start the next task unchecked. The previous task keeps its
-checkmark. Press Enter on an empty item to leave the list. Bulleted and
-numbered lists also continue on Enter. On Android the keyboard stays
-open so you can keep typing.
+Press Enter to continue a bulleted list, numbered list or checklist.
+The next task starts unchecked. The previous task keeps its checkmark.
+In the formatted editor, typing just `*`, `-`, `1.` or `- [ ]` and pressing
+Enter keeps the first item empty and puts the cursor in the second.
+Press Enter on a later empty item to leave the list. On Android the
+keyboard stays open so you can keep typing.
 
 To make tasks from existing text, select the lines and choose **Checklist**.
 Click or tap a checkbox to mark the task complete. The ring in the note

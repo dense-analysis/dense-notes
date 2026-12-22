@@ -192,7 +192,7 @@ func (d *document) mount(text string, pos int, blocks []markdown.Block) {
 			placeholder = "Heading"
 		}
 	}
-	d.showTools(value)
+	d.showTools()
 	d.inline = nil
 	if !d.literal {
 		d.inline = markdown.Inline(value)
@@ -429,11 +429,6 @@ func (d *document) changed(value string) {
 		d.place(d.from+edit.End, false)
 		return
 	}
-	if d.marker == nil && d.listBar.Visible() {
-		// An empty bullet has no rendered label. Erasing its marker
-		// can leave the list without switching the active block.
-		d.showTools(edit.Text)
-	}
 	d.applyInline(edit)
 }
 
@@ -484,7 +479,10 @@ func (d *document) saveEntry(value string) {
 		return
 	}
 	text := d.ui.selected.Text
-	if d.marker != nil && d.marker.Kind == "task" && d.from == d.marker.Offset+2 && value != "" {
+	// A bare list marker is valid until the label gains its first letter.
+	// Leave the original Markdown untouched until that edit.
+	if value != "" && d.marker != nil && (d.marker.Kind == "item" || d.marker.Kind == "task") &&
+		text[d.from-1] != ' ' && text[d.from-1] != '\t' {
 		text = text[:d.from] + " " + text[d.from:]
 		d.from++
 		d.to++

@@ -198,7 +198,9 @@ func TestFormatUTF16(t *testing.T) {
 	}{
 		{"🍃 café", "bold", 7, 3, "🍃 **café**", 5, 9},
 		{"- [x] 🍃", "enter", 8, 8, "- [x] 🍃\n- [ ] ", 15, 15},
-		{"🍃\n- [ ] ", "enter", 9, 9, "🍃\n", 3, 3},
+		{"🍃\n- [ ] ", "enter", 9, 9, "🍃\n- [ ] \n- [ ] ", 16, 16},
+		{"🍃\n- [ ] ", "sourceEnter", 9, 9, "🍃\n", 3, 3},
+		{"🍃\n\n1.", "enter", 6, 6, "🍃\n\n1.\n2. ", 10, 10},
 	} {
 		var edit struct {
 			Text       string
@@ -211,6 +213,22 @@ func TestFormatUTF16(t *testing.T) {
 	}
 	if got := Toggle("🍃\n- [ ] Book", 6); got != "🍃\n- [x] Book" {
 		t.Errorf("toggle at UTF-16 position returned %q", got)
+	}
+}
+
+func TestEmptyListUTF16(t *testing.T) {
+	var blocks []struct {
+		Kind, Marker       string
+		Start, End, Prefix int
+	}
+	if err := json.Unmarshal([]byte(Parse("🍃\n\n9)\n10) ")), &blocks); err != nil || len(blocks) != 3 {
+		t.Fatal("missing empty list items", blocks, err)
+	}
+	if blocks[1].Kind != "item" || blocks[1].Marker != "9)" || blocks[1].Start != 4 ||
+		blocks[1].Prefix != 2 || blocks[1].End != 6 ||
+		blocks[2].Kind != "item" || blocks[2].Marker != "10)" || blocks[2].Start != 7 ||
+		blocks[2].Prefix != 4 || blocks[2].End != 11 {
+		t.Fatal("incorrect UTF-16 marker offsets", blocks)
 	}
 }
 

@@ -135,6 +135,34 @@ func TestNestingAfterQuoteAndEmptyMarker(t *testing.T) {
 	}
 }
 
+func TestEmptyListItemRanges(t *testing.T) {
+	for _, tc := range []struct {
+		prefix, line, suffix, marker string
+		depth                        int
+	}{
+		{"", "-", "\n- label", "•", 0},
+		{"- first\n", "- ", "\n  - sublist", "•", 0},
+		{"", "  + ", "\n  + label", "•", 0},
+		{"", "> *", "\n> * label", "•", 0},
+		{"🌿\r\n\r\n", "9. ", "\r\n10. label", "9.", 0},
+		{"9) label\n", "1)", "", "10)", 0},
+		{"- outer\n\n", "  - ", "", "•", 1},
+	} {
+		source := tc.prefix + tc.line + tc.suffix
+		blocks := Parse(source)
+		i := slices.IndexFunc(blocks, func(b Block) bool { return b.Start == len(tc.prefix) })
+		if i < 0 {
+			t.Errorf("missing marker for %q in %+v", source, blocks)
+			continue
+		}
+		b := blocks[i]
+		if b.Kind != "item" || b.Marker != tc.marker || b.Depth != tc.depth ||
+			b.Prefix != len(tc.line) || b.End != b.Start+b.Prefix || len(b.Runs) != 0 {
+			t.Errorf("empty item in %q got %+v", source, b)
+		}
+	}
+}
+
 func TestTableAndAlignment(t *testing.T) {
 	b := Parse("A|B|C\n---|:---:|---:\n**x**|y\\|z|~~0~~")[0]
 	if b.Kind != "table" || !slices.Equal(b.Align, []string{"left", "center", "right"}) || len(b.Rows) != 2 {

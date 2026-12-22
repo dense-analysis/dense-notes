@@ -21,8 +21,12 @@ func TestListEnter(t *testing.T) {
 		{"- first\n\n- ¦", "- first\n\n¦"},
 		{"- [x] done\n- [ ] ¦\nnext", "- [x] done\n\n¦\nnext"},
 		{"> - [x] done\n> - [ ] ¦", "> - [x] done\n>\n> ¦"},
-		{"- [ ]¦", "¦"},
-		{"> - [ ] ¦", "> ¦"},
+		{"- [ ]¦", "- [ ]\n- [ ] ¦"},
+		{"> - [ ] ¦", "> - [ ] \n> - [ ] ¦"},
+		{"- outer\n  - [X] ¦", "- outer\n  - [X] \n  - [ ] ¦"},
+		{"🍃\r\n\r\n1.¦", "🍃\r\n\r\n1. \r\n2. ¦"},
+		{"* ¦\n* existing", "* \n* ¦\n* existing"},
+		{"Title\n-¦", "Title\n-¦"},
 		{"ordinary text¦", "ordinary text¦"},
 		{"- [¦ ] write", "- [¦ ] write"},
 		{"~~~md\n- [x] code¦\n~~~", "~~~md\n- [x] code¦\n~~~"},
@@ -45,6 +49,31 @@ func TestListEnter(t *testing.T) {
 		blocks := Parse(edit.Text + "after")
 		if len(blocks) != 2 || blocks[1].Kind != "paragraph" && blocks[1].Kind != "quote" || joined(blocks[1].Runs) != "after" {
 			t.Errorf("new paragraph after list %q: %#v", edit.Text, blocks)
+		}
+	}
+}
+
+func TestEmptyFirstListEnter(t *testing.T) {
+	for _, tc := range []struct{ first, next string }{
+		{"-", "- "}, {"- ", "- "}, {"*", "* "}, {"* ", "* "},
+		{"+", "+ "}, {"+ ", "+ "}, {"1.", "2. "}, {"1. ", "2. "},
+		{"9)", "10) "}, {"9) ", "10) "}, {"- [ ] ", "- [ ] "},
+		{"* [x]", "* [ ] "}, {"2. [X] ", "3. [ ] "},
+	} {
+		first := tc.first
+		got := Format(first, len(first), len(first), "enter")
+		want := first + "\n" + tc.next
+		if got != (Edit{want, len(want), len(want)}) || len(Parse(got.Text)) != 2 {
+			t.Errorf("Enter after %q got %+v, want two items %q", first, got, want)
+			continue
+		}
+		exit := Format(got.Text, got.Start, got.End, "enter")
+		want = first + "\n\n"
+		if exit != (Edit{want, len(want), len(want)}) {
+			t.Errorf("second Enter after %q got %+v, want %q", first, exit, want)
+		}
+		if source := Format(first, len(first), len(first), "sourceEnter"); source != (Edit{}) {
+			t.Errorf("source Enter after %q got %+v, want an empty paragraph", first, source)
 		}
 	}
 }

@@ -62,9 +62,7 @@ func TestListToolsOnEmptyItems(t *testing.T) {
 		if !d.listBar.Visible() || d.clearChecked.Visible() {
 			t.Fatalf("wrong tools on empty item %q", marker)
 		}
-		for range marker {
-			ui.body.TypedKey(&fyne.KeyEvent{Name: fyne.KeyBackspace})
-		}
+		ui.body.TypedKey(&fyne.KeyEvent{Name: fyne.KeyBackspace})
 		if ui.selected.Text != "" || d.listBar.Visible() {
 			t.Fatalf("list tools remained after erasing %q", marker)
 		}

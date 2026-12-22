@@ -64,7 +64,7 @@ func (d *document) toolbar() fyne.CanvasObject {
 	return container.NewStack(d.formatBar, d.listBar, d.cellBar)
 }
 
-func (d *document) showTools(value string) {
+func (d *document) showTools() {
 	bar := d.formatBar
 	task := false
 	switch {
@@ -73,12 +73,6 @@ func (d *document) showTools(value string) {
 	case d.marker != nil && (d.marker.Kind == "task" || d.marker.Kind == "item"):
 		bar = d.listBar
 		task = d.marker.Kind == "task"
-	case !d.literal && d.marker == nil && value != "" && activePrefix.FindString(value) == value:
-		// Empty bullets and numbers have no rendered label yet.
-		if kind := markdown.ListAt(d.ui.selected.Text, d.from); kind != "" {
-			bar = d.listBar
-			task = kind == "checklist"
-		}
 	}
 	if task != d.clearChecked.Visible() {
 		if task {
@@ -139,6 +133,9 @@ func (d *document) format(action string) bool {
 		// backwards drag also selected text in an earlier list.
 		if d.span != nil && action != "clearChecked" {
 			a, b = d.span.bounds()
+		}
+		if d.source && action == "enter" {
+			action = "sourceEnter"
 		}
 		edit := markdown.Format(text, a, b, action)
 		if action == "enter" && edit.Text == text && d.inline != nil {

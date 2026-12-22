@@ -276,7 +276,14 @@ func (v *blockView) taskRow(block markdown.Block, label fyne.CanvasObject) fyne.
 }
 
 func (v *blockView) itemRow(block markdown.Block, label fyne.CanvasObject) fyne.CanvasObject {
-	row := container.NewBorder(nil, nil, container.NewVBox(widget.NewLabel(block.Marker)), nil, label)
+	var marker fyne.CanvasObject = widget.NewLabel(block.Marker)
+	if v.editor != nil && len(block.Runs) == 0 {
+		// The marker is the only visible target on an empty row.
+		area := &clickArea{content: marker, click: func(fyne.Position) { v.editor.edit(block.Start) }}
+		area.ExtendBaseWidget(area)
+		marker = area
+	}
+	row := container.NewBorder(nil, nil, container.NewVBox(marker), nil, label)
 	return inset(1, 3, 18*float32(block.Depth), 0, row)
 }
 

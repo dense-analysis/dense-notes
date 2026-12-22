@@ -30,8 +30,8 @@ func Format(source string, start, end int, action string) Edit {
 	}
 	e := Edit{source, start, end}
 	switch action {
-	case "enter":
-		return e.enter()
+	case "enter", "sourceEnter":
+		return e.enter(action == "enter")
 	case "backspace":
 		return e.backspace()
 	case "checklist", "bullet", "heading":
@@ -279,21 +279,27 @@ func blockMarker(source string, marker int, kind ast.NodeKind) ast.Node {
 	return item
 }
 
+// A change of marker starts a new Markdown list, even if the previous
+// row is part of the same visible sequence.
+func followsListItem(item ast.Node) bool {
+	prev := item.Parent().PreviousSibling()
+	return item.PreviousSibling() != nil ||
+		prev != nil && prev.Kind() == ast.KindList && !item.HasBlankPreviousLines()
+}
+
 // A blank separator keeps a new paragraph from becoming a lazy continuation
 // of the preceding item. Preserve surrounding quotes.
 func separator(source string, item ast.Node, indent string) string {
 	if item == nil || item.HasBlankPreviousLines() {
 		return ""
 	}
-	list := item.Parent()
-	prev := list.PreviousSibling()
-	if item.PreviousSibling() != nil || list.Parent().Kind() == ast.KindListItem || prev != nil && prev.Kind() == ast.KindList {
+	if followsListItem(item) || item.Parent().Parent().Kind() == ast.KindListItem {
 		return strings.TrimRight(indent, " \t") + newline(source)
 	}
 	return ""
 }
 
-func (e Edit) enter() Edit {
+func (e Edit) enter(formatted bool) Edit {
 	from := strings.LastIndexByte(e.Text[:e.Start], '\n') + 1
 	to := len(e.Text)
 	if n := strings.IndexByte(e.Text[e.Start:], '\n'); n >= 0 {
@@ -322,12 +328,14 @@ func (e Edit) enter() Edit {
 		}
 		return e.splitLine(start, end, newline(e.Text))
 	}
-	item := blockMarker(e.Text[:to], marker, ast.KindListItem)
+	item := blockMarker(e.Text[:end], marker, ast.KindListItem)
 	if item == nil {
 		return e
 	}
 
-	if strings.TrimSpace(line[len(match[0]):]) == "" {
+	// In the formatted view the first marker starts a list, even if the
+	// user hasn't typed a label yet. A subsequent empty item exits it.
+	if strings.TrimSpace(line[len(match[0]):]) == "" && (!formatted || followsListItem(item)) {
 		before := e.Text[:from] + separator(e.Text, item, match[1]) + match[1]
 		return Edit{before + e.Text[from+len(line):], len(before), len(before)}
 	}
@@ -339,6 +347,10 @@ func (e Edit) enter() Edit {
 		}
 	}
 	insert := newline(e.Text) + match[1] + bullet + " "
+	if insert[0] == '\r' && marker+len(match[2]) == end {
+		// Goldmark needs a space between a bare list marker and CRLF.
+		insert = " " + insert
+	}
 	if match[3] != "" {
 		insert += "[ ] "
 	}

@@ -196,7 +196,7 @@ internal class MarkdownEditor(
             }
             activeList != null -> activeList!!
             else -> {
-                // Empty and freshly typed markers may lack a rendered row.
+                // A freshly typed marker may still be in a plain paragraph.
                 val first = source.getOrNull(activeStart)
                 if (first != null && (first in " \t>-+*" || first.isDigit()))
                     Mobile.listAt(source, activeStart.toLong()) else ""
@@ -381,7 +381,7 @@ internal class MarkdownEditor(
                 cursor in block.getInt("Start")..block.getInt("End")
             }
         }
-        // Enter on an empty list item leaves the caret on a blank line,
+        // Leaving a list with Enter puts the caret on a blank line,
         // outside the parsed blocks. Keep the new field between its neighbors.
         val selectedGap = if (cursor != null && focus == null) {
             (0 until blocks.length()).firstOrNull { cursor < blocks.getJSONObject(it).getInt("Start") } ?: blocks.length()
@@ -511,7 +511,12 @@ internal class MarkdownEditor(
             "item" -> "item"
             else -> null
         }
-        val needsSpace = kind == "task" && start == block.getInt("Offset") + 2
+        // A bare marker needs a separator only once it has a label.
+        val needsSpace = when (kind) {
+            "task" -> start == block.getInt("Offset") + 2
+            "item" -> start == end && !source[start - 1].isWhitespace()
+            else -> false
+        }
         deferredBlockBreak = beforeBlock
         activeStart = start + separator.length
         activeEnd = end
@@ -630,7 +635,8 @@ internal class MarkdownEditor(
         }
         val left = activeStart + field.sourceOffset(field.selectionStart)
         val right = activeStart + field.sourceOffset(field.selectionEnd)
-        val result = JSONObject(Mobile.format(value, left.toLong(), right.toLong(), action))
+        val command = if (markdown && action == "enter") "sourceEnter" else action
+        val result = JSONObject(Mobile.format(value, left.toLong(), right.toLong(), command))
         val text = result.getString("Text")
         if (text == value) {
             if (action != "enter") return false

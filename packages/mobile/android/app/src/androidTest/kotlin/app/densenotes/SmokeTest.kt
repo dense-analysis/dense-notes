@@ -515,6 +515,29 @@ class SmokeTest : Instrumentation() {
         fun imeEnter() = check(field().onCreateInputConnection(EditorInfo())!!.commitText("\n", 1))
         fun backspace() = check(field().onCreateInputConnection(EditorInfo())!!.deleteSurroundingText(1, 0))
 
+        for ((marker, next) in listOf("*" to "* ", "-" to "- ", "+ " to "+ ",
+            "1." to "2. ", "9) " to "10) ", "- [ ] " to "- [ ] ", "* [X]" to "* [ ] ")) {
+            edit("", 0)
+            val input = field()
+            val ime = input.onCreateInputConnection(EditorInfo())!!
+            for (c in marker) check(ime.commitText(c.toString(), 1))
+            check(ime.commitText("\n", 1))
+            check(text == "$marker\n$next" && page.caret == text.length) { text }
+            check(field() === input && input.text.isEmpty())
+            check(ime.commitText("Tea", 1))
+            check(text == "$marker\n${next}Tea") { text }
+            edit("$marker\n$next", marker.length + 1 + next.length)
+            enter()
+            check(text == "$marker\n\n" && page.caret == text.length) { text }
+        }
+        edit("-\n- Tea", 1)
+        field().append("Milk")
+        check(text == "- Milk\n- Tea" && page.caret == 6) { text }
+        edit("*", 1)
+        page.restore(true, 1, true)
+        imeEnter()
+        check(text.isEmpty())
+
         val windows = JSONObject().put("Text", "First\r\n\r\nNext").put("Revision", "original").forEditing()
         check(windows.getString("Text") == "First\n\nNext" && windows.getString("Revision") == "original")
         edit(windows.getString("Text"), 5)

@@ -184,6 +184,16 @@ func renderBlocks(out *[]Block, data []byte, parent ast.Node, depth int, marker 
 					label = strconv.Itoa(number) + string(n.Marker)
 					number++
 				}
+				// An empty marker has no text node to carry its label.
+				// This also covers a sublist starting on a later line.
+				child := item.FirstChild()
+				if child == nil || child.Kind() == ast.KindList && child.Pos() > lineEnd(data, item.Pos()) {
+					start, end := blockRange(data, item)
+					*out = append(*out, Block{
+						Kind: "item", Depth: depth, Marker: label,
+						Start: start, End: end, Prefix: end - start,
+					})
+				}
 				renderBlocks(out, data, item, depth, label, quote)
 			}
 			continue

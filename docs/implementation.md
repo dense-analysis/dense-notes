@@ -225,6 +225,10 @@ byte positions directly. The Android bindings convert both endpoints
 between UTF-16 and UTF-8. The Enter action checks for a list item with
 the Markdown parser so examples in code blocks stay literal. For a task
 it keeps the existing marker and starts the next item unchecked.
+In formatted mode the first empty marker starts a list. The renderer
+keeps a row for the marker even if it has no text node. Enter on a later
+empty item leaves the list. Markdown source mode uses `sourceEnter` to
+leave the list on any empty item.
 
 Enter after an opening code fence inserts a blank line and, if needed,
 a matching closing fence. The parser distinguishes an opening fence from

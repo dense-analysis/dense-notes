@@ -6,7 +6,103 @@ import (
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/test"
+	"fyne.io/fyne/v2/widget"
 )
+
+func TestEnterEmptyFirstListItem(t *testing.T) {
+	ui := selectionWindow(t, "")
+	d, e := ui.doc, ui.body
+	for _, tc := range []struct{ first, next, markers string }{
+		{"-", "- ", "••"},
+		{"*", "* ", "••"},
+		{"+", "+ ", "••"},
+		{"1.", "2. ", "1.2."},
+		{"- ", "- ", "••"},
+		{"* ", "* ", "••"},
+		{"1. ", "2. ", "1.2."},
+		{"3) ", "4) ", "3)4)"},
+		{"- [ ] ", "- [ ] ", "□□"},
+		{"- [x] ", "- [ ] ", "☑□"},
+	} {
+		t.Run(tc.first, func(t *testing.T) {
+			d.store("")
+			d.place(0, false)
+			if tc.first == "- [ ] " {
+				tapTool(t, ui, "Checklist")
+			} else {
+				test.Type(e, tc.first)
+			}
+			e.TypedKey(&fyne.KeyEvent{Name: fyne.KeyReturn})
+			want := tc.first + "\n" + tc.next
+			if ui.selected.Text != want || d.cursor() != len(want) || e.Text != "" ||
+				d.marker == nil || !d.listBar.Visible() || ui.w.Canvas().Focused() != e {
+				t.Fatalf("Enter gave %q at %d, visible label %q", ui.selected.Text, d.cursor(), e.Text)
+			}
+			var markers string
+			for _, obj := range test.LaidOutObjects(d.column) {
+				switch v := obj.(type) {
+				case *widget.Label:
+					markers += v.Text
+				case *widget.Check:
+					if v.Checked {
+						markers += "☑"
+					} else {
+						markers += "□"
+					}
+				}
+			}
+			if markers != tc.markers {
+				t.Fatalf("visible markers %q, want %q", markers, tc.markers)
+			}
+			e.TypedKey(&fyne.KeyEvent{Name: fyne.KeyEnter})
+			if ui.selected.Text != tc.first+"\n\n" || d.listBar.Visible() {
+				t.Fatalf("second Enter did not leave the list in %q", ui.selected.Text)
+			}
+			e.TypedRune('!')
+			if ui.selected.Text != tc.first+"\n\n!" {
+				t.Fatal("typing after the list changed the first item", ui.selected.Text)
+			}
+		})
+	}
+}
+
+func TestEditBareFirstItem(t *testing.T) {
+	ui := selectionWindow(t, "")
+	d, e := ui.doc, ui.body
+	position := fyne.CurrentApp().Driver().AbsolutePositionForObject
+	for _, row := range []struct{ first, next string }{
+		{"-", "- "}, {"1.", "2. "}, {"- [x]", "- [ ] "},
+	} {
+		d.store(row.first)
+		d.place(len(row.first), false)
+		e.TypedKey(&fyne.KeyEvent{Name: fyne.KeyEnter})
+		if ui.selected.Text != row.first+"\n"+row.next || d.rendered[0].view == nil {
+			t.Fatalf("Enter on bare %q left %q", row.first, ui.selected.Text)
+		}
+		first := d.rendered[0].view
+		x := float32(10) // Tap the bullet or number itself.
+		if d.rendered[0].block.Kind == "task" {
+			x = first.Size().Width / 2 // Leave the check state alone.
+		}
+		test.TapCanvas(ui.w.Canvas(), position(first).AddXY(x, first.Size().Height/2))
+		e.TypedRune('🍵')
+		if ui.selected.Text != row.first+" 🍵\n"+row.next || d.cursor() != len(row.first+" 🍵") {
+			t.Fatalf("typed into %q, got %q at %d", row.first, ui.selected.Text, d.cursor())
+		}
+	}
+}
+
+func TestEnterEmptyListInSource(t *testing.T) {
+	ui := selectionWindow(t, "")
+	ui.toggleSource()
+	for _, first := range []string{"- ", "1. ", "- [ ] "} {
+		test.Type(ui.body, first)
+		ui.body.TypedKey(&fyne.KeyEvent{Name: fyne.KeyEnter})
+		if ui.selected.Text != "" || ui.body.Text != "" {
+			t.Fatalf("Enter on empty %q in source left %q", first, ui.selected.Text)
+		}
+	}
+}
 
 func TestEnterBetweenExistingLines(t *testing.T) {
 	ui, _ := testWindow(t)
