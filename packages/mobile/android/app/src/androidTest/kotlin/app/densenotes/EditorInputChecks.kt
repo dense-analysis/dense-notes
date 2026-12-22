@@ -174,6 +174,53 @@ internal fun Instrumentation.editorInputChecks() = withEditorWindow { host ->
     waitForIdleSync()
     ui {
         check(typing() && (!wasVisible || shown()))
+        body.replace("A\n\nB\n\nq**C**", 6)
+    }
+    await("last paragraph") { typing() && field().isLaidOut }
+    ui {
+        val input = field()
+        val connection = checkNotNull(input.onCreateInputConnection(EditorInfo()))
+        fun backspace() {
+            check(input.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL)))
+            input.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DEL))
+        }
+        // A selection starting at zero still belongs to this paragraph.
+        input.setSelection(0, 1)
+        backspace()
+        check(source == "A\n\nB\n\n**C**" && body.caret == 6)
+        // Cross two paragraph boundaries without tapping or reconnecting.
+        connection.beginBatchEdit()
+        for (prefix in listOf("A\n\nB\n", "A\n\nB", "A\n\n")) {
+            check(connection.deleteSurroundingText(1, 0))
+            check(source == "$prefix**C**" && body.caret == prefix.length) { source }
+        }
+        backspace()
+        check(source == "A\n**C**" && body.caret == 2)
+        check(connection.deleteSurroundingText(1, 0))
+        check(connection.commitText("!", 1))
+        connection.endBatchEdit()
+        check(source == "A!**C**" && body.caret == 2 && input.text.toString() == "A!C")
+        check(field() === input && typing())
+    }
+    waitForIdleSync()
+    ui {
+        check(typing() && (!wasVisible || shown()))
+        body.replace("A\n\n", 3)
+    }
+    await("trailing empty line") { typing() && field().isLaidOut }
+    ui {
+        val input = field()
+        val connection = checkNotNull(input.onCreateInputConnection(EditorInfo()))
+        for (expected in listOf("A\n", "A", "")) {
+            check(connection.deleteSurroundingTextInCodePoints(1, 0))
+            check(source == expected && body.caret == expected.length)
+            check(field() === input && typing())
+        }
+        check(connection.commitText("Again", 1) && source == "Again")
+    }
+    waitForIdleSync()
+    ui {
+        check(typing() && (!wasVisible || shown()))
         val old = checkNotNull(field().onCreateInputConnection(EditorInfo()))
         val table = "| A | B |\n| --- | --- |\n| 1 | 2 |"
         body.replace(table, 2)

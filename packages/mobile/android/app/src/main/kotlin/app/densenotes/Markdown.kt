@@ -127,6 +127,12 @@ internal class MarkdownInput(context: Context) : EditText(context, null, 0, R.st
         return if (selectedNote != null) replaceNote("\n") else enter?.invoke() == true
     }
 
+    private fun backspace(): Boolean {
+        val inline = rich ?: return false
+        if (selectionStart != 0 || selectionEnd != 0) return false
+        return inline.clearHeading() || document?.backspace(this) == true
+    }
+
     override fun onEditorAction(actionCode: Int) {
         if (inputType and InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0 &&
             (actionCode == EditorInfo.IME_ACTION_NONE || actionCode == EditorInfo.IME_ACTION_UNSPECIFIED ||
@@ -137,7 +143,7 @@ internal class MarkdownInput(context: Context) : EditText(context, null, 0, R.st
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         if (event.hasNoModifiers() && selectedNote != null &&
             (keyCode == KeyEvent.KEYCODE_DEL || keyCode == KeyEvent.KEYCODE_FORWARD_DEL)) return replaceNote("")
-        if (keyCode == KeyEvent.KEYCODE_DEL && event.hasNoModifiers() && rich?.clearHeading() == true) return true
+        if (keyCode == KeyEvent.KEYCODE_DEL && event.hasNoModifiers() && backspace()) return true
         if ((keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER) &&
             event.hasNoModifiers() && enterLine()) return true
         return super.onKeyDown(keyCode, event)
@@ -158,13 +164,13 @@ internal class MarkdownInput(context: Context) : EditText(context, null, 0, R.st
         return object : InputConnectionWrapper(connection, false) {
             override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
                 if (selectedNote != null && beforeLength + afterLength > 0) return replaceNote("")
-                if (beforeLength == 1 && afterLength == 0 && rich?.clearHeading() == true) return true
+                if (beforeLength == 1 && afterLength == 0 && backspace()) return true
                 return super.deleteSurroundingText(beforeLength, afterLength)
             }
 
             override fun deleteSurroundingTextInCodePoints(beforeLength: Int, afterLength: Int): Boolean {
                 if (selectedNote != null && beforeLength + afterLength > 0) return replaceNote("")
-                if (beforeLength == 1 && afterLength == 0 && rich?.clearHeading() == true) return true
+                if (beforeLength == 1 && afterLength == 0 && backspace()) return true
                 return super.deleteSurroundingTextInCodePoints(beforeLength, afterLength)
             }
 

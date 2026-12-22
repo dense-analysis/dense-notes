@@ -4,6 +4,30 @@ This page records which checks ran for each Dense Notes build and how
 to repeat the checks. See [Build Dense Notes](build.md) for the required
 tools and [How Dense Notes works](implementation.md) for the source history.
 
+## Android Backspace in formatted notes
+
+On December 22, 2026 an Android 9 emulator reproduced the problem in
+[formatted mode](writing.md#edit-formatted-text). With the cursor at the
+start of the last of three paragraphs, the keyboard's deletion request
+returned success but left the preceding line break and cursor unchanged.
+
+With the fix, seven taps on the Android 9 software keyboard deleted all
+of `A\n\nB\n\nC` in a temporary editor window. The caret moved back one
+place per tap. Android reported the keyboard active and visible after
+each press. Tapping a letter inserted it into the same focused field.
+
+The Android 9 instrumentation and SSH round trip passed on a rerun after
+an emulator exit and a timeout waiting for source selection handles.
+Checks covered both keyboard deletion APIs, Backspace key events, a
+selection starting at zero, blank lines, list items and a styled heading.
+The Android 11 emulator exited during startup. We did not test a physical
+device or third-party keyboards.
+
+The Go suite, Go vet and a fuzz run of the formatting actions passed.
+The packaged Linux client passed its Git over SSH round trip under Weston.
+The Android debug and test APKs built and passed signature verification.
+Lint reported 12 warnings and no errors.
+
 ## macOS Makefile compatibility
 
 On December 21, 2026 GNU Make 3.81 on Linux reproduced the macOS

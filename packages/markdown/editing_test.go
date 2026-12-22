@@ -49,6 +49,33 @@ func TestListEnter(t *testing.T) {
 	}
 }
 
+func TestBlockBackspace(t *testing.T) {
+	for _, test := range []struct{ before, after string }{
+		{"A\n\n¦B", "A\n¦B"},
+		{"A\n¦\nB", "A¦\nB"},
+		{"A\n \t¦\nB", "A\n ¦\nB"},
+		{"A\r\n¦", "A¦"},
+		{"# **hé**\n¦**llo**\n\nNext", "# **hé¦llo**\n\nNext"},
+		{"## 🌱\n¦Next", "## 🌱¦Next"},
+		{"- [x] Task\n- [ ] ¦Next", "- [x] Task\n\n¦Next"},
+		{"- First\n- ¦", "- First\n\n¦"},
+		{"1. ¦First", "¦First"},
+		{"¦First", "¦First"},
+		{"Fir¦st", "Fir¦st"},
+		{"~~~\n- ¦code\n~~~", "~~~\n- ¦code\n~~~"},
+	} {
+		before, rest, _ := strings.Cut(test.before, "¦")
+		edit := Format(before+rest, len(before), len(before), "backspace")
+		actual := edit.Text[:edit.Start] + "¦" + edit.Text[edit.End:]
+		if actual != test.after || edit.Start != edit.End {
+			t.Errorf("Backspace in %q got %q, want %q", test.before, actual, test.after)
+		}
+	}
+	if got := Format("A\nB", 2, 3, "backspace"); got != (Edit{"A\nB", 2, 3}) {
+		t.Errorf("changed a selection: %+v", got)
+	}
+}
+
 func TestToolbarInline(t *testing.T) {
 	for action, marker := range map[string]string{"bold": "**", "italic": "*", "strike": "~~", "code": "`"} {
 		source := "🌿 café together"
@@ -119,7 +146,7 @@ func FuzzFormatOffsets(f *testing.F) {
 		if !utf8.ValidString(s) {
 			return
 		}
-		for _, action := range []string{"checklist", "bullet", "heading", "bold", "italic", "strike", "code", "table", "enter"} {
+		for _, action := range []string{"checklist", "bullet", "heading", "bold", "italic", "strike", "code", "table", "enter", "backspace"} {
 			edit := Format(s, start, end, action)
 			if !utf8.ValidString(edit.Text) || !utf8.ValidString(edit.Text[:edit.Start]) || !utf8.ValidString(edit.Text[edit.Start:edit.End]) {
 				t.Fatalf("%s returned invalid edit %#v", action, edit)

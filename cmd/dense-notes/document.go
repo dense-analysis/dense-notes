@@ -657,28 +657,12 @@ func (e *input) TypedKey(key *fyne.KeyEvent) {
 // field first. That discards every preview and also exposes hidden markup.
 func (d *document) joinLine(at int) bool {
 	text := d.ui.selected.Text
-	// Delete approaches CRLF from its left, Backspace from its right.
-	if at >= 0 && at < len(text) && text[at] == '\r' {
-		at++
-	}
-	if at < 0 || at >= len(text) || text[at] != '\n' {
+	edit := markdown.JoinLine(text, at)
+	if edit.Text == text {
 		return false
 	}
-	end := at + 1
-	if at > 0 && text[at-1] == '\r' {
-		at--
-	}
-	// Join matching spans when Enter split styled text across blocks.
-	if at > 0 && end < len(text) && text[at-1] == text[end] && strings.ContainsRune("*_`~", rune(text[end])) {
-		rich := markdown.Inline(text)
-		left, right := rich.VisibleOffset(at), rich.VisibleOffset(end)
-		edit := rich.Replace(rich.Text[:left]+rich.Text[right:], left)
-		d.record(edit.Text, false)
-		d.place(edit.End, false)
-	} else {
-		d.record(text[:at]+text[end:], false)
-		d.place(at, false)
-	}
+	d.record(edit.Text, false)
+	d.place(edit.End, false)
 	d.reveal()
 	return true
 }

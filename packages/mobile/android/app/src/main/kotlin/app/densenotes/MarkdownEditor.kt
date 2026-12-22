@@ -32,6 +32,7 @@ internal class MarkdownEditor(
     private var remembered = 0
     private var activeStart = 0
     private var activeEnd = 0
+    private var backspaceLimit = 0
     private var deferredBlockBreak = false
     private val keyboard = context.getSystemService(InputMethodManager::class.java)
     private val formatting = Formatting(context, ::format)
@@ -260,8 +261,8 @@ internal class MarkdownEditor(
 
     private fun display(cursor: Int? = null, append: Boolean = false, target: Cell? = null,
                         reuse: MarkdownInput? = null) {
-        // Build beside the old blocks. A structured Enter moves the same
-        // focused field to its new row. When a different field is needed
+        // Build beside the old blocks. Splitting or joining lines moves
+        // the same focused field. When a different field is needed
         // (e.g. Tab in a table), hand it focus *before* detaching the old
         // one so the input method never sees a window without an editor.
         val oldCount = childCount
@@ -275,6 +276,7 @@ internal class MarkdownEditor(
 
     private fun render(cursor: Int?, append: Boolean, target: Cell?, reuse: MarkdownInput?) {
         active = null
+        backspaceLimit = 0
         deferredBlockBreak = false
         tableCell = null
         formatting.normal()
@@ -316,6 +318,14 @@ internal class MarkdownEditor(
         val selectedGap = if (cursor != null && focus == null) {
             (0 until blocks.length()).firstOrNull { cursor < blocks.getJSONObject(it).getInt("Start") } ?: blocks.length()
         } else null
+        // Keep standalone previews on their own lines. A GFM table also
+        // consumes the following text as a row without a blank separator.
+        val prior = blocks.optJSONObject((focus ?: selectedGap ?: blocks.length()) - 1)
+        backspaceLimit = when (prior?.getString("Kind")) {
+            "table" -> prior.getInt("End") + 2
+            "image", "mermaid", "code" -> prior.getInt("End") + 1
+            else -> 0
+        }
         var previous = 0
         for (index in 0 until blocks.length()) {
             val block = blocks.getJSONObject(index)
@@ -517,6 +527,24 @@ internal class MarkdownEditor(
             if (active == null) display(append = true)
             applyFormat(action)
         }
+    }
+
+    fun backspace(field: MarkdownInput): Boolean {
+        if (field !== active || markdown || tableCell != null || deferredBlockBreak) return false
+        val at = activeStart.coerceAtMost(source.length)
+        if (at <= backspaceLimit) return false
+        // The empty "Add a paragraph" field can start beyond the saved
+        // text. Return to the last line without committing its separator.
+        if (activeStart > at && !source.endsWith('\n')) {
+            display(at, reuse = field)
+            return true
+        }
+        val result = JSONObject(Mobile.format(source, at.toLong(), at.toLong(), "backspace"))
+        val text = result.getString("Text")
+        if (text == source) return false
+        update(text)
+        display(result.getInt("Start"), reuse = field)
+        return true
     }
 
     private fun applyFormat(action: String): Boolean {

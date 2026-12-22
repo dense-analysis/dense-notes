@@ -61,6 +61,10 @@ Press Enter to insert a line at the cursor, even with more text below.
 Press it again to add a blank line. Click or tap an empty line to write
 there. Splitting a styled word keeps both parts formatted. Backspace at
 the start of the second half joins the word and keeps its formatting.
+On Android, keep pressing Backspace to delete blank lines and continue
+into the previous paragraph without reopening the keyboard. At the start
+of a heading or list item, the first press removes its formatting.
+
 On desktop, the up and down arrows follow the visible lines, including
 wrapped headings. An unfinished marker stays visible until it pairs with
 a closing marker. Inside fenced code and Mermaid blocks the same characters

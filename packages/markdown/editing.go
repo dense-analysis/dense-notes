@@ -17,7 +17,7 @@ type Edit struct {
 	Start, End int
 }
 
-// Format applies a toolbar action or handles a structural newline. An unchanged
+// Format applies a toolbar action or handles a structural edit. An unchanged
 // Text for Enter means the client should insert its ordinary newline.
 func Format(source string, start, end int, action string) Edit {
 	if start > end {
@@ -32,6 +32,8 @@ func Format(source string, start, end int, action string) Edit {
 	switch action {
 	case "enter":
 		return e.enter()
+	case "backspace":
+		return e.backspace()
 	case "checklist", "bullet", "heading":
 		return e.formatLines(action)
 	case "bold":
@@ -50,6 +52,54 @@ func Format(source string, start, end int, action string) Edit {
 	default:
 		return e
 	}
+}
+
+// Backspace at the start of a formatted field can reach a hidden list
+// marker or the line break just outside that field. Ordinary character
+// and selection deletion belong to the native editor.
+func (e Edit) backspace() Edit {
+	if e.Start != e.End || e.Start == 0 {
+		return e
+	}
+	if e.Text[e.Start-1] == '\n' {
+		return JoinLine(e.Text, e.Start-1)
+	}
+	from := strings.LastIndexByte(e.Text[:e.Start], '\n') + 1
+	prefix := e.Text[from:e.Start]
+	// A blank line between blocks can still have indentation in the
+	// source. The empty field has no characters for Android to delete.
+	if strings.Trim(prefix, " \t") == "" {
+		at := e.Start - 1
+		return Edit{e.Text[:at] + e.Text[e.Start:], at, at}
+	}
+	match := linePrefix.FindStringSubmatch(prefix)
+	if match[2] != "" && from+len(match[0]) == e.Start &&
+		blockMarker(e.Text, from+len(match[1]), ast.KindListItem) != nil {
+		return e.formatLines(lineStyle(match))
+	}
+	return e
+}
+
+// JoinLine removes one line ending at a block boundary. Delete approaches
+// CRLF from its left, Backspace from its right.
+func JoinLine(text string, at int) Edit {
+	if at >= 0 && at < len(text) && text[at] == '\r' {
+		at++
+	}
+	if at < 0 || at >= len(text) || text[at] != '\n' {
+		return Edit{Text: text}
+	}
+	end := at + 1
+	if at > 0 && text[at-1] == '\r' {
+		at--
+	}
+	// Join matching spans when Enter split styled text across blocks.
+	if at > 0 && end < len(text) && text[at-1] == text[end] && strings.ContainsRune("*_`~", rune(text[end])) {
+		rich := Inline(text)
+		left, right := rich.VisibleOffset(at), rich.VisibleOffset(end)
+		return rich.Replace(rich.Text[:left]+rich.Text[right:], left)
+	}
+	return Edit{text[:at] + text[end:], at, at}
 }
 
 func (e Edit) inline(marker string) Edit {

@@ -513,6 +513,7 @@ class SmokeTest : Instrumentation() {
         fun enter() = check(field().onKeyDown(KeyEvent.KEYCODE_ENTER,
             KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER)))
         fun imeEnter() = check(field().onCreateInputConnection(EditorInfo())!!.commitText("\n", 1))
+        fun backspace() = check(field().onCreateInputConnection(EditorInfo())!!.deleteSurroundingText(1, 0))
 
         val windows = JSONObject().put("Text", "First\r\n\r\nNext").put("Revision", "original").forEditing()
         check(windows.getString("Text") == "First\n\nNext" && windows.getString("Revision") == "original")
@@ -554,6 +555,18 @@ class SmokeTest : Instrumentation() {
         check(text == "**ab**\n\n**cd**\n\n_Last_" && field().selectionStart == 4)
         check(field().text.getSpans(0, field().length(), StyleSpan::class.java).size == 2)
 
+        edit("# **🌱abcd**", 8)
+        imeEnter()
+        check(text == "# **🌱ab**\n**cd**")
+        backspace()
+        check(text == "# **🌱abcd**" && page.caret == 8 && field().selectionStart == 4)
+
+        edit("- [x] A\n- [ ] B", 14)
+        for (expected in listOf("- [x] A\n\nB", "- [x] A\nB", "- [x] AB", "- [x] B", "B")) {
+            backspace()
+            check(text == expected && page.caret == expected.lastIndex) { text }
+        }
+
         page.replace("\n\nFirst\n\n")
         check(gaps().count() == 2 && gaps().first().performClick())
         field().append("Start")
@@ -563,6 +576,11 @@ class SmokeTest : Instrumentation() {
         check(text == "Start\n\nFirst\nEnd\n")
 
         val table = "| A | B |\n| --- | --- |\n| 1 | 2 |"
+        for (before in listOf("$table\n\n", "~~~\ncode\n~~~\n", "![Photo]($WELCOME_IMAGE)\n")) {
+            edit(before + "Next", before.length)
+            backspace()
+            check(text == before + "Next" && page.caret == before.length)
+        }
         edit(table, 0)
         imeEnter()
         check(text == "\n$table" && page.caret == 1)
@@ -603,6 +621,15 @@ class SmokeTest : Instrumentation() {
         check(field().text.toString() == "First" && page.caret == 5) { "Unexpected caret ${page.caret}: $text" }
         enter()
         check(text == "First\n\n\nLast")
+
+        for (ending in listOf("", "\n")) {
+            page.replace("First$ending")
+            check(page.descendants().single { it.contentDescription == "Add a paragraph" }.performClick())
+            backspace()
+            check(page.noteText == "First" && field().text.toString() == "First" && page.caret == 5)
+            backspace()
+            check(text == "Firs")
+        }
     }
 
     private fun formatting(context: ContextThemeWrapper) {

@@ -187,9 +187,13 @@ reusing offsets. A fresh edit clears redo. Changing editor modes leaves
 the Markdown and its history intact. Restores form one undoable step.
 The apps never put the undo stack into a file or Android state bundle.
 
-Android keeps the active input connection across a list split. It
-handles IME text commits, Enter key pairs and keyboard actions. A long
-press in rendered text starts native selection in the matching field.
+Android keeps the active input connection when splitting a list or joining
+paragraphs. At the start of a formatted field, Backspace key events and
+single backward deletions from the keyboard can reach the preceding line
+break in the note. The shared [line editor](../packages/markdown/editing.go)
+joins matching styles and returns the caret position. Android reuses the
+focused field for the result. A long press in rendered text starts native
+selection in the matching field.
 Android's selection handles and copy menu belong to that field. The
 navigation drawer and fixed editor controls live in the secure activity.
 Select all is available from the note menu and the native text menu.
