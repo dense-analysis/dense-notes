@@ -152,6 +152,14 @@ Kotlin. Native fields handle the keyboard and cursor. Closing the keyboard
 returns the edited block to its formatted appearance. Both clients use a
 single editor surface and keep Markdown inside each encrypted note.
 
+When you tap another formatted block, Android passes keyboard focus to
+the new field before removing the old one. The note ignores requests to
+scroll to the new field until layout gives it a position. A paragraph
+can span several screens, so the editor asks Android to reveal just the
+caret line. If that line is already visible, the note stays in place.
+When the caret moves below the visible area, the editor leaves space
+under it for typing.
+
 [Inline formatting](../packages/markdown/inline.go) uses Goldmark to
 match emphasis, strikethrough and code delimiters. The active text field
 shows the styled words while the source keeps its markers. The shared

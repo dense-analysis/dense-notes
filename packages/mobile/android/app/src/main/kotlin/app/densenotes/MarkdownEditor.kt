@@ -522,6 +522,9 @@ internal class MarkdownEditor(
         activeEnd = end
         val field = reuse ?: MarkdownInput(context).apply {
             document = this@MarkdownEditor
+            // A paragraph can span several screens. Reveal only the caret
+            // after layout, while still handing the keyboard over immediately.
+            revealOnFocusHint = false
             background = null
             pad(0, 0)
             setTextColor(ink)
@@ -586,7 +589,6 @@ internal class MarkdownEditor(
         val requested = handoff && !pending && keyboard.showSoftInput(field, InputMethodManager.SHOW_IMPLICIT)
         field.afterLayout {
             if (active === field && field.isAttachedToWindow && (field.isFocused || pending && field.requestFocus())) {
-                field.requestRectangleOnScreen(Rect(0, 0, field.width, field.height))
                 field.bringPointIntoView(field.selectionEnd)
                 if (!requested) keyboard.showSoftInput(field, InputMethodManager.SHOW_IMPLICIT)
             }

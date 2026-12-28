@@ -75,9 +75,10 @@ stay literal.
 Some Markdown readers turn a single newline into a space. Use a blank
 line to start a separate paragraph when sharing Markdown with other apps.
 
-Click or tap a different block to finish editing the previous one. On
-desktop press Escape to finish and move to the end of the note. On
-Android dismiss the keyboard.
+Click or tap a different block to finish editing the previous one.
+On Android, tapping a visible line moves the cursor without scrolling
+back to the start of the note. Dismiss the keyboard to finish editing.
+On desktop press Escape to finish and move to the end of the note.
 
 Choose **Markdown** to edit the whole file as source. Choose **Formatted**
 to return. Both modes save the same Markdown. Opening a different note

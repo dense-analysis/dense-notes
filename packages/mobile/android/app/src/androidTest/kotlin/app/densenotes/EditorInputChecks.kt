@@ -62,7 +62,10 @@ internal fun View.tree(): Sequence<View> = sequence {
     if (this@tree is ViewGroup) for (i in 0 until childCount) yieldAll(getChildAt(i).tree())
 }
 
-internal fun Instrumentation.longPress(label: TextView, offset: Int) {
+internal fun Instrumentation.longPress(label: TextView, offset: Int) =
+    touchText(label, offset, hold = true)
+
+internal fun Instrumentation.touchText(label: TextView, offset: Int, hold: Boolean = false) {
     // Allow the previous floating menu to finish closing and the IME to
     // resize the window before choosing a screen coordinate for the word.
     waitForIdleSync()
@@ -84,7 +87,7 @@ internal fun Instrumentation.longPress(label: TextView, offset: Int) {
     }
     send(MotionEvent.ACTION_DOWN)
     try {
-        await("long press on text") { !label.isAttachedToWindow || label.hasSelection() }
+        if (hold) await("long press on text") { !label.isAttachedToWindow || label.hasSelection() }
     } finally {
         send(MotionEvent.ACTION_UP)
     }

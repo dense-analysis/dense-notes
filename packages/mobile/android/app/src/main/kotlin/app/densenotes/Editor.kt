@@ -58,6 +58,27 @@ internal class ImageTarget(note: JSONObject, val offset: Int) {
     }
 }
 
+internal fun editorScroll(body: MarkdownEditor) = object : ScrollView(body.context) {
+    init { isFillViewport = true }
+
+    override fun computeScrollDeltaToGetChildRectOnScreen(rect: Rect): Int {
+        val field = body.findFocus() as? MarkdownInput
+            ?: return super.computeScrollDeltaToGetChildRectOnScreen(rect)
+        // During a keyboard handoff the new row still sits at the origin.
+        // MarkdownEditor requests the caret again after layout.
+        if (!field.isLaidOut || field.isLayoutRequested) return 0
+        // Leave visible lines in place. Add room below the caret only
+        // when typing or a smaller viewport takes it off screen.
+        if (rect.top >= scrollY && rect.bottom <= scrollY + height) return 0
+        val gap = minOf(height / 5, context.dp(80))
+        if (rect.height() + gap >= height) {
+            return super.computeScrollDeltaToGetChildRectOnScreen(rect)
+        }
+        val target = Rect(rect).apply { bottom += gap }
+        return super.computeScrollDeltaToGetChildRectOnScreen(target)
+    }
+}
+
 internal class Editor(
     private val host: MainActivity, initial: JSONObject, state: Bundle? = null
 ) : LinearLayout(host) {
@@ -82,20 +103,7 @@ internal class Editor(
     private var imageTarget = ImageTarget.restore(state, note)
     private var importing = false
     private var imageDrag = false
-    private val scroll = object : ScrollView(host) {
-        init { isFillViewport = true }
-
-        // Keep a few lines below the caret, even with the keyboard open.
-        // Only expand small focus requests, never a whole page of text.
-        override fun computeScrollDeltaToGetChildRectOnScreen(rect: Rect): Int {
-            val gap = minOf(height / 5, host.dp(80))
-            if (!body.hasFocus() || rect.height() + gap >= height) {
-                return super.computeScrollDeltaToGetChildRectOnScreen(rect)
-            }
-            val target = Rect(rect).apply { bottom += gap }
-            return super.computeScrollDeltaToGetChildRectOnScreen(target)
-        }
-    }
+    private val scroll = editorScroll(body)
     private val tags = TagEditor(host, { JSONArray(client.tags()).values() }) { change("Tags", it) }
     private val title = object : EditText(host, null, 0, R.style.NoteField) {
         override fun onTextContextMenuItem(id: Int): Boolean = when (id) {
