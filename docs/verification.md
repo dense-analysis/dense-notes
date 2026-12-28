@@ -4,6 +4,58 @@ This page records which checks ran for each Dense Notes build and how
 to repeat the checks. See [Build Dense Notes](build.md) for the required
 tools and [How Dense Notes works](implementation.md) for the source history.
 
+## Version 1.2.1
+
+We built the Android debug, test and unsigned release APKs. Both x86-64
+emulators updated in place from local debug build 5 to 6 and reported
+version 1.2.1. The debug certificates matched. The debug and release
+APKs passed the alignment check and included the new notice in the
+ARM64 and x86-64 libraries. Lint reported 14 warnings and no errors.
+See the [release checks](releases.md#publish-and-recover) for tagged
+builds.
+
+`make test` passed, including Markdown paste and rendering, ZIP
+transfer, offline restart, conflict preservation and Git over SSH.
+The Linux desktop round trip also passed under Xvfb. We did not use
+a physical phone or test Windows or macOS.
+
+### Android cursor movement
+
+On December 28, 2026 we tested the [formatted editor][writing-cursor]
+in a long synthetic note with the software keyboard enabled.
+`EditorScrollChecks.kt` in the [Android test suite][st] uses
+the editor's scroll view in an Android window. It sends touch events to
+text positions and records every change in scroll position, including
+movement that later reverses.
+
+Before the fix, on Android 9 and 15, tapping line 19 of a 20-line
+paragraph placed the caret at the correct character. The viewport
+scrolled from 2,026 pixels to 1,908 and then to 1,943. On Android 9,
+tapping an entirely visible checklist row near the bottom also moved
+the note by 54 pixels to leave extra room below the cursor.
+
+With the stock keyboards, ordinary taps did not reproduce the jump
+all the way to the first heading in the recording. We simulated a
+request to reveal a checklist field before layout during a tap. On
+Android 9 the old editor scrolled from 2,214 pixels to 76, then back
+to 2,160.
+
+With the fix, tapping between checklist rows, a short paragraph and
+lines 19 and 17 of the long paragraph left the viewport in place. The
+caret matched each tap. Moving the caret to the hidden first line of
+the paragraph scrolled it into view. Android 9 passed the full
+[instrumentation and SSH round trip](../packages/notebook/android_test.go)
+in 164 seconds, including the new checks.
+
+On Android 15 we ran only the cursor checks. The software emulator
+had startup timeouts and a System UI dialog during the initial runs.
+It also stopped during a test. After a restart the focused test
+passed on 1.2.1 with the same APKs. We did not test the phone or
+keyboard from the recording.
+
+[writing-cursor]: writing.md#edit-formatted-text
+[st]: ../packages/mobile/android/app/src/androidTest/kotlin/app/densenotes/
+
 ## Version 1.2.0
 
 On December 22, 2026 we built the Android debug and instrumentation APKs
@@ -1356,6 +1408,14 @@ make android-check
 
 This builds and installs the debug and instrumentation APKs. The test
 uses `adb reverse` to reach the disposable SSH repository.
+
+With both APKs installed, rerun just the
+[cursor movement checks](#android-cursor-movement) with this command.
+
+```sh
+adb shell am instrument -w -e focus scroll \
+  app.densenotes.test/app.densenotes.SmokeTest
+```
 
 ### Native CI
 
