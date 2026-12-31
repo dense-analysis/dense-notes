@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -385,47 +384,6 @@ func (b *Book) snapshot() map[string]Note {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return maps.Clone(b.notes)
-}
-
-func (b *Book) List(view, query string) []Note {
-	notes := []Note{}
-	q := strings.ToLower(strings.TrimSpace(query))
-	snapshot := b.snapshot()
-	groups := make(map[string]int)
-	for _, n := range snapshot {
-		groups[n.groupID()]++
-	}
-	for _, n := range snapshot {
-		show := !n.Trashed && !n.Archived
-		switch view {
-		case "Trash":
-			show = n.Trashed
-		case "Archived":
-			show = n.Archived && !n.Trashed
-		case "Pinned":
-			show = show && n.Pinned
-		case "Untagged":
-			show = show && len(n.Tags) == 0
-		case "All notes":
-		default:
-			show = show && slices.Contains(n.Tags, strings.TrimPrefix(view, "#"))
-		}
-		if show && (q == "" || strings.Contains(strings.ToLower(n.Title+"\n"+n.Text+"\n"+strings.Join(n.Tags, " ")), q)) {
-			n.HasConflict = groups[n.groupID()] > 1
-			n.Tags = slices.Clone(n.Tags)
-			notes = append(notes, n)
-		}
-	}
-	sort.Slice(notes, func(i, j int) bool {
-		if notes[i].Pinned != notes[j].Pinned {
-			return notes[i].Pinned
-		}
-		if notes[i].Updated == notes[j].Updated {
-			return notes[i].ID < notes[j].ID
-		}
-		return notes[i].Updated > notes[j].Updated
-	})
-	return notes
 }
 
 func (b *Book) Tags() []string {

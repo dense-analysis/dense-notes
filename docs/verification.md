@@ -4,6 +4,49 @@ This page records which checks ran for each Dense Notes build and how
 to repeat the checks. See [Build Dense Notes](build.md) for the required
 tools and [How Dense Notes works](implementation.md) for the source history.
 
+## Multiword note search
+
+The [search tests](../packages/notebook/search_test.go) cover word order,
+partial words, case, extra spaces, terms in different fields, phrase
+ranking and ties. They also check view filters and conflict flags.
+The desktop tests checked selection with both Title and Created sorting.
+In the packaged Linux app under Xvfb, typing `songs myself` or
+`myself songs` selected **I write songs for myself** above a pinned
+body match. Clearing search selected the pinned note again.
+
+`make test`, the Linux desktop SSH round trip and `make wayland-check`
+passed. These covered offline restart, conflict preservation, ZIP import
+and export, Markdown rendering, HTML paste and Markdown copy. The notebook
+and mobile search tests also passed with the Go race detector.
+
+We built the Android debug and test APKs. Lint reported 14 warnings
+and no errors. On an Android 15 x86-64 emulator, a Kotlin test loaded
+the app's Go library and searched a temporary notebook. Adding two
+words ranked an exact title above a pinned note with terms in its title,
+body and tag. Clearing the query put the pinned note first again.
+The emulator stopped during installation before we could test the native
+search field. We did not test a physical phone, Windows or macOS.
+
+This benchmark measures [note search](implementation.md#note-search).
+
+```sh
+go test ./packages/notebook -run '^$' -bench BenchmarkNoteSearch \
+  -benchmem -cpu=1 -count=5 -benchtime=500ms
+```
+
+We compared median times over five runs on Linux x86-64 with 1,000
+synthetic notes of about 1 KB each. These figures exclude rendering and
+Android data transfer.
+
+| Query | Previous search | Ranked search |
+| --- | ---: | ---: |
+| `lake` | 3.11 ms | 0.57 ms |
+| `lake trip` | 3.00 ms | 4.28 ms |
+| `trip lake` | 3.54 ms | 3.96 ms |
+
+The previous search missed all 200 results for `trip lake`. For
+`lake trip`, memory allocated per query fell from 2.45 MB to 1.11 MB.
+
 ## Version 1.2.1
 
 We built the Android debug, test and unsigned release APKs. Both x86-64

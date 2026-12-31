@@ -1,7 +1,6 @@
 package main
 
 import (
-	"cmp"
 	"fmt"
 	"image/color"
 	"slices"
@@ -18,24 +17,6 @@ import (
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 )
-
-func sortNotes(notes []notebook.Note, by string) {
-	if by == "Modified" {
-		return
-	}
-	slices.SortStableFunc(notes, func(a, b notebook.Note) int {
-		if a.Pinned != b.Pinned {
-			if a.Pinned {
-				return -1
-			}
-			return 1
-		}
-		if by == "Created" {
-			return cmp.Compare(b.Created, a.Created)
-		}
-		return cmp.Compare(strings.ToLower(a.Name()), strings.ToLower(b.Name()))
-	})
-}
 
 func (ui *notesWindow) noteList() *fyne.Container {
 	ui.search = ui.input()

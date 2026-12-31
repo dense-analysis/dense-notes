@@ -16,20 +16,7 @@ import (
 )
 
 func (ui *notesWindow) navigation() {
-	// Compute every count in a single pass through the active notes.
-	counts := map[string]int{"Archived": len(ui.book.List("Archived", "")), "Trash": len(ui.book.List("Trash", ""))}
-	for _, n := range ui.book.List("All notes", "") {
-		counts["All notes"]++
-		if n.Pinned {
-			counts["Pinned"]++
-		}
-		if len(n.Tags) == 0 {
-			counts["Untagged"]++
-		}
-		for _, tag := range n.Tags {
-			counts["#"+tag]++
-		}
-	}
+	counts := ui.book.Counts()
 	if ui.navView == ui.view && maps.Equal(counts, ui.counts) {
 		return
 	}

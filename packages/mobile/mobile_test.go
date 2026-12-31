@@ -30,6 +30,31 @@ func checkWiped(t *testing.T, data []byte) {
 	}
 }
 
+func TestSearchNotes(t *testing.T) {
+	c, err := Open(t.TempDir(), []byte("mobile search test"), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	title := notebook.New()
+	title.Title = "Oslo ferry timetable"
+	split := notebook.New("Oslo")
+	split.Title, split.Text, split.Pinned = "Ferry tickets", "Check the timetable", true
+	for _, n := range []notebook.Note{title, split} {
+		if _, err := c.Save(encode(n)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var rows []struct{ Title string }
+	if err := json.Unmarshal([]byte(c.List("All notes", "oslo ferry timetable")), &rows); err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 2 || rows[0].Title != title.Title || rows[1].Title != split.Title {
+		t.Fatalf("expected the exact title before the pinned match across fields, got %v", rows)
+	}
+}
+
 func TestImportKeyWipesInput(t *testing.T) {
 	c := Client{dir: t.TempDir()}
 	invalid := []byte("private fixture with no header")

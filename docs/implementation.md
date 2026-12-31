@@ -129,6 +129,25 @@ handles the keyboard, share sheet, SSH key and ZIP file pickers. Edits
 wait 250 milliseconds after typing before saving. The editor also flushes
 pending changes on pause and before leaving the note.
 
+## Note search
+
+Desktop, Android and the Android share picker use the same
+[Go search](../packages/notebook/search.go). Each query takes a snapshot
+of the current view and counts conflicts across all views. The notebook
+lock is released before scanning text. Ranking is local to the query and
+requires no saved index, model or network access. The desktop sidebar
+uses the same [counts](../packages/notebook/counts.go) as Android so
+typing a letter no longer sorts three extra lists.
+
+Search splits the query on whitespace and looks for each distinct term
+as a case-insensitive substring. It skips the body and tags when the
+title contains all the terms. Search ranks each match once, comparing
+how many terms appear in the title and how many are whole words there.
+For ties, it prefers the full phrase as an exact title, at the start
+of a title, elsewhere in a title or in the body or tags, in that order.
+Pins and the selected list order break remaining ties. See
+[Find and organize notes](writing.md#find-and-organize-notes).
+
 ## Editing formatted Markdown
 
 The native editor starts with formatted blocks and uses a text field for

@@ -84,6 +84,32 @@ func TestOfflineEditor(t *testing.T) {
 	}
 }
 
+func TestSearchSelectsTitleBeforePinnedBodyMatches(t *testing.T) {
+	ui, _ := testWindow(t)
+	for i, title := range []string{"Trip to the lake", "Agenda", "Journal"} {
+		n := notebook.New()
+		n.Title, n.Created = title, int64(i+1)
+		if i > 0 {
+			n.Pinned, n.Text = true, "Plan the lake trip"
+		}
+		if _, err := ui.book.Save(n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct{ by, firstPin string }{{"Title", "Agenda"}, {"Created", "Journal"}} {
+		ui.sortBy = tc.by
+		ui.search.SetText("lake trip")
+		if len(ui.notes) != 3 || ui.notes[0].Title != "Trip to the lake" || ui.selected.ID != ui.notes[0].ID ||
+			ui.notes[1].Title != tc.firstPin {
+			t.Fatalf("%s search selected %q from %+v", tc.by, ui.selected.Title, ui.notes)
+		}
+		ui.search.SetText("")
+		if len(ui.notes) != 3 || ui.notes[0].Title != tc.firstPin || ui.selected.ID != ui.notes[0].ID {
+			t.Fatalf("clearing search with %s sort selected %q", tc.by, ui.selected.Title)
+		}
+	}
+}
+
 func TestFocusedShortcutsAndSaveRetry(t *testing.T) {
 	ui, _ := testWindow(t)
 	ui.create()

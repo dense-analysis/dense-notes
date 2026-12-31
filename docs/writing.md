@@ -338,9 +338,16 @@ equivalent switch in Dense Notes.
 
 ## Find and organize notes
 
-**Search notes** matches text in titles, bodies and tags within the current
-view. It ignores letter case. Switching views clears the search. If a note
-is missing from **All notes**, check **Archived** and **Trash** separately.
+**Search notes** looks for all your words in the current view. They can
+appear in any order, even across the title, body and tags. For example,
+both `songs myself` and `myself songs` find **I write songs for myself**.
+You can type part of a word. Search ignores letter case.
+
+Notes with more of your words in the title come first. Whole title words
+and phrases rank higher. Among equally good matches, pinned notes come
+first, followed by the usual sort order. Clear the search to return to
+the full list. Switching views also clears the search. If a note is
+missing from **All notes**, check **Archived** and **Trash** separately.
 
 - On desktop, type a tag and press Enter, type a comma or click away.
   Use the down arrow to pick an existing tag. Click a tag name to edit it
@@ -349,7 +356,7 @@ is missing from **All notes**, check **Archived** and **Trash** separately.
   Tap an existing tag to edit or remove it.
 - A leading `#` is optional. Select **Travel** and choose **+** to start
   another note with that tag. **Untagged** shows active notes without tags.
-- Use the pin icon at the top of a note. Pinned notes appear first.
+- Use the pin icon at the top of a note to keep it first when browsing.
   The **Pinned** view shows just those active notes.
   On desktop, the sort button beside **+** lets you order notes by last
   change, creation date or title.

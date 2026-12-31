@@ -236,8 +236,7 @@ func (ui *notesWindow) refresh(reset bool) {
 	ui.version = ui.book.Status().Version
 	ui.navigation()
 	previous := ui.notes
-	ui.notes = ui.book.List(ui.view, ui.search.Text)
-	sortNotes(ui.notes, ui.sortBy)
+	ui.notes = ui.book.ListSorted(ui.view, ui.search.Text, ui.sortBy)
 	selected := func(n notebook.Note) bool { return n.ID == ui.selected.ID }
 	idx := slices.IndexFunc(ui.notes, selected)
 	// Do not switch notes underneath someone removing the active tag or
