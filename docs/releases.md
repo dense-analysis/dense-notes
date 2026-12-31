@@ -1,16 +1,16 @@
 # Versioned releases
 
-**1.2.1** fixes a scroll jump in the Android
-[formatted editor](writing.md#edit-formatted-text). You can move the
-cursor between visible paragraphs and checklist rows without losing
-your place in a long note.
+**1.3.0** improves [note search](writing.md#find-and-organize-notes) on
+desktop and Android. Type words in any order to find them across titles,
+bodies and tags. Strong title matches come first. Pins and your selected
+sort order break ties.
 
-Local Android and macOS packages use build 6. To keep the notebook on
+Local Android and macOS packages use build 7. To keep the notebook on
 Android, install the update over the existing app with the same application
 ID and signing key. Tagged builds follow the
 [release build sequence](#publish-and-recover).
 
-Pushing a new tag such as `1.2.1` or `v1.2.1` starts the
+Pushing a new tag such as `1.3.0` or `v1.3.0` starts the
 [Release workflow](../.github/workflows/release.yml) on GitHub. A tag
 such as `v1.2.3-rc.1` produces a prerelease. Use three numeric components
 with no leading zeros and an optional prerelease suffix. Build metadata
@@ -112,12 +112,12 @@ We verified the first official version, 1.0.0, on an Android 9 emulator.
 The debug signing certificates matched and app data survived the local
 upgrade from build 2 to build 3.
 
-For 1.2.1, `bash packaging/check-release.sh` checked the local versions
+For 1.3.0, `bash packaging/check-release.sh` checked the local versions
 and simulated the first two release runs in a temporary directory. It
 verified build 4 for `v1.0.0` and build 5 for `1.1.0`. We also ran
 [`stamp-release.sh`](../packaging/stamp-release.sh) on copies of the
-package files. Both `1.2.1` and `v1.2.1` produced build 7 for a simulated
-fourth run. Neither script publishes a tag or release.
+package files. Both `1.3.0` and `v1.3.0` produced build 8 for a simulated
+fifth run. Neither script publishes a tag or release.
 
 The publishing job alone has write access to repository contents. It checks
 for five nonempty downloads, generates checksums and verifies that the tag

@@ -4,7 +4,14 @@ This page records which checks ran for each Dense Notes build and how
 to repeat the checks. See [Build Dense Notes](build.md) for the required
 tools and [How Dense Notes works](implementation.md) for the source history.
 
-## Multiword note search
+## Version 1.3.0
+
+The [release checks](releases.md#publish-and-recover) verified that
+the shared notice, Android and macOS versions agree on 1.3.0. Local
+Android and macOS packages use build 7. We tested release stamping on
+temporary files. The search checks below ran before the version bump.
+
+### Multiword note search
 
 The [search tests](../packages/notebook/search_test.go) cover word order,
 partial words, case, extra spaces, terms in different fields, phrase
