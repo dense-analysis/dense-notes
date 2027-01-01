@@ -78,7 +78,9 @@ private fun Instrumentation.shareDestinations(client: Client, images: List<Uri>)
         val list = existing.tree().filterIsInstance<ListView>().single()
         // The temporary notebook also contains an archived and a trashed note.
         check(list.count == JSONObject(client.counts()).getInt("All notes"))
-        search.setText("Offline check")
+        // The guide also matches "offline" and "check" in "Checklist".
+        // Include a word from the destination's body to narrow the search.
+        search.setText("Simple Offline check")
         check(list.count == 1)
         // Simulate a sync between rendering the row and choosing it.
         client.save(list.getItemAtPosition(0).toString())
