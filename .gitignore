@@ -10,3 +10,4 @@ packages/mobile/android/app/libs/
 .ignored/
 .codex/stop-trigger
 /*.mp4
+/*.png
