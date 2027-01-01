@@ -4,6 +4,25 @@ This page records which checks ran for each Dense Notes build and how
 to repeat the checks. See [Build Dense Notes](build.md) for the required
 tools and [How Dense Notes works](implementation.md) for the source history.
 
+## Version 1.6.1
+
+The [desktop Settings test](../cmd/dense-notes/settings_test.go) checked
+window widths of 808, 1,024 and 1,920 logical units. The panel kept its
+side margins and stopped growing at 1,132 units, including padding.
+In the Linux AppImage under Weston, a 58-character SSH address fit on
+one line without scrolling. We closed Settings without saving it.
+
+`make test`, `make ci-validate`, `xvfb-run -a make desktop-check` and
+`make wayland-check` passed. The
+[release checks](releases.md#publish-and-recover) confirmed version 1.6.1
+and local build 11.
+
+The Android debug and test APKs built. Lint reported 14 warnings and
+no errors. The debug APK's three DEX files and 36 compiled resources
+matched 1.6.0 byte for byte. The Linux binary and both Android
+architectures included the updated notice. We did not run Android,
+Windows or macOS for this patch.
+
 ## Version 1.6.0
 
 The [release checks](releases.md#publish-and-recover) confirmed version
