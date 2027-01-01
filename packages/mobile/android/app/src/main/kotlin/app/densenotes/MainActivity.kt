@@ -153,7 +153,9 @@ class MainActivity : Activity() {
     private fun showNotes(state: Bundle?) {
         window.setCaptureBlocked(JSONObject(client.settings()).optBoolean("BlockScreenCapture"))
         root.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
-        list = NoteList(this)
+        list = NoteList(this, client, { show(Editor(this, it)) }) {
+            show(Preferences(this, JSONObject(client.settings())))
+        }
         show(list)
         val draft = state?.getString("settings")
         if (draft != null) show(Preferences(this, JSONObject(draft)))

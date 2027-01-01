@@ -18,6 +18,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ListView
+import mobile.Client
 import mobile.Mobile
 import org.json.JSONArray
 import org.json.JSONObject
@@ -169,12 +170,15 @@ internal class NoteSearch(
         fill(FrameLayout(host).apply { addView(list); addView(empty.apply { gravity = Gravity.CENTER }) })
     }
 
-    fun reset() {
+    data class Position(val query: String = "", val row: Int = 0, val top: Int = 0)
+
+    fun position() = Position(search.text.toString(), list.firstVisiblePosition, list.getChildAt(0)?.top ?: 0)
+
+    fun reset(position: Position) {
         search.clearFocus()
-        if (search.text.isEmpty()) {
-            reload()
-            list.setSelection(0)
-        } else search.text.clear()
+        // Changing the query reloads the list through the search listener.
+        if (position.query == search.text.toString()) reload() else search.setText(position.query)
+        if (list.count > 0) list.setSelectionFromTop(position.row.coerceIn(0, list.count - 1), position.top)
     }
 
     fun reload() {
@@ -185,8 +189,16 @@ internal class NoteSearch(
 }
 
 // The mobile Standard Notes layout uses one pane at a time and a floating add button.
-internal class NoteList(private val host: MainActivity) : FrameLayout(host) {
-    private val client = host.client
+internal class NoteList(
+    private val host: Context,
+    private val client: Client,
+    private val open: (JSONObject) -> Unit,
+    private val preferences: () -> Unit
+) : FrameLayout(host) {
+    private data class Visit(val filter: String, val position: NoteSearch.Position, val noteID: String? = null)
+
+    private val history = ArrayDeque<Visit>()
+    private var lastNote: Visit? = null
     private var filter = "All notes"
     private var version = -1L
     private val title = host.label(filter, 22, bold = true).lines()
@@ -194,7 +206,7 @@ internal class NoteList(private val host: MainActivity) : FrameLayout(host) {
     private val plus = host.icon(R.drawable.ic_add, host.getString(R.string.new_note), ::addNote)
     private val pane = host.column()
     private var navigation: Navigation? = null
-    private val results = NoteSearch(host, { client.list(filter, it) }, 90) { host.show(Editor(host, it)) }
+    private val results = NoteSearch(host, { client.list(filter, it) }, 90, ::openNote)
 
     init {
         val heading = host.column().apply {
@@ -209,7 +221,7 @@ internal class NoteList(private val host: MainActivity) : FrameLayout(host) {
             addView(host.icon(R.drawable.ic_menu_open, "Views and tags", ::chooseView))
             fill(heading)
             addView(host.icon(R.drawable.ic_sync, "Sync now", ::syncNow))
-            addView(host.icon(R.drawable.ic_settings, "Settings", ::preferences))
+            addView(host.icon(R.drawable.ic_settings, "Settings", preferences))
         }
         addView(pane.apply {
             addView(bar)
@@ -226,8 +238,6 @@ internal class NoteList(private val host: MainActivity) : FrameLayout(host) {
         })
     }
 
-    private fun preferences() = host.show(Preferences(host, JSONObject(client.settings())))
-
     private fun syncNow() {
         val settings = JSONObject(client.settings())
         if (settings.optString("Repository").isEmpty()) {
@@ -242,7 +252,7 @@ internal class NoteList(private val host: MainActivity) : FrameLayout(host) {
         host.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(windowToken, 0)
         results.search.clearFocus()
         val panel = Navigation(host, filter, JSONObject(client.counts()), ::select,
-            ::closeNavigation, ::preferences, ::syncNow)
+            ::closeNavigation, preferences, ::syncNow)
         pane.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         pane.descendantFocusability = FOCUS_BLOCK_DESCENDANTS
         plus.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -266,11 +276,52 @@ internal class NoteList(private val host: MainActivity) : FrameLayout(host) {
         super.onDetachedFromWindow()
     }
 
+    private fun remember(visit: Visit) {
+        history.addLast(visit)
+        if (history.size > 50) history.removeFirst()
+    }
+
+    // The first Back from an editor always reveals its list. Only a new
+    // choice makes the note we just left a destination for a later Back.
+    private fun openNote(note: JSONObject) {
+        val id = note.getString("ID")
+        lastNote?.takeIf { it.noteID != id }?.let(::remember)
+        lastNote = Visit(filter, results.position(), id)
+        open(note)
+    }
+
     private fun select(view: String) {
+        if (view != filter) {
+            remember(lastNote ?: Visit(filter, results.position()))
+            lastNote = null
+        }
+        showList(view)
+    }
+
+    private fun showList(view: String, position: NoteSearch.Position = NoteSearch.Position()) {
         filter = view
         title.text = view
         plus.visibility = if (view == "Trash" || view == "Archived") GONE else VISIBLE
-        results.reset()
+        results.reset(position)
+    }
+
+    private fun previousVisit() {
+        lastNote = null
+        while (history.isNotEmpty()) {
+            val visit = history.removeLast()
+            if (visit.filter.startsWith("#") && !JSONObject(client.counts()).has(visit.filter)) continue
+            // Read the latest saved version. If the note left this view,
+            // return to its list unless we're already there.
+            val data = visit.noteID?.let { client.note(visit.filter, it) }
+            if (data.isNullOrEmpty() && visit.filter == filter && visit.position.query.isEmpty()) continue
+            showList(visit.filter, visit.position)
+            if (!data.isNullOrEmpty()) {
+                lastNote = visit
+                open(JSONObject(data))
+            }
+            return
+        }
+        if (filter != "All notes") showList("All notes")
     }
 
     // Back stops at All notes. Home remains the explicit way to leave the app.
@@ -278,14 +329,14 @@ internal class NoteList(private val host: MainActivity) : FrameLayout(host) {
         when {
             navigation != null -> closeNavigation()
             results.search.text.isNotEmpty() -> results.search.text.clear()
-            filter != "All notes" -> select("All notes")
+            else -> previousVisit()
         }
     }
 
     private fun addNote() {
         val tag = if (filter.startsWith("#")) filter.drop(1) else ""
         val note = JSONObject(client.create(tag)).put("Pinned", filter == "Pinned")
-        host.show(Editor(host, note))
+        openNote(note)
     }
 
     fun refresh(info: JSONObject) {

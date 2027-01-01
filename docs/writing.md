@@ -20,9 +20,9 @@ Notes saves changes on this device as you type, even offline. Look for
 - **Android** shows one pane at a time. Tap a note to open it. Tap the back
   arrow to return to the list. To choose a view or tag, tap the menu or the
   current view name. The drawer shows the same categories, counts and
-  tag icons as the desktop sidebar. Back closes the drawer, clears search
-  or returns to **All notes**. At the top level Back leaves the app open.
-  Use Home to leave the app.
+  tag icons as the desktop sidebar. Use **Back** to
+  [revisit notes and lists](#find-and-organize-notes) and Home to leave
+  the app.
 
 Each note has a one-line title. The second line shows the local date and
 time of the last edit and the tags that fit. Open the note for the full
@@ -337,6 +337,17 @@ on the operating system and the recording tool. Linux and macOS have no
 equivalent switch in Dense Notes.
 
 ## Find and organize notes
+
+On Android, **Back** or the editor arrow returns to the list where you
+opened the note. From the list, **Back** closes an open drawer or clears
+a search first. Keep pressing **Back** to revisit earlier notes, views
+and tags. The app remembers your search and list position for each visit.
+
+For example, open a packing list in **Pinned**, go back to **Pinned**,
+then choose the **Travel** tag and open a map. Press **Back** to see
+**Travel**, again to reopen the packing list and again to see **Pinned**.
+At the start of the history, **Back** leaves **All notes** open.
+Restarting the app clears this history.
 
 **Search notes** looks for all your words in the current view. They can
 appear in any order, even across the title, body and tags. For example,

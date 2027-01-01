@@ -60,17 +60,23 @@ class SmokeTest : Instrumentation() {
     }
 
     override fun onStart() {
-        val scrollOnly = params.getString("focus") == "scroll"
+        val focus = params.getString("focus")
         val result = Bundle().apply {
             putString("class", SmokeTest::class.java.name)
-            putString("test", if (scrollOnly) "editorScroll" else "offlineMarkdown")
+            putString("test", when (focus) {
+                "scroll" -> "editorScroll"
+                "navigation" -> "navigation"
+                else -> "offlineMarkdown"
+            })
             putInt("numtests", 1)
             putInt("current", 1)
         }
         sendStatus(1, result)
         val failure = runCatching {
+            if (focus == "navigation") return@runCatching navigationChecks(PASSWORD)
             editorScrollChecks()
-            if (scrollOnly) return@runCatching
+            if (focus == "scroll") return@runCatching
+            navigationChecks(PASSWORD)
             editorInputChecks()
             selectAllChecks()
             pictureViewerChecks()

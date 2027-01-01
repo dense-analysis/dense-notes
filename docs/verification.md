@@ -4,6 +4,25 @@ This page records which checks ran for each Dense Notes build and how
 to repeat the checks. See [Build Dense Notes](build.md) for the required
 tools and [How Dense Notes works](implementation.md) for the source history.
 
+## Android Back history
+
+`NavigationChecks.kt` in the [Android test suite][st] opens a temporary
+notebook in a test window. It taps the native drawer and note rows,
+captures which note the list sends to the editor and reattaches the list
+on return. Run just these checks with the debug and test APKs installed.
+
+```sh
+adb shell am instrument -w -e focus navigation \
+  app.densenotes.test/app.densenotes.SmokeTest
+```
+
+On an Android 9 x86-64 emulator we opened a pinned note from search,
+then a second note under a tag. After closing the drawer and clearing
+search, Back reopened the first note with its updated title. Its original
+query and **Pinned** list were still available. The checks also passed
+for two notes in one list, repeated taps, a deleted note, a removed tag,
+restoring a partially visible row and stopping at **All notes**.
+
 ## Version 1.3.0
 
 The [release checks](releases.md#publish-and-recover) verified that

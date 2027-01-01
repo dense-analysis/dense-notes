@@ -129,6 +129,19 @@ handles the keyboard, share sheet, SSH key and ZIP file pickers. Edits
 wait 250 milliseconds after typing before saving. The editor also flushes
 pending changes on pause and before leaving the note.
 
+### Android Back history
+
+`NoteList` keeps up to 50 previous visits in memory. Each visit holds
+the view or tag, search query, first visible row, pixel offset and an
+optional note ID. The editor returns to the same list. Choosing a
+different note or view puts the last visit on the stack, so pressing
+Back twice never sends you straight back into the editor you just left.
+
+Back restores the list and asks the local notebook for the latest version
+of the note in that view. If the note moved or was deleted, the list is
+still available. Back skips tags that no longer exist. The history stays
+out of the Android saved state, the notebook and sync.
+
 ## Note search
 
 Desktop, Android and the Android share picker use the same
