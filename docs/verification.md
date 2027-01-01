@@ -4,7 +4,23 @@ This page records which checks ran for each Dense Notes build and how
 to repeat the checks. See [Build Dense Notes](build.md) for the required
 tools and [How Dense Notes works](implementation.md) for the source history.
 
-## First launch and Git setup
+## Version 1.6.0
+
+The [release checks](releases.md#publish-and-recover) confirmed version
+1.6.0 and local build 10. Both tag formats produced build 11 in a simulated
+eighth release run.
+
+On the merged version, `make test` and `make ci-validate` passed. The
+Linux desktop passed the Git over SSH round trip. The AppImage passed
+the native Wayland checks for setup, resizing, encrypted saves, HTML
+paste and Markdown copy. We verified the offline notice in the Linux
+binary and both architectures of the Android debug APK.
+
+The Android debug and test APKs built. Lint reported 14 warnings and
+no errors. The focused Android checks below ran separately before the
+merge. We did not run the merged APKs on a device or emulator.
+
+### First launch and Git setup
 
 `make test`, `xvfb-run -a make desktop-check` and `make wayland-check`
 passed on Linux. In a fresh X11 notebook, one paste filled both masked
@@ -44,7 +60,7 @@ including offline restart, conflicts, ZIP transfer and HTML paste.
 
 We did not test 1Password itself, a physical phone, Windows or macOS.
 
-## Checklist menu
+### Checklist menu
 
 The [checklist tests](../packages/markdown/lists_test.go) passed for
 mixed and nested tasks, empty labels, quoted numbered lists, CRLF and

@@ -1,14 +1,17 @@
 # Versioned releases
 
-**1.5.0** updates the version and build numbers. It retains the behavior
-of 1.4.0, including Android [Back history](writing.md#find-and-organize-notes).
+**1.6.0** adds **Check all** and **Uncheck all** to the
+[Tasks menu](writing.md#make-a-checklist) on desktop and Android.
+When you [create a notebook](sync.md#protect-your-notes), you can fill
+both password fields with one paste on desktop or Autofill on Android.
+You can then set up Git sync or skip it and start writing offline.
 
-Local Android and macOS packages use build 9. To keep the notebook on
+Local Android and macOS packages use build 10. To keep the notebook on
 Android, install the update over the existing app with the same application
 ID and signing key. Tagged builds follow the
 [release build sequence](#publish-and-recover).
 
-Pushing a new tag such as `1.5.0` or `v1.5.0` starts the
+Pushing a new tag such as `1.6.0` or `v1.6.0` starts the
 [Release workflow](../.github/workflows/release.yml) on GitHub. A tag
 such as `v1.2.3-rc.1` produces a prerelease. Use three numeric components
 with no leading zeros and an optional prerelease suffix. Build metadata
@@ -110,12 +113,12 @@ We verified the first official version, 1.0.0, on an Android 9 emulator.
 The debug signing certificates matched and app data survived the local
 upgrade from build 2 to build 3.
 
-For 1.5.0, `bash packaging/check-release.sh` checked the local versions
+For 1.6.0, `bash packaging/check-release.sh` checked the local versions
 and simulated the first two release runs in a temporary directory. It
 verified build 4 for `v1.0.0` and build 5 for `1.1.0`. We also ran
 [`stamp-release.sh`](../packaging/stamp-release.sh) on copies of the
-package files. Both `1.5.0` and `v1.5.0` produced build 10 for a simulated
-seventh run. Neither script publishes a tag or release.
+package files. Both `1.6.0` and `v1.6.0` produced build 11 for a simulated
+eighth run. Neither script publishes a tag or release.
 
 The publishing job alone has write access to repository contents. It checks
 for five nonempty downloads, generates checksums and verifies that the tag
