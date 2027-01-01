@@ -78,6 +78,11 @@ title, scrollable body and actions the same side margins. Android uses
 [spacing]: https://learn.microsoft.com/windows/apps/design/basics/content-basics
 [targets]: https://support.google.com/accessibility/android/answer/7101858
 
+The [desktop Settings form](../cmd/dense-notes/settings.go) uses up to
+1,092 logical units of width for the Git and local notes sections. It
+stacks them when fewer than 700 units are available. The panel leaves
+at least 24 units on each side until it reaches its minimum width.
+
 The [desktop palette](../cmd/dense-notes/theme.go) applies to the native
 Go widgets and the custom drawing in the editor. At startup Windows uses
 the system light or dark setting. Linux reads the [settings portal][xdg]

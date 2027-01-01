@@ -202,7 +202,7 @@ func (ui *notesWindow) settings() {
 		local.Add(help(ui.unlockWarning))
 	}
 	size := ui.w.Canvas().Size()
-	width := min(float32(840), size.Width-88)
+	width := min(float32(1092), size.Width-88)
 	var content *fyne.Container
 	if width >= 700 {
 		content = container.NewGridWithColumns(2, inset(0, 0, 0, 6, formSection(git)), inset(0, 0, 6, 0, formSection(local)))

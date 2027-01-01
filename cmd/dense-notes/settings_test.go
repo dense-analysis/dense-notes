@@ -12,6 +12,7 @@ import (
 	"dense.notes/packages/notebook"
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/test"
+	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 )
 
@@ -276,6 +277,38 @@ func TestTrashSettings(t *testing.T) {
 				t.Error("unexpected dialog state")
 			}
 		})
+	}
+}
+
+func TestDesktopSettingsWidth(t *testing.T) {
+	ui, _ := testWindow(t)
+	check := func(window, want float32) float32 {
+		t.Helper()
+		ui.w.Resize(fyne.NewSize(window, 760))
+		ui.settings()
+		defer tapViewerButton(t, ui, "Cancel")
+		var panelWidth, repoWidth float32
+		for _, obj := range test.LaidOutObjects(ui.w.Canvas().Overlays().Top()) {
+			switch v := obj.(type) {
+			case *widget.PopUp:
+				panelWidth = v.Size().Width
+			case *widget.Entry:
+				if v.PlaceHolder == "git@host:owner/notes.git" {
+					repoWidth = v.Size().Width
+				}
+			}
+		}
+		if panelWidth != want {
+			t.Errorf("at width %g, settings width = %g, want %g", window, panelWidth, want)
+		}
+		return repoWidth
+	}
+	check(808, 760)
+	check(1024, 976)
+	const address = "notes-backup@198.51.100.123:/home/notes-backup/dense-notes"
+	need := fyne.MeasureText(address, theme.TextSize(), fyne.TextStyle{}).Width + 2*theme.InnerPadding()
+	if got := check(1920, 1132); got < need {
+		t.Errorf("SSH repository field width = %g, need %g", got, need)
 	}
 }
 
