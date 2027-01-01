@@ -49,12 +49,18 @@ func (d *document) toolbar() fyne.CanvasObject {
 	table.Importance = widget.LowImportance
 	d.formatBar = buttonRow(button("Checklist", "list-check", action("checklist")), table)
 	// Keep the insertion actions available as icons in a narrow list row.
-	d.clearChecked = widget.NewButton("Clear checked", action("clearChecked"))
-	d.clearChecked.Importance = widget.LowImportance
+	d.tasks = button("Tasks", "chevron-down", func() {
+		d.ui.popup(fyne.NewMenu("Tasks",
+			menuItem("Check all", "check-all", action("checkAll")),
+			menuItem("Uncheck all", "uncheck-all", action("uncheckAll")),
+			menuItem("Clear checked", "trash", action("clearChecked")),
+		), d.tasks)
+	})
+	d.tasks.IconPlacement = widget.ButtonIconTrailingText
 	d.listBar = buttonRow(
 		newNamedButton("Decrease indent", icon("indent-decrease"), action("outdent")),
 		newNamedButton("Increase indent", icon("indent-increase"), action("indent")),
-		d.clearChecked,
+		d.tasks,
 		newNamedButton("Checklist", icon("list-check"), action("checklist")),
 		newNamedButton("Table", theme.GridIcon(), action("table")),
 	)
@@ -74,11 +80,11 @@ func (d *document) showTools() {
 		bar = d.listBar
 		task = d.marker.Kind == "task"
 	}
-	if task != d.clearChecked.Visible() {
+	if task != d.tasks.Visible() {
 		if task {
-			d.clearChecked.Show()
+			d.tasks.Show()
 		} else {
-			d.clearChecked.Hide()
+			d.tasks.Hide()
 		}
 		// Move the following insertion buttons when the middle action changes.
 		d.listBar.Refresh()
@@ -109,7 +115,9 @@ func (d *document) format(action string) bool {
 	e := d.ui.body
 	// List commands operate on the original Markdown offsets. Expanding
 	// a cross-block selection first would discard the focused list item.
-	if action != "indent" && action != "outdent" && action != "clearChecked" {
+	setChecks := action == "checkAll" || action == "uncheckAll"
+	checklist := setChecks || action == "clearChecked"
+	if action != "indent" && action != "outdent" && !checklist {
 		d.editRange()
 	}
 	start, end := e.selection()
@@ -129,9 +137,9 @@ func (d *document) format(action string) bool {
 		text += d.gap
 		from := d.from + len(d.gap)
 		a, b := from+start, from+end
-		// Clearing always targets the active checklist, even if a
-		// backwards drag also selected text in an earlier list.
-		if d.span != nil && action != "clearChecked" {
+		// Task actions target the active checklist, even if a backwards
+		// drag also selected text in an earlier list.
+		if d.span != nil && !checklist {
 			a, b = d.span.bounds()
 		}
 		if d.source && action == "enter" {
@@ -157,7 +165,13 @@ func (d *document) format(action string) bool {
 		if d.span != nil && d.span.anchor > d.span.caret {
 			anchor, caret = caret, anchor
 		}
-		d.place(caret, false)
+		// Checking boxes preserves all offsets. Keep the focused task
+		// mounted even if the other end of the selection is in another list.
+		focus := caret
+		if setChecks && d.span != nil {
+			anchor, caret = d.span.anchor, d.span.caret
+		}
+		d.place(focus, false)
 		if anchor != caret && d.cell == nil {
 			d.selectRange(anchor, caret)
 		}

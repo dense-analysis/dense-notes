@@ -148,10 +148,17 @@ item. The left arrow moves it out one level. Select several items to
 move them together. On narrow screens, swipe the Android toolbar sideways
 to reach the other controls.
 
-In a checklist, tap **Clear checked** to remove completed items in that
-checklist. A blank line separates checklists. Unchecked items under a
-removed task move up. **Undo** restores all the removed items in one
-step. Checking or unchecking a box also has its own undo and redo step.
+On desktop and Android, place the cursor in a checklist and open **Tasks**.
+The menu applies to that checklist, including nested tasks. A blank line
+separates checklists.
+
+- **Check all** marks every task complete.
+- **Uncheck all** resets every box so you can reuse the list.
+- **Clear checked** removes completed tasks. Unchecked items under a
+  removed task move up.
+
+**Undo** reverses the whole action in one step. You can also undo and
+redo individual checkbox changes.
 
 ## Edit a table
 

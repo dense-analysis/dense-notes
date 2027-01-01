@@ -129,3 +129,48 @@ func TestListClearChecked(t *testing.T) {
 		}
 	}
 }
+
+func TestListCheckAll(t *testing.T) {
+	for _, tc := range []struct{ before, checked, unchecked string }{
+		{
+			"- [ ] A\n  - [X] **¦🍵**\n  - [ ]\n- [x] D",
+			"- [x] A\n  - [X] **🍵**\n  - [x]\n- [x] D",
+			"- [ ] A\n  - [ ] **🍵**\n  - [ ]\n- [ ] D",
+		},
+		{
+			"- [ ] A\n\n- [ ] ¦B\n- [x] C\n- plain\n- [x] D",
+			"- [ ] A\n\n- [x] B\n- [x] C\n- plain\n- [x] D",
+			"- [ ] A\n\n- [ ] B\n- [ ] C\n- plain\n- [x] D",
+		},
+		{
+			"> 1) [X]A\r\n> 2) [¦ ] ~~B~~ [x]\r\n>\r\n> 3) [ ] C",
+			"> 1) [X]A\r\n> 2) [x] ~~B~~ [x]\r\n>\r\n> 3) [ ] C",
+			"> 1) [ ]A\r\n> 2) [ ] ~~B~~ [x]\r\n>\r\n> 3) [ ] C",
+		},
+		{
+			"- [ ] ¦A\n  ~~~\n  - [ ] example\n  ~~~\n- [x] B\n\n  - [x] C",
+			"- [x] A\n  ~~~\n  - [ ] example\n  ~~~\n- [x] B\n\n  - [x] C",
+			"- [ ] A\n  ~~~\n  - [ ] example\n  ~~~\n- [ ] B\n\n  - [x] C",
+		},
+	} {
+		left, right, _ := strings.Cut(tc.before, "¦")
+		for action, text := range map[string]string{"checkAll": tc.checked, "uncheckAll": tc.unchecked} {
+			want := Edit{text, len(left), len(left + right)}
+			for _, source := range []string{left + right, text} {
+				if got := Format(source, want.Start, want.End, action); got != want {
+					t.Errorf("%s(%q) = %+v, want %+v", action, source, got, want)
+				}
+			}
+		}
+	}
+}
+
+func TestCheckAllOutsideChecklist(t *testing.T) {
+	for _, text := range []string{"- [x] A\n- [ ] B\n- plain", "~~~\n- [x] example", "| task |\n| --- |\n| - [ ] C |"} {
+		for _, action := range []string{"checkAll", "uncheckAll"} {
+			if got := Format(text, len(text), len(text), action); got != (Edit{text, len(text), len(text)}) {
+				t.Errorf("%s outside a checklist changed %q to %+v", action, text, got)
+			}
+		}
+	}
+}

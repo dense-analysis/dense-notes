@@ -302,11 +302,13 @@ the checked state.
 
 The [list commands](../packages/markdown/lists.go) use parsed list items
 and their parent markers to shift indentation. A new numbered sublist
-starts at one. Clearing a checklist stops at a blank line or an ordinary
-sibling item. It promotes unchecked children and leaves other checklists
-alone. The clients submit each result through the same edit history used
-for typing and checkbox changes. Both show indent arrows in lists and
-reserve **Clear checked** for tasks.
+starts at one. Both clients show indent arrows in lists and a
+[Tasks menu](writing.md#make-a-checklist) in checklists. All three menu
+actions include nested tasks and stop at a blank line or an ordinary
+sibling item. **Check all** and **Uncheck all** change only the marker
+bytes that need updating, preserving the source offsets. **Clear checked**
+removes completed tasks and promotes unchecked children. Each change
+goes through the editor's normal save and undo paths as a single edit.
 
 Checklist behavior follows the [Notes checklist][tasks] pattern.
 Table creation and keyboard navigation follow [Notes tables][tables]. As in

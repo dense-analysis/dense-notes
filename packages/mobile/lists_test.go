@@ -17,6 +17,8 @@ func TestMobileListActions(t *testing.T) {
 		want   markdown.Edit
 	}{
 		{"indent", markdown.Edit{Text: "- [x] 🍵\n  - [ ] 🍋", Start: 17, End: 19}},
+		{"checkAll", markdown.Edit{Text: "- [x] 🍵\n- [x] 🍋", Start: 15, End: 17}},
+		{"uncheckAll", markdown.Edit{Text: "- [ ] 🍵\n- [ ] 🍋", Start: 15, End: 17}},
 		{"clearChecked", markdown.Edit{Text: "- [ ] 🍋", Start: 6, End: 8}},
 	} {
 		var got markdown.Edit

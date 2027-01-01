@@ -7,20 +7,14 @@ import android.content.Intent
 import android.graphics.Rect
 import android.graphics.Typeface
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
 import android.text.InputType
-import android.text.SpannableString
-import android.text.Spanned
-import android.text.style.ImageSpan
 import android.view.DragAndDropPermissions
 import android.view.DragEvent
-import android.view.MenuItem
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.LinearLayout
-import android.widget.PopupMenu
 import android.widget.ScrollView
 import mobile.Mobile
 import org.json.JSONArray
@@ -136,7 +130,7 @@ internal class Editor(
             body.restore(state.getBoolean("markdown"), state.getInt("caret"), state.getBoolean("bodyFocus"))
         }
         bar = EditorBar(host, body, host::goBack, { toggle("Pinned") }, { move(it) }) { anchor ->
-            if (flush()) actions(PopupMenu(host, anchor))
+            if (flush()) actions(ActionMenu(anchor))
         }
         bar.update(note.getBoolean("Pinned"), edits)
         addView(bar)
@@ -446,16 +440,7 @@ internal class Editor(
         super.onDetachedFromWindow()
     }
 
-    private fun actions(popup: PopupMenu) {
-        if (Build.VERSION.SDK_INT >= 29) popup.setForceShowIcon(true)
-        fun action(name: String, icon: Int, block: () -> Unit): MenuItem {
-            // Android 9 hides native popup icons and has no force-show API.
-            val item = if (Build.VERSION.SDK_INT >= 29) popup.menu.add(name).setIcon(icon)
-            else popup.menu.add(SpannableString("   $name").apply {
-                setSpan(ImageSpan(host, icon), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            })
-            return item.setOnMenuItemClickListener { block(); true }
-        }
+    private fun actions(popup: ActionMenu) = with(popup) {
         action(host.getString(android.R.string.selectAll), R.drawable.ic_select_all, body::selectAll)
         action("Version history", R.drawable.ic_history, ::history).isEnabled = !importing
         if (conflict.visibility == VISIBLE) action("Resolve conflict", R.drawable.ic_warning, ::resolve)
@@ -486,6 +471,6 @@ internal class Editor(
                 .putExtra(Intent.EXTRA_SUBJECT, note.name()).putExtra(Intent.EXTRA_TEXT, note.getString("Text"))
             host.startActivity(Intent.createChooser(share, "Share Markdown"))
         }
-        popup.show()
+        show()
     }
 }

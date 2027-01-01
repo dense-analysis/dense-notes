@@ -97,10 +97,16 @@ func (e Edit) formatList(action string) Edit {
 	}
 	start := strings.LastIndexByte(e.Text[:item.Pos()], '\n') + 1
 	b := listEdit{Edit: e, data: []byte(e.Text), quotes: strings.Count(e.Text[start:item.Pos()], ">")}
-	if action == "clearChecked" {
-		b.clearChecked(item)
-	} else {
+	if action == "indent" || action == "outdent" {
 		b.move(item, e.End, action == "indent")
+	} else {
+		b.editChecklist(item, action)
+		if action != "clearChecked" {
+			// Checkbox marks occupy one byte, so even a selection inside
+			// the marker keeps its original offsets.
+			e.Text = string(b.data)
+			return e
+		}
 	}
 	if b.next == 0 {
 		return e
@@ -259,7 +265,7 @@ func (e *listEdit) checklistRange(pos int) (int, int) {
 	return from, len(e.data)
 }
 
-func (e *listEdit) clearChecked(item *ast.ListItem) {
+func (e *listEdit) editChecklist(item *ast.ListItem, action string) {
 	if taskOf(item) == nil {
 		return
 	}
@@ -283,15 +289,24 @@ func (e *listEdit) clearChecked(item *ast.ListItem) {
 		if taskOf(row) == nil {
 			break
 		}
-		e.clearItem(row, from, until, 0)
+		e.editItem(row, from, until, 0, action)
 	}
 }
 
-func (e *listEdit) clearItem(row *ast.ListItem, from, until, promote int) {
+func (e *listEdit) editItem(row *ast.ListItem, from, until, promote int, action string) {
 	start := e.lineStart(row)
 	_, marker, width := e.margin(start)
-	task := taskOf(row)
-	clear := marker == row.Pos() && start >= from && start < until && task != nil && task.IsChecked
+	clear := false
+	if task := taskOf(row); task != nil && marker == row.Pos() && start >= from && start < until {
+		switch {
+		case action == "checkAll" && !task.IsChecked:
+			e.data[task.Pos()+1] = 'x'
+		case action == "uncheckAll" && task.IsChecked:
+			e.data[task.Pos()+1] = ' '
+		case action == "clearChecked":
+			clear = task.IsChecked
+		}
+	}
 	cursor, shift := start, promote
 	if clear {
 		// Remove explicit continuations of the task's first paragraph.
@@ -326,7 +341,7 @@ func (e *listEdit) clearItem(row *ast.ListItem, from, until, promote int) {
 				_, _, indent := e.margin(at)
 				amount += indent - width
 			}
-			e.clearItem(child, from, until, amount)
+			e.editItem(child, from, until, amount, action)
 			cursor = e.after(child)
 		}
 	}

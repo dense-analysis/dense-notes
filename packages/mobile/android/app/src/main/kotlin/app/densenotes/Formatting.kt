@@ -1,6 +1,7 @@
 package app.densenotes
 
 import android.content.Context
+import android.view.View
 import android.widget.HorizontalScrollView
 import android.widget.PopupMenu
 import android.widget.TextView
@@ -67,14 +68,20 @@ internal class Formatting(private val context: Context, private val apply: (Stri
         addView(row)
     }
 
-    private fun tool(label: String, description: String, action: String): TextView {
-        val button = context.button(label) { apply(action) }
+    private fun tool(label: String, description: String, action: String? = null): TextView {
+        val button = context.button(label) { action?.let(apply) }
         button.contentDescription = description
         button.tooltipText = description
         button.pad(6, 0)
         button.textSize = 14f
         row.addView(button)
         return button
+    }
+
+    fun tasks(anchor: View) = ActionMenu(anchor).apply {
+        action("Check all", R.drawable.ic_check_all) { apply("checkAll") }
+        action("Uncheck all", R.drawable.ic_uncheck_all) { apply("uncheckAll") }
+        action("Clear checked", R.drawable.ic_trash) { apply("clearChecked") }
     }
 
     fun normal(kind: String = "") {
@@ -85,9 +92,9 @@ internal class Formatting(private val context: Context, private val apply: (Stri
         if (kind.isNotEmpty()) {
             row.addView(context.icon(R.drawable.ic_indent_decrease, "Decrease indent") { apply("outdent") })
             row.addView(context.icon(R.drawable.ic_indent_increase, "Increase indent") { apply("indent") })
-            if (kind == "checklist") tool("Clear checked", "Clear checked", "clearChecked").apply {
-                pad(0, 0)
-                textSize = 13f
+            if (kind == "checklist") tool("Tasks", "Tasks").apply {
+                symbol(R.drawable.ic_chevron_down, blue, 16, trailing = true)
+                setOnClickListener { tasks(it).show() }
             }
             row.addView(context.icon(R.drawable.ic_list_check, "Checklist") { apply("checklist") })
             row.addView(context.icon(R.drawable.ic_table, "Insert table") { apply("table") })
@@ -109,7 +116,7 @@ internal class Formatting(private val context: Context, private val apply: (Stri
         view.scrollTo(0, 0)
         tool("+ Row", "Insert row below", "addRow")
         tool("+ Column", "Insert column to the right", "addColumn")
-        val remove = tool("Remove", "Remove row or column", "remove")
+        val remove = tool("Remove", "Remove row or column")
         remove.isEnabled = cell.row > 0 || columns > 1
         if (!remove.isEnabled) remove.setTextColor(neutral)
         remove.setOnClickListener {

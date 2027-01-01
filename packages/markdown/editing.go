@@ -36,7 +36,7 @@ func Format(source string, start, end int, action string) Edit {
 		return e.backspace()
 	case "checklist", "bullet", "heading":
 		return e.formatLines(action)
-	case "indent", "outdent", "clearChecked":
+	case "indent", "outdent", "checkAll", "uncheckAll", "clearChecked":
 		return e.formatList(action)
 	case "bold":
 		return e.inline("**")

@@ -44,6 +44,37 @@ including offline restart, conflicts, ZIP transfer and HTML paste.
 
 We did not test 1Password itself, a physical phone, Windows or macOS.
 
+## Checklist menu
+
+The [checklist tests](../packages/markdown/lists_test.go) passed for
+mixed and nested tasks, empty labels, quoted numbered lists, CRLF and
+examples in code and tables. On desktop we checked the menu icons,
+strikethrough, focus, selection, Undo and Redo. In the Linux app we
+checked and unchecked a list from a nested task. The progress ring
+updated and the other checklist in the note stayed unchanged.
+
+`make test` passed, covering offline restart, Markdown paste and rendering,
+conflict preservation, ZIP import and export and Git over SSH. The Linux
+AppImage passed the native Wayland checks. The desktop SSH round trip
+passed on Linux and with the Windows x64 build under Wine. We combined
+the macOS builds and verified both Intel and Apple silicon architectures.
+We did not run native Windows or macOS.
+
+The Android debug and test APKs built. Lint found 13 warnings and no
+errors. On an Android 9 emulator the focused test checked that **Tasks**
+fit a 320 dp editor bar. It invoked each menu item, checked its label
+and icon, and verified the caret, progress, Undo and Redo. With both
+APKs installed, run just the list controls test with this command.
+
+```sh
+adb shell am instrument -w -e focus lists \
+  app.densenotes.test/app.densenotes.SmokeTest
+```
+
+The focused test used a native menu off screen. The software emulator
+exited during repeated attempts at the full Android suite, so we could
+not verify the Android SSH round trip. We did not test a physical phone.
+
 ## Version 1.5.0
 
 `make test` and `make ci-validate` passed. The [release checks][v150]

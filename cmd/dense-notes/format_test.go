@@ -6,6 +6,7 @@ import (
 
 	"dense.notes/packages/markdown"
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/driver/desktop"
 	"fyne.io/fyne/v2/test"
 	"fyne.io/fyne/v2/widget"
@@ -26,6 +27,35 @@ func tapTool(t *testing.T, ui *notesWindow, name string) {
 	t.Fatalf("missing %q button", name)
 }
 
+func tapTask(t *testing.T, ui *notesWindow, name string) {
+	t.Helper()
+	tapTool(t, ui, "Tasks")
+	menu, ok := ui.w.Canvas().Focused().(*widget.PopUpMenu)
+	if !ok {
+		t.Fatal("Tasks did not open a menu")
+	}
+	for _, item := range menu.Items {
+		var label string
+		var hasIcon bool
+		for _, obj := range test.LaidOutObjects(item) {
+			switch o := obj.(type) {
+			case *canvas.Text:
+				label = o.Text
+			case *canvas.Image:
+				hasIcon = hasIcon || o.Visible() && o.Resource != nil
+			}
+		}
+		if label == name {
+			if !hasIcon {
+				t.Fatalf("missing icon for %q", name)
+			}
+			test.Tap(item.(fyne.Tappable))
+			return
+		}
+	}
+	t.Fatalf("missing %q in Tasks menu", name)
+}
+
 func TestListTools(t *testing.T) {
 	for _, markers := range [][2]string{{"- ", "- "}, {"1. ", "2. "}, {"- [ ] ", "- [x] "}} {
 		text := markers[0] + "Parent\n" + markers[1] + "Tea 🍵"
@@ -33,7 +63,7 @@ func TestListTools(t *testing.T) {
 		d := ui.doc
 		d.edit(len(text))
 		if !d.listBar.Visible() || d.formatBar.Visible() || d.cellBar.Visible() ||
-			d.clearChecked.Visible() != strings.Contains(markers[1], "[x]") {
+			d.tasks.Visible() != strings.Contains(markers[1], "[x]") {
 			t.Fatalf("wrong list tools for %q", text)
 		}
 		ui.body.selectBytes(len("Tea "), len("Tea 🍵"))
@@ -59,7 +89,7 @@ func TestListToolsOnEmptyItems(t *testing.T) {
 	d := ui.doc
 	for _, marker := range []string{"- ", "1. "} {
 		test.Type(ui.body, marker)
-		if !d.listBar.Visible() || d.clearChecked.Visible() {
+		if !d.listBar.Visible() || d.tasks.Visible() {
 			t.Fatalf("wrong tools on empty item %q", marker)
 		}
 		ui.body.TypedKey(&fyne.KeyEvent{Name: fyne.KeyBackspace})
@@ -68,14 +98,75 @@ func TestListToolsOnEmptyItems(t *testing.T) {
 		}
 	}
 	tapTool(t, ui, "Checklist")
-	if !d.clearChecked.Visible() {
-		t.Fatal("empty task has no Clear checked action")
+	if !d.tasks.Visible() {
+		t.Fatal("empty task has no Tasks menu")
 	}
 	box, _ := taskAppearance(t, d)
 	test.Tap(box)
-	tapTool(t, ui, "Clear checked")
+	tapTask(t, ui, "Clear checked")
 	if ui.selected.Text != "" || d.listBar.Visible() || ui.w.Canvas().Focused() != ui.body {
 		t.Fatal("clearing every task did not return to a blank editor")
+	}
+}
+
+func TestCheckAllHistory(t *testing.T) {
+	const (
+		other     = "- [ ] Bread\n- [x] Jam\n\n"
+		original  = other + "- [ ] Tea\n  - [X] **Milk**\n- [ ] Cake"
+		checked   = other + "- [x] Tea\n  - [X] **Milk**\n- [x] Cake"
+		unchecked = other + "- [ ] Tea\n  - [ ] **Milk**\n- [ ] Cake"
+	)
+	ui := selectionWindow(t, original)
+	ui.doc.edit(strings.Index(original, "Milk"))
+	ui.body.selectBytes(1, 3)
+	check := func(want string) {
+		t.Helper()
+		if ui.selected.Text != want || ui.w.Canvas().Focused() != ui.body {
+			t.Fatalf("want %q with editor focus, got %q", want, ui.selected.Text)
+		}
+		_, styles := taskAppearance(t, ui.doc)
+		for _, task := range markdown.Parse(want) {
+			label := task.Runs[0].Text
+			if style, ok := styles[label]; !ok || style.Strikethrough != task.Checked {
+				t.Fatalf("incorrect appearance for %q in %q: %+v", label, want, styles)
+			}
+		}
+	}
+	for _, tc := range []struct{ action, want string }{
+		{"Check all", checked}, {"Check all", checked},
+		{"Uncheck all", unchecked}, {"Uncheck all", unchecked},
+	} {
+		tapTask(t, ui, tc.action)
+		check(tc.want)
+		if ui.body.SelectedText() != "il" {
+			t.Fatalf("%s lost selection", tc.action)
+		}
+	}
+	for _, want := range []string{checked, original} {
+		test.Tap(ui.undoButton)
+		check(want)
+	}
+	for _, want := range []string{checked, unchecked} {
+		test.Tap(ui.redoButton)
+		check(want)
+	}
+}
+
+func TestTasksUseActiveChecklist(t *testing.T) {
+	const original = "- [ ] Bread\n\n- [ ] Tea\n- [ ] Cake"
+	ui := selectionWindow(t, original)
+	ui.doc.edit(len(original))
+	ui.doc.selectRange(len(original), 6)
+	tapTask(t, ui, "Check all")
+	if ui.selected.Text != "- [ ] Bread\n\n- [x] Tea\n- [x] Cake" {
+		t.Fatal("backwards selection changed the wrong list", ui.selected.Text)
+	}
+	if r := ui.doc.span; r == nil || r.anchor != len(original) || r.caret != 6 || ui.body.Text != "Cake" {
+		t.Fatal("checking tasks lost the selection or active item")
+	}
+	tapTask(t, ui, "Uncheck all")
+	if ui.selected.Text != original {
+		t.Fatal("unchecking used a different list", ui.selected.Text)
 	}
 }
 
@@ -108,12 +199,12 @@ func TestClearCheckedHistory(t *testing.T) {
 		test.Tap(box)
 		check(want)
 	}
-	tapTool(t, ui, "Clear checked")
+	tapTask(t, ui, "Clear checked")
 	check(cleared)
 	if ui.body.SelectedText() != "ak" {
 		t.Fatal("clearing completed items lost the selection in a remaining item")
 	}
-	tapTool(t, ui, "Clear checked")
+	tapTask(t, ui, "Clear checked")
 	for _, want := range []string{checked, original, checked, original} {
 		test.Tap(ui.undoButton)
 		check(want)
