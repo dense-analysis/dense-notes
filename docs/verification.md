@@ -4,6 +4,15 @@ This page records which checks ran for each Dense Notes build and how
 to repeat the checks. See [Build Dense Notes](build.md) for the required
 tools and [How Dense Notes works](implementation.md) for the source history.
 
+## Version 1.5.0
+
+`make test` and `make ci-validate` passed. The [release checks][v150]
+confirmed 1.5.0 and local build 9. Both tag formats produced build 10
+in a simulated seventh run. Only the version metadata and documentation
+changed since 1.4.0. We did not rebuild or run the native apps for this tag.
+
+[v150]: releases.md#publish-and-recover
+
 ## Version 1.4.0
 
 The [release checks](releases.md#publish-and-recover) passed for 1.4.0,
