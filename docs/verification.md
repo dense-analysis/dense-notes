@@ -4,7 +4,29 @@ This page records which checks ran for each Dense Notes build and how
 to repeat the checks. See [Build Dense Notes](build.md) for the required
 tools and [How Dense Notes works](implementation.md) for the source history.
 
-## Android Back history
+## Version 1.4.0
+
+The [release checks](releases.md#publish-and-recover) passed for 1.4.0,
+local build 8. On Android 9 the debug APK updated in place from 1.2.1,
+build 6. The signing certificates matched. We verified the alignment
+and signatures of the debug and test-only APKs and found the new notice
+in both ARM64 and x86-64 libraries. We built the unsigned release APK
+and checked its alignment. Lint reported 14 warnings and no errors.
+The test-only package used a disposable signing key.
+
+`make test` and the Linux desktop SSH round trip under Xvfb passed.
+The Go tests cover offline restart, Markdown rendering and HTML paste,
+conflicts, ZIP import and export and Git over SSH. We did not test a
+physical phone, Windows or macOS.
+
+The [Android round trip](../packages/notebook/android_test.go) passed
+on Android 9 in 129 seconds, including image sharing and Git over SSH.
+An earlier run expected a single result for `Offline check` in the share
+picker. The welcome guide contains both `offline` and `Checklist`.
+We added `Simple` from the target note's body to the test query. One run
+was interrupted before the successful rerun.
+
+### Android Back history
 
 `NavigationChecks.kt` in the [Android test suite][st] opens a temporary
 notebook in a test window. It taps the native drawer and note rows,
@@ -22,6 +44,17 @@ search, Back reopened the first note with its updated title. Its original
 query and **Pinned** list were still available. The checks also passed
 for two notes in one list, repeated taps, a deleted note, a removed tag,
 restoring a partially visible row and stopping at **All notes**.
+
+In the standalone test-only APK on Android 9, we opened **Trip** from
+**Pinned** and tapped the editor arrow to return to **Pinned**. We
+selected the **Guide** tag and opened **Welcome to Dense Notes**.
+Successive system Back key presses showed **Guide**, **Trip**, **Pinned**
+and **All notes**. A fifth press left **All notes** on screen.
+
+Android 15 installed the debug and test APKs. A System UI timeout dialog
+kept the test window from getting focus. The software emulator stopped
+during the retries, including after a restart. We could not verify Back
+on Android 15 or test the predictive Back gesture.
 
 ## Version 1.3.0
 
