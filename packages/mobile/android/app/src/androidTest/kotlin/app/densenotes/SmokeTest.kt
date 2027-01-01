@@ -66,6 +66,7 @@ class SmokeTest : Instrumentation() {
             putString("test", when (focus) {
                 "scroll" -> "editorScroll"
                 "navigation" -> "navigation"
+                "lists" -> "listTools"
                 else -> "offlineMarkdown"
             })
             putInt("numtests", 1)
@@ -73,6 +74,9 @@ class SmokeTest : Instrumentation() {
         }
         sendStatus(1, result)
         val failure = runCatching {
+            if (focus == "lists") return@runCatching ui {
+                listTools(ContextThemeWrapper(targetContext, R.style.AppTheme))
+            }
             if (focus == "navigation") return@runCatching navigationChecks(PASSWORD)
             editorScrollChecks()
             if (focus == "scroll") return@runCatching

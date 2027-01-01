@@ -1,7 +1,10 @@
 package app.densenotes
 
 import android.content.Context
+import android.text.Spanned
+import android.text.style.ImageSpan
 import android.view.KeyEvent
+import android.view.Menu
 import android.view.View
 import android.view.ViewGroup
 import android.widget.CheckBox
@@ -210,13 +213,27 @@ internal fun listTools(context: Context) {
     }
     body.restore(false, 6, true)
     bar.measureEditor(320)
-    check(tool("Clear checked").right <= body.toolbar.width)
+    val tasks = tool("Tasks") as TextView
+    check(tasks.isClickable && tasks.right <= body.toolbar.width)
+    check(tasks.compoundDrawables.any { it != null && !it.bounds.isEmpty })
+    // This bar is measured off-screen. Invoke the native menu without a window.
+    val menu = body.formatting.tasks(tasks).menu
+    val items = (0 until menu.size()).map(menu::getItem)
+    check(items.map { it.title.toString().trim() } == listOf("Check all", "Uncheck all", "Clear checked"))
+    for (item in items) {
+        val title = item.title as? Spanned
+        check(item.icon != null || title?.getSpans(0, 1, ImageSpan::class.java)?.singleOrNull() != null)
+    }
+    fun task(name: String) {
+        val item = items.single { it.title.toString().trim() == name }
+        check(menu.performIdentifierAction(item.itemId, Menu.FLAG_PERFORM_NO_CLOSE))
+    }
     check(checkboxes().first().performClick())
     val both = "- [x] Tea\n- [x] Milk"
     state(both, true, true)
     check(checkboxes().first().performClick())
     state(source, false, true)
-    check(tool("Clear checked").performClick())
+    task("Clear checked")
     state("- [ ] Tea", false)
     for (action in listOf("Undo", "Redo")) {
         check(tool(action).performClick())
@@ -226,6 +243,22 @@ internal fun listTools(context: Context) {
         check(tool(action).performClick())
         if (action == "Undo") state(source, false, true) else state("- [ ] Tea", false)
     }
+    val other = "\n\n- [x] Jam\n- [ ] Bread"
+    val neither = "- [ ] Tea\n- [ ] Milk"
+    note.put("Text", neither + other)
+    body.replace(neither + other, 7)
+    task("Check all")
+    state(both + other, true, true, true, false)
+    check(body.caret == 7)
+    task("Uncheck all")
+    state(neither + other, false, false, true, false)
+    check(body.caret == 7)
+    for (action in listOf("Undo", "Redo")) {
+        check(tool(action).performClick())
+        state(both + other, true, true, true, false)
+        check(tool(action).performClick())
+        state(neither + other, false, false, true, false)
+    }
     for ((before, after) in listOf(
         source to "- [ ] Tea\n  - [x] Milk",
         "- Tea\n- Milk" to "- Tea\n  - Milk",
@@ -233,7 +266,7 @@ internal fun listTools(context: Context) {
     )) {
         note.put("Text", before)
         body.replace(before, before.length)
-        check(bar.children().any { it.contentDescription == "Clear checked" } == (before == source))
+        check(bar.children().any { it.contentDescription == "Tasks" } == (before == source))
         for ((action, expected) in listOf("Increase indent" to after, "Decrease indent" to before)) {
             val button = tool(action) as android.widget.ImageButton
             check(button.drawable != null && button.performClick())
@@ -241,5 +274,5 @@ internal fun listTools(context: Context) {
         }
     }
     body.replace("Paragraph", 0)
-    check(bar.children().none { it.contentDescription in listOf("Increase indent", "Decrease indent", "Clear checked") })
+    check(bar.children().none { it.contentDescription in listOf("Increase indent", "Decrease indent", "Tasks") })
 }

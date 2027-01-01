@@ -38,7 +38,7 @@ internal class MarkdownEditor(
     private var backspaceLimit = 0
     private var deferredBlockBreak = false
     private val keyboard = context.getSystemService(InputMethodManager::class.java)
-    private val formatting = Formatting(context, ::format)
+    val formatting = Formatting(context, ::format)
     val toolbar get() = formatting.view
     var onHistory: ((redo: Boolean) -> Boolean)? = null
     private var tableCell: Cell? = null

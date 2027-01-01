@@ -11,9 +11,13 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.os.Build
 import android.text.Editable
+import android.text.SpannableString
+import android.text.Spanned
 import android.text.TextUtils
 import android.text.TextWatcher
+import android.text.style.ImageSpan
 import android.view.Gravity
+import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
@@ -22,6 +26,7 @@ import android.view.WindowManager.LayoutParams.FLAG_SECURE
 import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.LinearLayout
+import android.widget.PopupMenu
 import android.widget.TextView
 import android.widget.Toast
 import org.json.JSONObject
@@ -128,18 +133,35 @@ internal fun Context.button(title: String, click: () -> Unit) = label(title, 16,
     setOnClickListener { click() }
 }
 
-internal fun TextView.symbol(image: Int, color: Int, size: Int = 20) {
+internal fun TextView.symbol(image: Int, color: Int, size: Int = 20, trailing: Boolean = false) {
     val icon = context.getDrawable(image)!!.mutate()
     icon.setTint(color)
     icon.setBounds(0, 0, context.dp(size), context.dp(size))
     // Android 9 can leave relative drawables unresolved for a dynamically
-    // sized toolbar. Choose the leading edge before the first measurement.
-    if (resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL) {
+    // sized toolbar. Choose the edge before the first measurement.
+    val rtl = resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
+    if (rtl != trailing) {
         setCompoundDrawables(null, null, icon, null)
     } else {
         setCompoundDrawables(icon, null, null, null)
     }
     compoundDrawablePadding = if (text.isEmpty()) 0 else context.dp(6)
+}
+
+internal class ActionMenu(private val anchor: View) : PopupMenu(anchor.context, anchor) {
+    init {
+        if (Build.VERSION.SDK_INT >= 29) setForceShowIcon(true)
+    }
+
+    fun action(name: String, icon: Int, block: () -> Unit): MenuItem {
+        // Android 9 hides native popup icons and has no force-show API.
+        val id = menu.size() + 1
+        val item = if (Build.VERSION.SDK_INT >= 29) menu.add(0, id, 0, name).setIcon(icon)
+        else menu.add(0, id, 0, SpannableString("   $name").apply {
+            setSpan(ImageSpan(anchor.context, icon), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        })
+        return item.setOnMenuItemClickListener { block(); true }
+    }
 }
 
 internal fun Context.message(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()

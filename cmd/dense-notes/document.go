@@ -38,7 +38,7 @@ type document struct {
 	cell                  *tableCell
 	formatBar, cellBar    *fyne.Container
 	listBar               *fyne.Container
-	clearChecked          *widget.Button
+	tasks                 *widget.Button
 	importing             bool
 	rendered              map[int]renderedBlock
 	source, loading       bool
