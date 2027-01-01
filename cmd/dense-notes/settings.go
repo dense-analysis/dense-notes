@@ -96,28 +96,79 @@ func (ui *notesWindow) saveSettings(next notebook.Settings) error {
 	return err
 }
 
-func (ui *notesWindow) settings() {
-	next := ui.book.Settings()
+type gitFields struct {
+	form              *fyne.Container
+	repo, branch, key *widget.Entry
+}
+
+func newGitFields(w fyne.Window, next notebook.Settings) *gitFields {
 	repo := field(next.Repository, "git@host:owner/notes.git")
 	branch := field(next.Branch, "main")
 	key := field(next.KeyPath, "~/.ssh/id_ed25519")
-	days := field(strconv.Itoa(next.TrashDays), strconv.Itoa(notebook.DefaultTrashDays))
 	browse := button("Browse", "folder", func() {
-		ui.choosePath(chooseSSHKey, key.SetText)
+		chooseSSHKey.choose(w, key.SetText)
 	})
 	browse.Importance = widget.MediumImportance
 	keyRow := container.NewBorder(nil, nil, nil, trailingAction(actionControl(browse)), key)
 	inputRow := func(text string, control fyne.CanvasObject) fyne.CanvasObject {
 		return container.New(layout.NewCustomPaddedVBoxLayout(4), heading(text, 13, colors.ink), control)
 	}
+	form := container.New(layout.NewCustomPaddedVBoxLayout(12),
+		inputRow("SSH repository", repo),
+		inputRow("Branch", branch),
+		inputRow("Private key", keyRow),
+		formText(hint("Choose a dedicated SSH key without a passphrase. The first connection remembers the host.")),
+	)
+	return &gitFields{form, repo, branch, key}
+}
+
+func (g *gitFields) update(next *notebook.Settings) {
+	next.Repository = g.repo.Text
+	next.Branch = g.branch.Text
+	next.KeyPath = strings.TrimSpace(g.key.Text)
+}
+
+func (u *unlockWindow) setupGit(b *notebook.Book, done func()) {
+	w := u.w
+	fields := newGitFields(w, b.Settings())
+	status := widget.NewLabel("")
+	status.Wrapping = fyne.TextWrapWord
+	status.Importance = widget.DangerImportance
+	save := widget.NewButton("Save and continue", func() {
+		if strings.TrimSpace(fields.repo.Text) == "" {
+			status.SetText("Enter an SSH repository or skip for now.")
+			w.Canvas().Focus(fields.repo)
+			return
+		}
+		next := b.Settings()
+		fields.update(&next)
+		if err := b.Configure(next); err != nil {
+			status.SetText(err.Error())
+			return
+		}
+		done()
+	})
+	save.Importance = widget.HighImportance
+	form := container.New(layout.NewCustomPaddedVBoxLayout(12),
+		startupHeader("Set up Git sync"),
+		formText(hint("Your notebook is saved on this device. You can set up sync now or later in Settings. Use a private repository and the same notebook password on every device.")),
+		fields.form, formText(status),
+		buttonRow(layout.NewSpacer(), widget.NewButton("Skip for now", done), save),
+	)
+	w.SetContent(container.NewCenter(minimum(396, 0, form)))
+	sizeUnlockWindow(w, fyne.NewSize(510, 490))
+	w.Canvas().Focus(fields.repo)
+}
+
+func (ui *notesWindow) settings() {
+	next := ui.book.Settings()
+	fields := newGitFields(ui.w, next)
+	days := field(strconv.Itoa(next.TrashDays), strconv.Itoa(notebook.DefaultTrashDays))
 	help := func(value string) fyne.CanvasObject { return formText(hint(value)) }
 	git := container.New(layout.NewCustomPaddedVBoxLayout(12),
 		heading("Git sync", 17, colors.ink),
 		help("Use a private repository and the same notebook password on each device. Leave the address blank to work offline."),
-		inputRow("SSH repository", repo),
-		inputRow("Branch", branch),
-		inputRow("Private key", keyRow),
-		help("Choose a dedicated SSH key without a passphrase. The first connection remembers the host."),
+		fields.form,
 	)
 	if next.Repository != "" {
 		ui.details = hint("")
@@ -175,9 +226,7 @@ func (ui *notesWindow) settings() {
 			return
 		}
 		next.TrashDays = n
-		next.Repository = repo.Text
-		next.Branch = branch.Text
-		next.KeyPath = strings.TrimSpace(key.Text)
+		fields.update(&next)
 		if err := ui.saveSettings(next); err != nil {
 			dialog.ShowError(err, ui.w)
 			return

@@ -144,22 +144,27 @@ class MainActivity : Activity() {
                 }
                 form.commitAutofill()
                 retryUnlockSave = !saved
-                showNotes(state)
+                showNotes(state, created = setup)
                 if (!saved) message("Could not save the device key. Keep your password for the next launch.")
             }
         }
     }
 
-    private fun showNotes(state: Bundle?) {
+    private fun showNotes(state: Bundle?, created: Boolean = false) {
         window.setCaptureBlocked(JSONObject(client.settings()).optBoolean("BlockScreenCapture"))
         root.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
         list = NoteList(this, client, { show(Editor(this, it)) }) {
             show(Preferences(this, JSONObject(client.settings())))
         }
-        show(list)
         val draft = state?.getString("settings")
-        if (draft != null) show(Preferences(this, JSONObject(draft)))
-        else if (state != null) Editor.restore(this, state)?.let(::show)
+        when {
+            created -> show(Preferences(this, JSONObject(client.settings()), firstRun = true))
+            draft != null -> show(Preferences(this, JSONObject(draft), state.getBoolean("setupGit")))
+            else -> {
+                show(list)
+                if (state != null) Editor.restore(this, state)?.let(::show)
+            }
+        }
         pendingPick?.let { (code, data) -> deliverPick(code, data) }
         pendingPick = null
         pendingShare?.let(::receive)
@@ -185,7 +190,10 @@ class MainActivity : Activity() {
             is ImageSharePicker -> cancelShare()
             is VersionPicker -> current.goBack()
             is Editor -> if (current.flush()) show(list)
-            is Preferences -> show(list)
+            is Preferences -> {
+                show(list)
+                if (current.firstRun) pendingShare?.let(::receive)
+            }
             is NoteList -> current.goBack()
             is Unlock -> if (current.creating) message("Please wait while your notebook is created.")
         }
@@ -261,7 +269,10 @@ class MainActivity : Activity() {
     override fun onSaveInstanceState(out: Bundle) {
         out.putBoolean("pendingShare", pendingShare === intent)
         val current = shareOrigin ?: page
-        (current as? Preferences)?.let { out.putString("settings", it.draft().toString()) }
+        if (current is Preferences) {
+            out.putString("settings", current.draft().toString())
+            out.putBoolean("setupGit", current.firstRun)
+        }
         // Save the original navigation position, never a preview snapshot.
         (historyEditor ?: current as? Editor)?.saveState(out)
         super.onSaveInstanceState(out)
@@ -316,14 +327,17 @@ class MainActivity : Activity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (!intent.isShare()) return
-        if (::client.isInitialized) receive(intent)
-        else pendingShare = intent
+        if (intent.isShare()) receive(intent)
     }
 
     private fun Intent.isShare() = action == Intent.ACTION_SEND || action == Intent.ACTION_SEND_MULTIPLE
 
     private fun receive(intent: Intent) {
+        // Finish both setup screens before opening a share or replacing its draft.
+        if (!::client.isInitialized || (page as? Preferences)?.firstRun == true) {
+            pendingShare = intent
+            return
+        }
         cancelShare()
         if ((page as? Editor)?.flush() == false) return
         if (intent.type?.startsWith("image/") == true) {

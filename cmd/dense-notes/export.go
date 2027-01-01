@@ -26,7 +26,7 @@ func (ui *notesWindow) confirmExport() {
 			"Anyone with a copy can read it. Choose a private folder.")
 	choose := widget.NewButton("Choose folder", func() {
 		d.Hide()
-		ui.choosePath(chooseExport, ui.exportNotes)
+		chooseExport.choose(ui.w, ui.exportNotes)
 	})
 	choose.Importance = widget.HighImportance
 	d.actions(layout.NewSpacer(), widget.NewButton("Cancel", d.Hide), choose)

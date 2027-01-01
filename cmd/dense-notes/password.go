@@ -59,7 +59,7 @@ func (u *unlockWindow) requestPassword(method unlockMethod, previous error) {
 	if method == savedUnlock {
 		if !setup {
 			sizeUnlockWindow(w, fyne.NewSize(510, 310))
-			u.openNotebook("Opening notes…", savedUnlock, notebook.TryOpenRememberedDesktop,
+			u.openNotebook(savedUnlock, false, notebook.TryOpenRememberedDesktop,
 				func(err error) {
 					u.requestPassword(recoveryMethod(err), err)
 				})
@@ -69,11 +69,7 @@ func (u *unlockWindow) requestPassword(method unlockMethod, previous error) {
 	}
 
 	open := func(password *secret.SecretString) {
-		progress := "Unlocking notes…"
-		if setup {
-			progress = "Creating notebook…"
-		}
-		u.openNotebook(progress, method, func() (*notebook.Book, error) {
+		u.openNotebook(method, setup, func() (*notebook.Book, error) {
 			defer password.Destroy()
 			return notebook.OpenDesktop(password, setup)
 		}, func(err error) {
@@ -149,9 +145,15 @@ func (method unlockMethod) try(open func() (*notebook.Book, error), remember fun
 	return b, "", nil
 }
 
-func (u *unlockWindow) openNotebook(progress string, method unlockMethod,
+func (u *unlockWindow) openNotebook(method unlockMethod, setup bool,
 	open func() (*notebook.Book, error), retry func(error)) {
 	w := u.w
+	progress := "Unlocking notes…"
+	if setup {
+		progress = "Creating notebook…"
+	} else if method == savedUnlock {
+		progress = "Opening notes…"
+	}
 	// Finish any encryption or system keychain write before closing.
 	closing := false
 	w.SetCloseIntercept(func() { closing = true })
@@ -169,10 +171,33 @@ func (u *unlockWindow) openNotebook(progress string, method unlockMethod,
 			case err != nil || b == nil:
 				retry(err)
 			default:
-				u.showNotebook(b, status)
+				u.showNotebook(b, status, setup)
 			}
 		})
 	}()
+}
+
+// Fyne sends keyboard and context-menu paste through the same shortcut.
+// Keep typed passwords and edits to either field independent.
+type passwordEntry struct {
+	widget.Entry
+	confirm *widget.Entry
+}
+
+func (e *passwordEntry) TypedShortcut(shortcut fyne.Shortcut) {
+	_, paste := shortcut.(*fyne.ShortcutPaste)
+	fill := paste && e.confirm != nil && e.Text == "" && e.confirm.Text == ""
+	e.Entry.TypedShortcut(shortcut)
+	if fill {
+		e.confirm.SetText(e.Text)
+	}
+}
+
+func startupHeader(title string) *fyne.Container {
+	logo := canvas.NewImageFromResource(icons.Resource("logo"))
+	logo.SetMinSize(fyne.NewSquareSize(34))
+	logo.FillMode = canvas.ImageFillContain
+	return container.NewHBox(logo, inset(0, 0, 8, 0, heading(title, 22, colors.ink)))
 }
 
 func (u *unlockWindow) passwordForm(setup bool, previous error, submit func(*secret.SecretString)) {
@@ -185,14 +210,14 @@ func (u *unlockWindow) passwordForm(setup bool, previous error, submit func(*sec
 		description = "Choose at least 12 characters. Use the same password on every device you sync."
 		height = 455
 	}
-	logo := canvas.NewImageFromResource(icons.Resource("logo"))
-	logo.SetMinSize(fyne.NewSquareSize(34))
-	logo.FillMode = canvas.ImageFillContain
-	header := container.NewHBox(logo, inset(0, 0, 8, 0, heading(title, 22, colors.ink)))
-	password := widget.NewPasswordEntry()
+	password := &passwordEntry{}
+	password.Password = true
+	password.Wrapping = fyne.TextWrap(fyne.TextTruncateClip)
+	password.ExtendBaseWidget(password)
 	confirm := widget.NewPasswordEntry()
-	form := container.NewVBox(header, inset(6, 8, 0, 0, hint(description)), heading("Notebook password", 13, colors.ink), password)
+	form := container.NewVBox(startupHeader(title), inset(6, 8, 0, 0, hint(description)), heading("Notebook password", 13, colors.ink), password)
 	if setup {
+		password.confirm = confirm
 		form.Add(inset(8, 0, 0, 0, heading("Confirm password", 13, colors.ink)))
 		form.Add(confirm)
 		form.Add(inset(8, 0, 0, 0, hint("Save this password in a password manager. Dense Notes cannot recover it.")))

@@ -29,7 +29,7 @@ func (d *document) pickImage() {
 	if id == "" || d.importing {
 		return
 	}
-	d.ui.choosePath(chooseImage, func(path string) {
+	chooseImage.choose(d.ui.w, func(path string) {
 		if id == d.ui.selected.ID && text == d.ui.selected.Text {
 			d.addImages(at, []fyne.URI{storage.NewFileURI(path)})
 		}

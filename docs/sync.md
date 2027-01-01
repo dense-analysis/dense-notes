@@ -13,14 +13,27 @@ you encrypt the notebook. **There is no reset or recovery key.** Spaces
 and capitalization matter. Enter the same password on every device that
 will share a Git branch, including devices that start offline.
 
-- On desktop, paste or auto-type into the focused password field. Enter
-  moves to confirmation during setup and submits the last field. An
-  existing notebook can also accept one line from a pipe with
-  `--password-stdin`. A piped unlock bypasses automatic unlock and leaves
-  saved credentials unchanged. Keep passwords out of shell history.
-- Android marks the password fields for system Autofill. A compatible
-  password manager may offer to generate, save or fill the password.
-  If it doesn't, save an entry for Dense Notes and paste from it.
+- On Android, use your password manager's system Autofill suggestion in
+  either field. Dense Notes fills the other field if it's empty or still
+  holds an earlier autofill. It keeps a confirmation you edited yourself.
+- On desktop, paste into **Notebook password** while both fields are
+  empty to fill both. Enter moves to confirmation during setup and
+  submits the last field.
+- If you type the password or your manager simulates typing, enter it in
+  both fields. On Android, a regular paste also fills just one field.
+
+Filling both fields leaves them on screen. Choose **Create notebook**
+when you're ready. The next screen offers [Git sync](#set-up-git-sync).
+Choose **Skip for now** to start writing offline. On Android, Back also
+skips this step. You can set up sync later in **Settings**.
+
+The offer appears once when you create a notebook. If you close the app
+on the Git screen, your notebook is already saved. Reopening it or
+unlocking an existing notebook takes you straight to your notes.
+
+On desktop, an existing notebook can also accept one line from a pipe
+with `--password-stdin`. A piped unlock bypasses automatic unlock and
+leaves saved credentials unchanged. Keep passwords out of shell history.
 
 The password protects titles, tags, flags, timestamps and Markdown, including
 archived and trashed notes. Attached images are encrypted too.
@@ -84,16 +97,18 @@ It needs neither a system Git executable nor a running application server.
    repository. Dense Notes requires a key without a passphrase. Keep the
    private key outside the repository. Register only the public key with the
    Git host.
-3. Open **Settings**. Under **SSH repository**, enter the SSH address, such as
+3. On **Set up Git sync** or in **Settings**, enter the address under
+   **SSH repository**. Use an SSH address such as
    `git@host:owner/notes.git` or `ssh://git@host:2222/owner/notes.git`.
    Choose the same **Branch** on every device. The default is `main`.
 4. On desktop, enter the **Private key** path or choose **Browse**. On
    Android, tap **Import SSH key**. Android copies the file into private
    app storage.
 5. Check the address and use a trusted network for the first connection.
-   Choose **Save settings** on desktop or **Save** on Android. Check that
-   Git shows **Updated**. Repeat on the next device. Its existing local
-   notes will join the same notebook.
+   Choose **Save and continue** during setup. In **Settings**, choose
+   **Save settings** on desktop or **Save** on Android. Check that Git
+   shows **Updated**. Repeat on the next device. Its existing local notes
+   will join the same notebook.
 
 The app checks existing desktop SSH trust records and remembers the host
 key automatically. On a first visit to an unknown host it trusts the key

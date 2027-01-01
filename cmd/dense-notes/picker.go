@@ -36,7 +36,7 @@ var (
 	errNonlocal = errors.New("choose a local file or folder")
 )
 
-func (ui *notesWindow) choosePath(p pathPicker, selected func(string)) {
+func (p pathPicker) choose(w fyne.Window, selected func(string)) {
 	complete := func(path string, err error) {
 		if err == nil && path == "" {
 			return // Cancelled. Never open another picker.
@@ -45,26 +45,26 @@ func (ui *notesWindow) choosePath(p pathPicker, selected func(string)) {
 			err = errNonlocal
 		}
 		if err != nil {
-			dialog.ShowError(err, ui.w)
+			dialog.ShowError(err, w)
 			return
 		}
 		selected(path)
 	}
 
-	window, ok := ui.w.(driver.NativeWindow)
+	window, ok := w.(driver.NativeWindow)
 	if !ok {
-		ui.fallbackPicker(p, complete)
+		p.fallback(w, complete)
 		return
 	}
 	// Block a second operation even on Wayland where the portal may
 	// have no parent window. Continue servicing redraws and workers.
-	release := guardPicker(ui.w.Canvas().Overlays())
+	release := guardPicker(w.Canvas().Overlays())
 	window.RunNative(func(parent any) {
 		p.open(parent, func(path string, err error) {
 			fyne.Do(func() {
 				release()
 				if errors.Is(err, errNoPicker) {
-					ui.fallbackPicker(p, complete)
+					p.fallback(w, complete)
 					return
 				}
 				complete(path, err)
@@ -102,7 +102,7 @@ func localPath(u fyne.URI) string {
 
 // Retain access on desktops without a file chooser, e.g. minimal Linux
 // installations with no session bus.
-func (ui *notesWindow) fallbackPicker(p pathPicker, complete func(string, error)) {
+func (p pathPicker) fallback(w fyne.Window, complete func(string, error)) {
 	result := func(u fyne.URI, err error) {
 		switch {
 		case err != nil || u == nil:
@@ -115,7 +115,7 @@ func (ui *notesWindow) fallbackPicker(p pathPicker, complete func(string, error)
 	}
 	var picker *dialog.FileDialog
 	if p.folder {
-		picker = dialog.NewFolderOpen(func(dir fyne.ListableURI, err error) { result(dir, err) }, ui.w)
+		picker = dialog.NewFolderOpen(func(dir fyne.ListableURI, err error) { result(dir, err) }, w)
 	} else {
 		picker = dialog.NewFileOpen(func(file fyne.URIReadCloser, err error) {
 			if file == nil {
@@ -125,7 +125,7 @@ func (ui *notesWindow) fallbackPicker(p pathPicker, complete func(string, error)
 			uri := file.URI()
 			file.Close()
 			result(uri, err)
-		}, ui.w)
+		}, w)
 		if len(p.extensions) > 0 {
 			picker.SetFilter(storage.NewExtensionFileFilter(p.extensions))
 		}

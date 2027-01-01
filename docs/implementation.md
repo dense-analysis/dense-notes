@@ -129,6 +129,24 @@ handles the keyboard, share sheet, SSH key and ZIP file pickers. Edits
 wait 250 milliseconds after typing before saving. The editor also flushes
 pending changes on pause and before leaving the note.
 
+### First launch
+
+Both clients offer Git sync after successfully creating the local
+notebook. The [notebook header](../packages/notebook/vault.go) tells
+the next launch that setup is complete. Neither an empty Git address
+nor a missing device key starts setup again.
+
+On Android the password fields handle system Autofill events. Manual
+edits stop a later fill of the other field from replacing that text.
+The desktop password entry recognizes a paste into a blank setup form.
+Both clients wait for the user to submit the password.
+
+The setup screen and Settings share the repository, branch and SSH key
+controls on each platform. Both use the same Go validation and local
+settings. Android restores an in-progress draft across activity recreation
+and waits until the user saves or skips before handling a pending share.
+Skipping discards the draft and removes any key imported for it.
+
 ### Android Back history
 
 `NoteList` keeps up to 50 previous visits in memory. Each visit holds

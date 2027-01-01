@@ -13,6 +13,9 @@ Choose a notebook password and save it in your password manager. Use the
 same password on every device. Dense Notes remembers the unlock on each
 device with secure storage. **There is no password reset.**
 
+Choose **Create notebook**. You can set up Git sync now or choose
+**Skip for now** to start writing offline.
+
 Choose **+**, enter a title and write in the body. Type `_italic_` or
 `**bold**` to see the formatting as you write. Changes save locally.
 Choose **Checklist**, type a task and press Enter for the next one.

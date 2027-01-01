@@ -24,6 +24,99 @@ func captureCheckbox(ui *notesWindow) *widget.Check {
 	return nil
 }
 
+func TestInitialGitSetup(t *testing.T) {
+	for _, action := range []string{"Skip for now", "Save and continue"} {
+		t.Run(action, func(t *testing.T) {
+			a := test.NewApp()
+			defer a.Quit()
+			w := a.NewWindow("Dense Notes")
+			defer w.Close()
+			// Open without the sync worker so the test never contacts a host.
+			home := t.TempDir()
+			b, err := notebook.Open(home, fixturePassword(t), true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer b.Close()
+			before := b.Settings()
+			done := false
+			(&unlockWindow{w: w}).setupGit(b, func() { done = true })
+			next := func() fyne.Focusable {
+				w.Canvas().FocusNext()
+				return w.Canvas().Focused()
+			}
+			repo := w.Canvas().Focused().(*widget.Entry)
+			branch, key := next().(*widget.Entry), next().(*widget.Entry)
+			browse, skip, save := next().(*widget.Button), next().(*widget.Button), next().(*widget.Button)
+			if branch.Text != "main" || browse.Text != "Browse" || skip.Text != "Skip for now" || save.Text != "Save and continue" {
+				t.Fatal("unexpected Git setup controls or focus order")
+			}
+			for _, address := range []string{" ", "https://host/notes.git", "git@host:owner/notes.git"} {
+				repo.SetText(address)
+				test.Tap(save)
+				if done || b.Settings() != before {
+					t.Fatal("saved incomplete Git settings")
+				}
+			}
+			branch.SetText("shared")
+			key.SetText("  ~/.ssh/notes  ")
+			if action == skip.Text {
+				test.Tap(skip)
+			} else {
+				test.Tap(save)
+			}
+			if !done {
+				t.Fatal("did not proceed to notes")
+			}
+			want := before
+			if action == skip.Text {
+				if _, err := os.Stat(filepath.Join(home, "settings.json")); !errors.Is(err, os.ErrNotExist) {
+					t.Fatal("skip wrote settings")
+				}
+			} else {
+				want.Repository, want.Branch, want.KeyPath = repo.Text, "shared", "~/.ssh/notes"
+			}
+			if b.Settings() != want {
+				t.Fatal("unexpected settings after setup")
+			}
+		})
+	}
+}
+
+func TestClosingGitSetupDoesNotRepeatIt(t *testing.T) {
+	a := test.NewApp()
+	defer a.Quit()
+	t.Setenv("DENSE_NOTES_HOME", t.TempDir())
+	password := fixturePassword(t)
+	for _, fresh := range []bool{true, false} {
+		setup, err := notebook.DesktopNeedsSetup()
+		if err != nil || setup != fresh {
+			t.Fatalf("needs setup = %t, err = %v", setup, err)
+		}
+		b, err := notebook.OpenDesktop(password, setup)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fresh {
+			// Keep the welcome note's asynchronous image preview out of
+			// Fyne's single-threaded test driver when reopening.
+			note := notebook.New()
+			note.Title = "Local note"
+			if _, err := b.Save(note); err != nil {
+				t.Fatal(err)
+			}
+		}
+		w := a.NewWindow("Dense Notes")
+		(&unlockWindow{w: w}).showNotebook(b, "", setup)
+		_, onSetup := w.Canvas().Focused().(*widget.Entry)
+		_, onNote := w.Canvas().Focused().(*input)
+		w.Close()
+		if onSetup != fresh || onNote == fresh {
+			t.Fatalf("expected Git setup only on first launch, fresh = %t", fresh)
+		}
+	}
+}
+
 func TestScreenCaptureSettings(t *testing.T) {
 	ui, home := testWindow(t)
 	var calls []bool
@@ -89,7 +182,7 @@ func TestScreenCaptureFailureBeforeShowingNotes(t *testing.T) {
 	u := &unlockWindow{w: w, capture: captureControl{set: func(bool) error {
 		return errors.New("unavailable")
 	}}}
-	u.showNotebook(ui.book, "")
+	u.showNotebook(ui.book, "", false)
 	if w.Content() != progress || w.Canvas().Overlays().Top() == nil {
 		t.Fatal("expected a warning before replacing the unlock screen")
 	}

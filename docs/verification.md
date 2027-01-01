@@ -4,6 +4,46 @@ This page records which checks ran for each Dense Notes build and how
 to repeat the checks. See [Build Dense Notes](build.md) for the required
 tools and [How Dense Notes works](implementation.md) for the source history.
 
+## First launch and Git setup
+
+`make test`, `xvfb-run -a make desktop-check` and `make wayland-check`
+passed on Linux. In a fresh X11 notebook, one paste filled both masked
+fields and waited. After **Create notebook**, **Skip for now** opened
+the local notebook. With secure storage unavailable, we entered the
+password again on restart and went straight to the notes. The desktop
+tests also cover invalid settings, saving, closing during setup and
+reopening the same notebook.
+
+The Android debug and test APKs built. Lint reported 14 warnings and
+no errors. With both APKs installed, run the focused checks with
+
+```sh
+adb shell am instrument -w -e focus setup \
+  app.densenotes.test/app.densenotes.SmokeTest
+```
+
+The focused checks passed on Android 9. They send Android Autofill values
+to either field, replace a previous fill, preserve manual edits and wait
+for explicit submission. They also exercise the Git form, validation,
+draft restoration and Skip.
+
+On an Android 9 emulator, we launched a new install with a text share.
+A temporary Autofill service offered a test password for just the first
+field. Accepting the suggestion filled both masked fields. The password
+screen stayed open until we tapped **Create notebook**. The Git form
+and both actions fit the 360 by 640 display. **Skip for now** opened
+the pending share. After dismissing it and restarting the app, we saw
+**All notes** with no setup prompts.
+
+After earlier emulator and test process interruptions, the full
+[Android round trip](../packages/notebook/android_test.go) passed in
+198 seconds. It used the setup form to connect to a temporary SSH
+repository, pulled a desktop note and sent an edit back. Fresh tests
+of the notebook, mobile bindings and Markdown packages also passed,
+including offline restart, conflicts, ZIP transfer and HTML paste.
+
+We did not test 1Password itself, a physical phone, Windows or macOS.
+
 ## Version 1.5.0
 
 `make test` and `make ci-validate` passed. The [release checks][v150]

@@ -41,16 +41,18 @@ internal fun readSSHKey(input: InputStream): SecretString {
     }
 }
 
-internal class Preferences(private val host: MainActivity, private val settings: JSONObject) : LinearLayout(host) {
+internal class Preferences(
+    private val host: MainActivity,
+    private val settings: JSONObject,
+    val firstRun: Boolean = false,
+) : LinearLayout(host) {
     private val client: Client = host.client
     private val originalKey = JSONObject(client.settings()).getString("KeyPath")
     private val git = host.label("", 13, neutral)
-    private val repo = host.field(settings.getString("Repository"), "git@host:owner/notes.git").apply {
-        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
-    }
-    private val branch = host.field(settings.getString("Branch"), "main").apply {
-        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-    }
+    private val fields = GitFields(host, settings, firstRun,
+        importKey = { pick(KEY, Intent.ACTION_OPEN_DOCUMENT, "*/*") },
+        removeKey = { replaceKey("") },
+    )
     private val days = host.field(settings.optString("TrashDays", "30"), "30").apply {
         inputType = InputType.TYPE_CLASS_NUMBER
         contentDescription = "Days to keep notes in Trash"
@@ -61,13 +63,6 @@ internal class Preferences(private val host: MainActivity, private val settings:
         setTextColor(ink)
         minHeight = host.dp(48)
         isChecked = settings.optBoolean("BlockScreenCapture")
-    }
-    private val key = host.button("Import SSH key") {
-        pick(KEY, Intent.ACTION_OPEN_DOCUMENT, "*/*")
-    }
-    private val removeKey = host.button("Remove") {
-        replaceKey("")
-        labels()
     }
     private val export = host.button(host.getString(R.string.export_plaintext)) {
         AlertDialog.Builder(host).setTitle("Export all notes without encryption?")
@@ -95,6 +90,18 @@ internal class Preferences(private val host: MainActivity, private val settings:
 
     init {
         orientation = VERTICAL
+        if (firstRun) fill(fields.setupScreen(::save, host::goBack)) else showSettings()
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        if (firstRun) {
+            val margin = ((MeasureSpec.getSize(widthMeasureSpec) - host.dp(520)) / 2).coerceAtLeast(0)
+            setPadding(margin, 0, margin, 0)
+        }
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+    }
+
+    private fun showSettings() {
         addView(host.row().apply {
             pad(4, 4)
             addView(host.icon(R.drawable.ic_arrow_left, "Cancel", host::goBack))
@@ -102,7 +109,7 @@ internal class Preferences(private val host: MainActivity, private val settings:
             addView(host.button("Save", ::save))
         })
         divider()
-        val fields = host.column().apply {
+        val content = host.column().apply {
             pad(18, 6)
             addView(host.row().apply {
                 pad(0, 6)
@@ -110,19 +117,7 @@ internal class Preferences(private val host: MainActivity, private val settings:
                 fill(git.apply { gravity = Gravity.END })
             })
             addView(host.label("Use the same notes password on every device. Leave the address blank to work offline.", 14, neutral))
-            addView(host.row().apply {
-                pad(0, 6)
-                fill(host.column().apply {
-                    addView(host.label("SSH repository", 13, neutral).apply { pad(0, 3) })
-                    addView(repo)
-                })
-                addView(host.column().apply {
-                    addView(host.label("Branch", 13, neutral).apply { pad(0, 3) })
-                    addView(branch)
-                }, LayoutParams(host.dp(94), -2).apply { marginStart = host.dp(10) })
-            })
-            addView(host.label("Choose a private key without a passphrase. The first connection remembers this host.", 14, neutral))
-            addView(host.actionRow().apply { addView(key); addView(removeKey) })
+            addView(fields.form)
             divider()
             addView(host.row().apply {
                 pad(0, 12)
@@ -145,11 +140,11 @@ internal class Preferences(private val host: MainActivity, private val settings:
                 })
             })
         }
-        fill(ScrollView(host).apply { addView(fields) })
-        labels()
+        fill(ScrollView(host).apply { addView(content) })
     }
 
     fun refresh(info: JSONObject) {
+        if (firstRun) return
         val exporting = host.export.status
         val importing = host.importStatus
         export.isEnabled = importing == null && exporting == null
@@ -159,27 +154,27 @@ internal class Preferences(private val host: MainActivity, private val settings:
         git.text = info.optString("Git")
     }
 
-    fun draft(): JSONObject = settings.put("Repository", repo.text.toString())
-        .put("Branch", branch.text.toString()).put("TrashDays", days.text.toString())
-        .put("BlockScreenCapture", blockCapture.isChecked)
-
-    private fun labels() {
-        val imported = settings.getString("KeyPath").isNotEmpty()
-        key.text = if (imported) "Replace SSH key" else "Import SSH key"
-        removeKey.visibility = if (imported) VISIBLE else GONE
-        refresh(JSONObject(client.status()))
+    fun draft(): JSONObject = fields.draft().apply {
+        if (!firstRun) {
+            put("TrashDays", days.text.toString())
+            put("BlockScreenCapture", blockCapture.isChecked)
+        }
     }
 
     private fun save() {
-        val retention = days.text.toString().toIntOrNull()
-        if (retention == null || retention < 1) {
-            days.requestFocus()
-            days.error = "Enter at least 1 day"
-            return
+        val next = draft()
+        if (!firstRun) {
+            val retention = days.text.toString().toIntOrNull()
+            if (retention == null || retention < 1) {
+                days.requestFocus()
+                days.error = "Enter at least 1 day"
+                return
+            }
+            next.put("TrashDays", retention)
         }
         try {
             try {
-                client.configure(draft().put("TrashDays", retention).toString())
+                client.configure(next.toString())
             } finally {
                 // Trash cleanup can report an error after settings were saved.
                 host.window.setCaptureBlocked(JSONObject(client.settings()).optBoolean("BlockScreenCapture"))
@@ -203,6 +198,7 @@ internal class Preferences(private val host: MainActivity, private val settings:
     private fun replaceKey(path: String) {
         val previous = settings.getString("KeyPath")
         settings.put("KeyPath", path)
+        fields.keyImported(path.isNotEmpty())
         if (previous != originalKey) releaseKey(previous, path)
     }
 
@@ -235,7 +231,6 @@ internal class Preferences(private val host: MainActivity, private val settings:
                     replaceKey(readSSHKey(input).consume(client::importKey))
                 }
             }
-            labels()
         } catch (e: Exception) {
             // A provider exception can contain part of the document or its URI.
             host.message(if (request == KEY) "Choose an unencrypted SSH private key up to 64 KiB."

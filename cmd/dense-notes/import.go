@@ -38,7 +38,7 @@ func (ui *notesWindow) confirmImport() {
 	}
 	choose := widget.NewButton("Choose file", func() {
 		d.Hide()
-		ui.choosePath(chooseZIP, ui.importNotes)
+		chooseZIP.choose(ui.w, ui.importNotes)
 	})
 	choose.Importance = widget.HighImportance
 	d.actions(copyPrompt, layout.NewSpacer(), widget.NewButton("Cancel", d.Hide), choose)

@@ -52,22 +52,29 @@ func main() {
 	a.Run()
 }
 
-func (u *unlockWindow) showNotebook(b *notebook.Book, unlockStatus string) {
+func (u *unlockWindow) showNotebook(b *notebook.Book, unlockStatus string, setup bool) {
 	w := u.w
+	w.SetOnClosed(b.Close)
+	start := func() { startNotebook(w, b, unlockStatus, u.capture) }
+	ready := start
+	if setup {
+		// Creation has persisted the notebook header. Even closing on
+		// this screen will lead to an ordinary unlock next time.
+		ready = func() { u.setupGit(b, start) }
+	}
 	// Ask Windows before drawing the first note. Keep the saved preference
 	// if the OS declines it, so the next launch can try again.
 	if err := u.capture.apply(b.Settings().BlockScreenCapture); err != nil {
 		if u.capture.blocked {
 			// An earlier preference still protects this window.
-			startNotebook(w, b, unlockStatus, u.capture)
+			ready()
 			dialog.ShowError(err, w)
 			return
 		}
-		w.SetOnClosed(b.Close)
 		d := dialog.NewConfirm("Screen capture protection unavailable",
 			"Windows could not block screenshots and recordings.\nOpen notes without protection this time?", func(open bool) {
 				if open {
-					startNotebook(w, b, unlockStatus, u.capture)
+					ready()
 				} else {
 					w.Close()
 				}
@@ -77,7 +84,7 @@ func (u *unlockWindow) showNotebook(b *notebook.Book, unlockStatus string) {
 		d.Show()
 		return
 	}
-	startNotebook(w, b, unlockStatus, u.capture)
+	ready()
 }
 
 func startNotebook(w fyne.Window, b *notebook.Book, unlockStatus string, capture captureControl) {

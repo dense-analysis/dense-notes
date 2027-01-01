@@ -69,6 +69,9 @@ xdotool key Return
 xdotool type "dense-fixture-42"
 xdotool key Return
 wait_for test -s "$DENSE_NOTES_HOME/notes/2e965580-4b54-4c25-97d6-bb7c12dd36ba.md"
+# Let the wallet attempt finish, then skip Git from the repository field.
+sleep 1.2
+xdotool key Tab Tab Tab Tab space
 sleep 0.6
 
 # Resize the illustrated welcome note using Weston's corner drag. Keep

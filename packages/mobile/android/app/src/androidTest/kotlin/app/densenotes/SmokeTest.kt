@@ -66,6 +66,7 @@ class SmokeTest : Instrumentation() {
             putString("test", when (focus) {
                 "scroll" -> "editorScroll"
                 "navigation" -> "navigation"
+                "setup" -> "firstRun"
                 else -> "offlineMarkdown"
             })
             putInt("numtests", 1)
@@ -73,6 +74,7 @@ class SmokeTest : Instrumentation() {
         }
         sendStatus(1, result)
         val failure = runCatching {
+            if (focus == "setup") return@runCatching ui { firstRun(ContextThemeWrapper(targetContext, R.style.AppTheme)) }
             if (focus == "navigation") return@runCatching navigationChecks(PASSWORD)
             editorScrollChecks()
             if (focus == "scroll") return@runCatching
@@ -107,11 +109,16 @@ class SmokeTest : Instrumentation() {
                 check(file.delete())
             }
             val port = requireNotNull(params.getString("port")).toInt()
-            val settings = JSONObject(client.settings())
-                .put("Repository", "ssh://git@127.0.0.1:${port}/notes.git")
-                .put("Branch", "main")
-                .put("KeyPath", key)
-            client.configure(settings.toString())
+            ui {
+                val settings = JSONObject(client.settings()).put("KeyPath", key)
+                val context = ContextThemeWrapper(targetContext, R.style.AppTheme)
+                val fields = GitFields(context, settings, true, {}, {})
+                val screen = fields.setupScreen({ client.configure(fields.draft().toString()) }, { error("Skipped Git") })
+                screen.descendants().filterIsInstance<EditText>().first()
+                    .setText("ssh://git@127.0.0.1:${port}/notes.git")
+                screen.descendants().filterIsInstance<TextView>()
+                    .single { it.text.toString() == "Save and continue" }.performClick()
+            }
             awaitSync(client)
             val notes = JSONArray(client.list("All notes", "Cross device"))
             val note = (0 until notes.length()).map(notes::getJSONObject).single { it.getString("Title") == "Cross device" }
@@ -145,6 +152,41 @@ class SmokeTest : Instrumentation() {
         }
     }
 
+    private fun firstRun(context: ContextThemeWrapper) {
+        passwordFields(context)
+        val settings = JSONObject().put("Repository", "").put("Branch", "main").put("KeyPath", "")
+        var imported = false
+        var saved = false
+        var skipped = false
+        val fields = GitFields(context, settings, true, { imported = true }, { imported = false })
+        val screen = fields.setupScreen({ saved = true }, { skipped = true })
+        fun click(label: String) {
+            check(screen.descendants().filterIsInstance<TextView>()
+                .single { it.text.toString() == label }.performClick())
+        }
+        val (repo, branch) = screen.descendants().filterIsInstance<EditText>().toList()
+        check(repo.text.isEmpty() && branch.text.toString() == "main")
+        click("Save and continue")
+        check(!saved && !skipped && repo.error != null)
+        click("Import SSH key")
+        check(imported)
+        fields.keyImported(true)
+        click("Remove")
+        check(!imported)
+        repo.setText("git@host:owner/notes.git")
+        branch.setText("work")
+        click("Save and continue")
+        check(saved && !skipped)
+        val draft = fields.draft()
+        check(draft.getString("Repository") == repo.text.toString() && draft.getString("Branch") == "work")
+        val restored = GitFields(context, draft, true, {}, {}).setupScreen({ error("Unexpected save") }, { skipped = true })
+        val restoredInputs = restored.descendants().filterIsInstance<EditText>().map { it.text.toString() }.toList()
+        check(restoredInputs == listOf(repo.text.toString(), "work"))
+        restored.descendants().filterIsInstance<TextView>()
+            .single { it.text.toString() == "Skip for now" }.performClick()
+        check(skipped)
+    }
+
     private fun passwordFields(context: ContextThemeWrapper) {
         for (setup in listOf(false, true)) {
             var submitted: SecretString? = null
@@ -163,16 +205,35 @@ class SmokeTest : Instrumentation() {
                 check(hints == listOf(if (setup) "newPassword" else "password")) { "Unexpected hints: $hints" }
                 check(!field.isSaveEnabled && field.importantForAutofill == View.IMPORTANT_FOR_AUTOFILL_YES)
             }
-            if (setup) {
-                fields.first().setText(PASSWORD)
-                fields.last().setText("different password")
-                fields.last().onEditorAction(EditorInfo.IME_ACTION_DONE)
-                check(submitted == null)
-            }
             val password = "  密碼 🔐 $PASSWORD "
-            fields.forEach { it.autofill(AutofillValue.forText(password)) }
+            if (setup) {
+                val (primary, confirmation) = fields
+                primary.setText(PASSWORD)
+                check(confirmation.text.isEmpty())
+                primary.autofill(AutofillValue.forText(password))
+                check(confirmation.text.toString() == password)
+                confirmation.setText("different password")
+                primary.autofill(AutofillValue.forText(PASSWORD))
+                check(confirmation.text.toString() == "different password")
+                confirmation.onEditorAction(EditorInfo.IME_ACTION_DONE)
+                check(submitted == null)
+                form.clearSecrets()
+
+                confirmation.autofill(AutofillValue.forText(PASSWORD))
+                check(fields.all { it.text.toString() == PASSWORD && it.isEnabled })
+                check(submitted == null && !form.creating)
+                form.clearSecrets()
+                primary.autofill(AutofillValue.forText(PASSWORD))
+            }
+            fields.first().autofill(AutofillValue.forText(password))
             check(fields.all { it.autofillValue?.textValue?.toString() == password })
-            fields.last().onEditorAction(EditorInfo.IME_ACTION_DONE)
+            check(submitted == null && !form.creating)
+            if (setup) {
+                form.descendants().filterIsInstance<TextView>()
+                    .single { it.text.toString() == "Create notebook" }.performClick()
+            } else {
+                fields.last().onEditorAction(EditorInfo.IME_ACTION_DONE)
+            }
             val secret = checkNotNull(submitted)
             check(secret.toString() == "[REDACTED]" && form.creating == setup)
             val bytes = secret.consume { it.also { check(it.contentEquals(password.toByteArray())) } }
@@ -1175,7 +1236,7 @@ class SmokeTest : Instrumentation() {
             runOnMainSync {
                 renderFailure = runCatching {
                     val themed = ContextThemeWrapper(targetContext, R.style.AppTheme)
-                    passwordFields(themed)
+                    firstRun(themed)
                     inlineEditing(themed)
                     selection(themed)
                     actionSpacing(themed)

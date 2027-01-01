@@ -6,6 +6,7 @@ import android.text.InputType
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.autofill.AutofillManager
+import android.view.autofill.AutofillValue
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -13,10 +14,32 @@ import android.widget.ScrollView
 import java.nio.CharBuffer
 import java.nio.charset.CharacterCodingException
 
+private class PasswordInput(context: Context) : EditText(context, null, 0, R.style.PasswordField) {
+    var partner: PasswordInput? = null
+    private var automatic = false
+
+    init {
+        // A manual edit protects this field from the next fill of its partner.
+        watch { automatic = false }
+    }
+
+    override fun autofill(value: AutofillValue) {
+        if (!isEnabled || !value.isText) return
+        fillFromService(value)
+        val other = partner ?: return
+        if (other.isEnabled && (other.text.isEmpty() || other.automatic)) other.fillFromService(value)
+    }
+
+    private fun fillFromService(value: AutofillValue) {
+        super.autofill(value)
+        automatic = true
+    }
+}
+
 internal class Unlock(context: Context, private val setup: Boolean, private val open: (SecretString) -> Unit) :
     ScrollView(context) {
 
-    private fun field(id: Int, hint: String) = EditText(context, null, 0, R.style.PasswordField).apply {
+    private fun field(id: Int, hint: String) = PasswordInput(context).apply {
         styleField("", hint)
         this.id = id
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
@@ -36,6 +59,8 @@ internal class Unlock(context: Context, private val setup: Boolean, private val 
 
     init {
         isFillViewport = true
+        password.partner = confirm
+        confirm?.partner = password
         val form = context.column().apply {
             gravity = Gravity.CENTER_VERTICAL
             pad(24, 24)

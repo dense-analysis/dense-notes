@@ -212,8 +212,14 @@ func TestPasswordForm(t *testing.T) {
 	submit := func(value *secret.SecretString) { t.Cleanup(value.Destroy); received = append(received, value) }
 	focused := func() *widget.Entry {
 		t.Helper()
-		e, ok := w.Canvas().Focused().(*widget.Entry)
-		if !ok || !e.Password || e.MultiLine {
+		var e *widget.Entry
+		switch f := w.Canvas().Focused().(type) {
+		case *passwordEntry:
+			e = &f.Entry
+		case *widget.Entry:
+			e = f
+		}
+		if e == nil || !e.Password || e.MultiLine {
 			t.Fatal("expected focus on a masked password field")
 		}
 		return e
@@ -256,6 +262,52 @@ func TestPasswordForm(t *testing.T) {
 	enter()
 	if len(received) != 2 || !matchesInput(received[1], password) || unlock.Text != "" {
 		t.Fatal("unlock did not accept the pasted password via Enter")
+	}
+}
+
+func TestSetupPasswordPaste(t *testing.T) {
+	a := test.NewApp()
+	defer a.Quit()
+	w := a.NewWindow("Dense Notes")
+	defer w.Close()
+	const password = "  📝 offline notebook  "
+	var submitted bool
+	(&unlockWindow{w: w}).passwordForm(true, nil, func(p *secret.SecretString) {
+		defer p.Destroy()
+		if !matchesInput(p, password) {
+			t.Fatal("changed the pasted password")
+		}
+		submitted = true
+	})
+	first := w.Canvas().Focused().(*passwordEntry)
+	second := first.confirm
+	test.Type(first, password)
+	if second.Text != "" {
+		t.Fatal("typing filled confirmation")
+	}
+	first.SetText("")
+	a.Clipboard().SetContent(password)
+	paste := &fyne.ShortcutPaste{Clipboard: a.Clipboard()}
+	second.SetText("manual")
+	first.TypedShortcut(paste)
+	if second.Text != "manual" {
+		t.Fatal("paste overwrote a manual confirmation")
+	}
+	first.SetText("")
+	second.SetText("")
+	first.TypedShortcut(paste)
+	if first.Text != password || second.Text != password || submitted || w.Canvas().Focused() != first {
+		t.Fatal("paste should fill both fields and wait for the user")
+	}
+	for _, obj := range test.LaidOutObjects(w.Content()) {
+		if b, ok := obj.(*widget.Button); ok && b.Text == "Create notebook" {
+			test.Tap(b)
+		}
+	}
+	first.Undo()
+	second.Undo()
+	if !submitted || first.Text != "" || second.Text != "" {
+		t.Fatal("setup did not submit and clear both fields")
 	}
 }
 

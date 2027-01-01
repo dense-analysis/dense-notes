@@ -39,7 +39,7 @@ func TestPickerFallbackCancel(t *testing.T) {
 	settings := overlays.Top()
 	for _, p := range []pathPicker{chooseZIP, chooseExport, chooseSSHKey, chooseImage} {
 		// A software window has no native handle.
-		ui.choosePath(p, func(string) { t.Error("used a cancelled selection") })
+		p.choose(ui.w, func(string) { t.Error("used a cancelled selection") })
 		if overlays.Top() == settings {
 			t.Fatal("missing picker for", p.title)
 		}
